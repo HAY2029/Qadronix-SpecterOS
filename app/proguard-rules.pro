@@ -1,3 +1,9 @@
 -dontwarn com.google.mediapipe.**
 -dontwarn com.google.ar.core.**
+-dontwarn javax.lang.model.SourceVersion
+-dontwarn javax.lang.model.element.Element
+-dontwarn javax.lang.model.element.ElementKind
+-dontwarn javax.lang.model.type.TypeMirror
+-dontwarn javax.lang.model.type.TypeVisitor
+-dontwarn javax.lang.model.util.SimpleTypeVisitor8
 -keep class com.qadronix.specteros.** { *; }
