@@ -1,0 +1,3 @@
+-dontwarn com.google.mediapipe.**
+-dontwarn com.google.ar.core.**
+-keep class com.qadronix.specteros.** { *; }
