@@ -215,6 +215,12 @@ fun SpatialDesktop(
         WindowRow(
             windows.value,
             active,
+            installedApps = installedAppsState.value,
+            appsLoading = appsLoading,
+            appsError = appsError,
+            appMessage = appMessageState.value,
+            onRefreshApps = { refreshAppsToken++ },
+            onAppMessage = { appMessageState.value = it },
             onActive = { kind -> active = kind },
             onClose = { window -> windows.value = windows.value.filterNot { it.id == window.id } },
             onMove = { window, dx, dy ->
@@ -244,6 +250,12 @@ fun SpatialDesktop(
 private fun WindowRow(
     windows: List<SpatialWindow>,
     active: WindowKind?,
+    installedApps: List<InstalledApp>,
+    appsLoading: Boolean,
+    appsError: String?,
+    appMessage: String?,
+    onRefreshApps: () -> Unit,
+    onAppMessage: (String?) -> Unit,
     onActive: (WindowKind) -> Unit,
     onClose: (SpatialWindow) -> Unit,
     onMove: (SpatialWindow, Float, Float) -> Unit
@@ -258,6 +270,12 @@ private fun WindowRow(
                 window = window,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
                 selected = active == window.kind,
+                installedApps = installedApps,
+                appsLoading = appsLoading,
+                appsError = appsError,
+                appMessage = appMessage,
+                onRefreshApps = onRefreshApps,
+                onAppMessage = onAppMessage,
                 onClick = { onActive(window.kind) },
                 onClose = { onClose(window) },
                 onMove = { dx, dy -> onMove(window, dx, dy) }
@@ -271,6 +289,12 @@ private fun SpatialWindowView(
     window: SpatialWindow,
     modifier: Modifier,
     selected: Boolean,
+    installedApps: List<InstalledApp>,
+    appsLoading: Boolean,
+    appsError: String?,
+    appMessage: String?,
+    onRefreshApps: () -> Unit,
+    onAppMessage: (String?) -> Unit,
     onClick: () -> Unit,
     onClose: () -> Unit,
     onMove: (Float, Float) -> Unit
@@ -294,19 +318,20 @@ private fun SpatialWindowView(
                 WindowKind.BROWSER -> BrowserView()
                 WindowKind.CINEMA -> CinemaView(context as Activity)
                 WindowKind.APPS -> AppLauncher(
-                    apps = installedAppsState.value,
+                    apps = installedApps,
                     appsLoading = appsLoading,
                     appsError = appsError,
-                    appMessage = appMessageState.value,
-                    onRefresh = { refreshAppsToken++ },
+                    appMessage = appMessage,
+                    onRefresh = onRefreshApps,
                     onLaunch = { app ->
                         try {
-                            appMessageState.value = (context as DualEyeSpatialActivity)
+                            onAppMessage((context as DualEyeSpatialActivity)
                                 .launchInstalledApp(app.packageName, app.label)
+                            )
                         } catch (error: android.content.ActivityNotFoundException) {
-                            appMessageState.value = "Could not launch ${app.label}: ${error.message ?: "launch activity is unavailable"}"
+                            onAppMessage("Could not launch ${app.label}: ${error.message ?: "launch activity is unavailable"}")
                         } catch (error: SecurityException) {
-                            appMessageState.value = "Could not launch ${app.label}: ${error.message ?: "launch permission was denied"}"
+                            onAppMessage("Could not launch ${app.label}: ${error.message ?: "launch permission was denied"}")
                         }
                     }
                 )

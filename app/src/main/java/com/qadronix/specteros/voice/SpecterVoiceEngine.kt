@@ -301,6 +301,7 @@ class SpecterVoiceEngine(
         val responseText = withContext(Dispatchers.IO) {
             fun send(model: String): Pair<Int, String> {
                 val body = JSONObject(requestBody.toString()).put("model", model)
+                    .toString()
                     .toRequestBody("application/json".toMediaType())
                 val request = Request.Builder().url("https://api.groq.com/openai/v1/chat/completions")
                     .header("Authorization", "Bearer $key")

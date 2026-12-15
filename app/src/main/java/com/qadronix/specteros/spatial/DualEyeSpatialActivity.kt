@@ -54,10 +54,14 @@ import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 
 class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
-    private val cameraExecutor = Executors.newSingleShotExecutor()
+    private val cameraExecutor = Executors.newSingleThreadExecutor()
     private var handTracking: HandTrackingProcessor? = null
     private val gyroRotation = mutableFloatStateOf(0f)
     private var quickReturnBubble: TextView? = null
+
+    private companion object {
+        const val TAG = "DualEyeSpatialActivity"
+    }
 
     fun launchInstalledApp(packageName: String, appLabel: String): String {
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
@@ -250,10 +254,16 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
             val split = size.width / 2f
             drawLine(Color(0x553FE7EA), androidx.compose.ui.geometry.Offset(split, 0f), androidx.compose.ui.geometry.Offset(split, size.height), 1.dp.toPx())
             drawRect(Color(0x2249E3E7), style = Stroke(width = 1.dp.toPx()))
-            val leftBarrel = androidx.compose.ui.geometry.Rect(0f, 0f, split, size.height)
-            val rightBarrel = androidx.compose.ui.geometry.Rect(split, 0f, size.width, size.height)
-            drawRect(Color(0x1900FFFF), leftBarrel)
-            drawRect(Color(0x1900FFFF), rightBarrel)
+            drawRect(
+                Color(0x1900FFFF),
+                topLeft = androidx.compose.ui.geometry.Offset(0f, 0f),
+                size = androidx.compose.ui.geometry.Size(split, size.height)
+            )
+            drawRect(
+                Color(0x1900FFFF),
+                topLeft = androidx.compose.ui.geometry.Offset(split, 0f),
+                size = androidx.compose.ui.geometry.Size(split, size.height)
+            )
         }
     }
 
@@ -312,8 +322,5 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
             android.provider.Settings.System.putInt(context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, 255)
         }
 
-        private companion object {
-            const val TAG = "DualEyeSpatialActivity"
-        }
     }
 }
