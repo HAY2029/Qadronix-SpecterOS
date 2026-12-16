@@ -29,7 +29,7 @@ class MainActivity : ComponentActivity() {
         val noRequiredDiagnostics = HardwareDiagnosticManager(this).inspect()
             .none { it.state == DiagnosticState.REQUIRED }
 
-        if (SpecterConfig.AUTO_SKIP_GUARD_IF_READY && secureSettings.hasGroqKey && requiredPermissionsReady && noRequiredDiagnostics) {
+        if (SpecterConfig.AUTO_SKIP_GUARD_IF_READY && secureSettings.hasAiKey && requiredPermissionsReady && noRequiredDiagnostics) {
             startActivity(Intent(this, DualEyeSpatialActivity::class.java))
             finish()
             return

@@ -81,7 +81,7 @@ fun SystemGuardScreen(onContinue: () -> Unit) {
         })
     }
 
-    val readyToEnter = diagnostics.none { it.state == DiagnosticState.REQUIRED } && secureSettings.hasGroqKey
+    val readyToEnter = diagnostics.none { it.state == DiagnosticState.REQUIRED }
 
     LaunchedEffect(readyToEnter, countdownPaused) {
         if (SpecterConfig.AUTO_SKIP_GUARD_IF_READY && readyToEnter && !countdownPaused) {

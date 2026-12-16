@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.PixelFormat
 import android.graphics.ImageFormat
+import android.util.Size
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
@@ -37,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
@@ -44,7 +46,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.google.ar.core.ArCoreApk
 import com.qadronix.specteros.guard.SecureSettings
 import com.qadronix.specteros.shell.SpatialDesktop
 import com.qadronix.specteros.tracking.HandGestureListener
@@ -57,6 +58,25 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
     private val cameraExecutor = Executors.newSingleThreadExecutor()
     private var handTracking: HandTrackingProcessor? = null
     private val gyroRotation = mutableFloatStateOf(0f)
+    private val gyroOffset = mutableStateOf(Offset.Zero)
+    private val handCursor = mutableStateOf<Offset?>(null)
+    private val pinchActive = mutableStateOf(false)
+    private val pinchHeld = mutableStateOf(false)
+    private val handCount = mutableStateOf(0)
+    private val twoHandDistance = mutableFloatStateOf(0f)
+    private val openPalmSignal = mutableFloatStateOf(0f)
+    private val analysisFps = mutableFloatStateOf(0f)
+    private var anchorYaw = 0f
+    private var anchorPitch = 0f
+    private var filteredYaw = 0f
+    private var filteredPitch = 0f
+    private var sensorAnchorInitialized = false
+    private var lastAnalysisAt = 0L
+    private var fpsWindowStartedAt = 0L
+    private var analyzedFrames = 0
+    @Volatile private var lastHandMoveAt = 0L
+    @Volatile private var lastHandX = 0.5f
+    @Volatile private var lastHandY = 0.5f
     private var quickReturnBubble: TextView? = null
 
     private companion object {
@@ -147,10 +167,6 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
             runCatching { SettingsWrapper.setBright(this) }
         }
 
-        val arAvailable = runCatching {
-            ArCoreApk.getInstance().checkAvailability(this) == ArCoreApk.Availability.SUPPORTED_INSTALLED
-        }.getOrDefault(false)
-
         val refreshRate = HardwareProfileProvider.targetRefreshRate(this)
         val windowAttributes = window.attributes
         windowAttributes.preferredRefreshRate = refreshRate.toFloat()
@@ -162,40 +178,52 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
         }
 
         setContent {
-            SpatialShell(arAvailable)
+            SpatialShell()
         }
     }
 
     @Composable
-    private fun SpatialShell(arAvailable: Boolean) {
+    private fun SpatialShell() {
         val context = LocalContext.current
-        val lifecycleOwner = LocalLifecycleOwner.current
         val secureSettings = remember { SecureSettings(context) }
         val voiceEngine = remember { SpecterVoiceEngine(context, secureSettings) }
         val ipd = remember { mutableFloatStateOf(64f) }
         val environment = remember { mutableStateOf("passthrough") }
-        val pinch = remember { mutableStateOf(false) }
+        val stereoMode = remember { mutableStateOf(false) }
+        val lensWarp = remember { mutableStateOf(false) }
 
-        Box(modifier = Modifier.fillMaxSize().background(if (environment.value == "cinema_dark") Color(0xFF020506) else Color(0xFF081216))) {
+        Box(modifier = Modifier.fillMaxSize().background(Color.Transparent)) {
             if (environment.value == "passthrough") {
                 CameraPassthrough(onFrame = { bitmap, timestamp ->
-                    handTracking?.process(bitmap, timestamp)
+                    runCatching { handTracking?.process(bitmap, timestamp) }
                 })
-                DualEyeCyanFrame(ipd.floatValue)
+                if (stereoMode.value) DualEyeCyanFrame(ipd.floatValue, lensWarp.value)
+            } else {
+                Box(Modifier.fillMaxSize().background(Color(0xFF020506)))
             }
 
             SpatialDesktop(
-                modifier = Modifier.align(Alignment.BottomCenter),
+                modifier = Modifier.fillMaxSize(),
                 ipd = ipd,
                 environment = environment,
                 voiceEngine = voiceEngine,
-                arAvailable = arAvailable,
-                onHandMode = { handTracking = null }
+                secureSettings = secureSettings,
+                stereoMode = stereoMode,
+                lensWarp = lensWarp,
+                gyroOffset = gyroOffset,
+                handCursor = handCursor,
+                pinchActive = pinchActive,
+                pinchHeld = pinchHeld,
+                handCount = handCount,
+                twoHandDistance = twoHandDistance.floatValue,
+                openPalmSignal = openPalmSignal.floatValue,
+                analysisFps = analysisFps.floatValue,
+                onRecenter = {
+                    anchorYaw = filteredYaw
+                    anchorPitch = filteredPitch
+                    gyroOffset.value = Offset.Zero
+                }
             )
-
-            if (pinch.value) {
-                Box(Modifier.fillMaxSize().padding(18.dp))
-            }
         }
     }
 
@@ -217,24 +245,38 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
                     }
                     val analysis = ImageAnalysis.Builder()
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .setTargetResolution(Size(320, 240))
                         .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                         .build()
                         .also { useCase ->
                             useCase.setAnalyzer(cameraExecutor) { imageProxy ->
-                                val bitmap = Bitmap.createBitmap(imageProxy.width, imageProxy.height, Bitmap.Config.ARGB_8888)
-                                val buffer = imageProxy.planes[0].buffer
-                                val pixels = ByteBuffer.allocate(buffer.remaining())
-                                pixels.put(buffer)
-                                pixels.rewind()
-                                bitmap.copyPixelsFromBuffer(pixels)
-                                onFrame(bitmap, imageProxy.imageInfo.timestamp / 1_000_000)
-                                handTracking ?: run {
-                                    handTracking = HandTrackingProcessor(viewContext, object : HandGestureListener {
-                                        override fun onPinch(x: Float, y: Float, isPressed: Boolean) = Unit
-                                        override fun onOpenPalm(x: Float, y: Float) = Unit
-                                    })
+                                val now = android.os.SystemClock.elapsedRealtime()
+                                val gesturing = pinchActive.value || (handCount.value > 0 && now - lastHandMoveAt < 700L)
+                                val minimumInterval = if (gesturing) 55L else 115L
+                                if (now - lastAnalysisAt < minimumInterval) {
+                                    imageProxy.close()
+                                    return@setAnalyzer
                                 }
-                                imageProxy.close()
+                                lastAnalysisAt = now
+                                try {
+                                    val bitmap = Bitmap.createBitmap(imageProxy.width, imageProxy.height, Bitmap.Config.ARGB_8888)
+                                    val buffer = imageProxy.planes[0].buffer
+                                    val pixels = ByteBuffer.allocate(buffer.remaining())
+                                    pixels.put(buffer)
+                                    pixels.rewind()
+                                    bitmap.copyPixelsFromBuffer(pixels)
+                                    if (handTracking == null) handTracking = createHandTrackingProcessor(viewContext)
+                                    onFrame(bitmap, imageProxy.imageInfo.timestamp / 1_000_000)
+                                    analyzedFrames++
+                                    if (fpsWindowStartedAt == 0L) fpsWindowStartedAt = now
+                                    if (now - fpsWindowStartedAt >= 1_000L) {
+                                        analysisFps.floatValue = analyzedFrames * 1000f / (now - fpsWindowStartedAt)
+                                        analyzedFrames = 0
+                                        fpsWindowStartedAt = now
+                                    }
+                                } finally {
+                                    imageProxy.close()
+                                }
                             }
                         }
                     runCatching {
@@ -248,12 +290,16 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
     }
 
     @Composable
-    private fun DualEyeCyanFrame(ipd: Float) {
+    private fun DualEyeCyanFrame(ipd: Float, lensWarp: Boolean) {
         val offsetDp = ((ipd - 64f) * 0.12f).dp
         Canvas(modifier = Modifier.fillMaxSize().offset(x = offsetDp)) {
             val split = size.width / 2f
             drawLine(Color(0x553FE7EA), androidx.compose.ui.geometry.Offset(split, 0f), androidx.compose.ui.geometry.Offset(split, size.height), 1.dp.toPx())
             drawRect(Color(0x2249E3E7), style = Stroke(width = 1.dp.toPx()))
+            if (lensWarp) {
+                drawCircle(Color(0x1A000000), radius = size.width * 0.28f, center = androidx.compose.ui.geometry.Offset(split * 0.5f, size.height * 0.5f))
+                drawCircle(Color(0x1A000000), radius = size.width * 0.28f, center = androidx.compose.ui.geometry.Offset(split * 1.5f, size.height * 0.5f))
+            }
             drawRect(
                 Color(0x1900FFFF),
                 topLeft = androidx.compose.ui.geometry.Offset(0f, 0f),
@@ -269,7 +315,21 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
 
     override fun onSensorChanged(event: SensorEvent) {
         if (event.sensor.type == Sensor.TYPE_ROTATION_VECTOR) {
-            gyroRotation.floatValue = sensorYaw(event.values)
+            val rotation = sensorOrientation(event.values)
+            if (!sensorAnchorInitialized) {
+                filteredYaw = rotation.first
+                filteredPitch = rotation.second
+                anchorYaw = filteredYaw
+                anchorPitch = filteredPitch
+                sensorAnchorInitialized = true
+            }
+            filteredYaw += normalizeAngle(rotation.first - filteredYaw) * 0.12f
+            filteredPitch += (rotation.second - filteredPitch) * 0.12f
+            gyroRotation.floatValue = filteredYaw
+            gyroOffset.value = Offset(
+                normalizeAngle(filteredYaw - anchorYaw),
+                (filteredPitch - anchorPitch).coerceIn(-1.2f, 1.2f)
+            )
         }
     }
 
@@ -282,16 +342,20 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
         super.onDestroy()
     }
 
-    private fun sensorYaw(values: FloatArray): Float {
+    private fun sensorOrientation(values: FloatArray): Pair<Float, Float> {
         val matrix = FloatArray(9)
         SensorManager.getRotationMatrixFromVector(matrix, values)
         val orientation = FloatArray(3)
         SensorManager.getOrientation(matrix, orientation)
-        return orientation[0]
+        return orientation[0] to orientation[1]
     }
+
+    private fun normalizeAngle(angle: Float): Float = ((angle + Math.PI.toFloat()) % (2f * Math.PI.toFloat()) + 2f * Math.PI.toFloat()) % (2f * Math.PI.toFloat()) - Math.PI.toFloat()
 
     override fun onPause() {
         (getSystemService(SENSOR_SERVICE) as SensorManager).unregisterListener(this)
+        handTracking?.close()
+        handTracking = null
         super.onPause()
     }
 
@@ -303,6 +367,20 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
             sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME)
         }
     }
+
+    private fun createHandTrackingProcessor(context: android.content.Context) = HandTrackingProcessor(context, object : HandGestureListener {
+        override fun onHandPosition(x: Float, y: Float, handCountValue: Int) {
+            if (kotlin.math.hypot(x - lastHandX, y - lastHandY) > 0.012f) lastHandMoveAt = android.os.SystemClock.elapsedRealtime()
+            lastHandX = x
+            lastHandY = y
+            handCursor.value = if (handCountValue > 0) Offset(x, y) else null
+            handCount.value = handCountValue
+        }
+        override fun onTwoHandDistance(distance: Float) { twoHandDistance.floatValue = distance }
+        override fun onPinch(x: Float, y: Float, isPressed: Boolean) { pinchActive.value = isPressed }
+        override fun onPinchHold(x: Float, y: Float, held: Boolean) { pinchHeld.value = held }
+        override fun onOpenPalm(x: Float, y: Float) { openPalmSignal.floatValue += 1f }
+    })
 
     private object HardwareProfileProvider {
         fun targetRefreshRate(context: android.content.Context): Int {

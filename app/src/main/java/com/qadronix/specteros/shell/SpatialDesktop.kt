@@ -18,6 +18,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,10 +32,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.Image
@@ -48,6 +54,11 @@ import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Sensors
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Button
@@ -58,16 +69,21 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -77,6 +93,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import com.qadronix.specteros.voice.SpecterAction
 import com.qadronix.specteros.voice.SpecterActionExecutor
 import com.qadronix.specteros.voice.SpecterVoiceEngine
+import com.qadronix.specteros.guard.SecureSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -93,9 +110,11 @@ private data class SpatialWindow(
     val title: String,
     val kind: WindowKind,
     val offsetX: Float = 0f,
-    val offsetY: Float = 0f
+    val offsetY: Float = 0f,
+    val scale: Float = 1f,
+    val scrollOffset: Int = 0
 )
-private enum class WindowKind { BROWSER, CINEMA, APPS, SETTINGS }
+private enum class WindowKind { ASSISTANT, BROWSER, TELEMETRY, CINEMA, APPS, SETTINGS }
 private data class InstalledApp(
     val packageName: String,
     val label: String,
@@ -108,18 +127,55 @@ fun SpatialDesktop(
     ipd: MutableFloatState,
     environment: MutableState<String>,
     voiceEngine: SpecterVoiceEngine,
-    arAvailable: Boolean,
-    onHandMode: () -> Unit
+    secureSettings: SecureSettings,
+    stereoMode: MutableState<Boolean>,
+    lensWarp: MutableState<Boolean>,
+    gyroOffset: MutableState<androidx.compose.ui.geometry.Offset>,
+    handCursor: MutableState<androidx.compose.ui.geometry.Offset?>,
+    pinchActive: MutableState<Boolean>,
+    pinchHeld: MutableState<Boolean>,
+    handCount: MutableState<Int>,
+    twoHandDistance: Float,
+    openPalmSignal: Float,
+    analysisFps: Float,
+    onRecenter: () -> Unit
 ) {
     val context = LocalContext.current
-    val windows = remember { mutableStateOf(listOf<SpatialWindow>()) }
-    var active by remember { mutableStateOf<WindowKind?>(null) }
-    var orbitOffset by remember { mutableStateOf(0f) }
+    val assistantStatus = remember { mutableStateOf("Ready") }
+    val groqKey = remember { mutableStateOf(secureSettings.groqApiKey) }
+    val deepSeekKey = remember { mutableStateOf(secureSettings.deepSeekApiKey) }
+    var aiProvider by remember { mutableStateOf(secureSettings.aiProvider) }
+    val windows = remember { mutableStateOf(listOf(
+        SpatialWindow("assistant", "Specter AI", WindowKind.ASSISTANT),
+        SpatialWindow("browser", "Spatial Browser", WindowKind.BROWSER),
+        SpatialWindow("telemetry", "System Telemetry", WindowKind.TELEMETRY)
+    )) }
+    var active by remember { mutableStateOf<WindowKind?>(WindowKind.ASSISTANT) }
+    var browserQuery by remember { mutableStateOf("") }
+    var previousCursor by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
+    var dragWindowId by remember { mutableStateOf<String?>(null) }
+    var resizeStartDistance by remember { mutableStateOf<Float?>(null) }
+    var dragWasHeld by remember { mutableStateOf(false) }
+    var dockVisible by remember { mutableStateOf(true) }
+    var lastOpenPalmSignal by remember { mutableStateOf(openPalmSignal) }
     val installedAppsState = remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
     val appMessageState = remember { mutableStateOf<String?>(null) }
     var appsLoading by remember { mutableStateOf(false) }
     var appsError by remember { mutableStateOf<String?>(null) }
     var refreshAppsToken by remember { mutableStateOf(0) }
+    val recenterWorkspace = {
+        windows.value = windows.value.map { it.copy(offsetX = 0f, offsetY = 0f) }
+        onRecenter()
+    }
+
+    DisposableEffect(voiceEngine) {
+        voiceEngine.onStatusChanged = { assistantStatus.value = it }
+        onDispose {
+            voiceEngine.stopBargeInMonitoring()
+            voiceEngine.release()
+            voiceEngine.onStatusChanged = {}
+        }
+    }
 
     LaunchedEffect(refreshAppsToken) {
         appsLoading = true
@@ -174,10 +230,10 @@ fun SpatialDesktop(
                 when (action) {
                     is SpecterAction.OpenWindow -> {
                         val kind = when (action.appName.lowercase()) {
-                        "browser", "specter browser", "search" -> WindowKind.BROWSER
-                        "cinema", "media", "gallery", "video" -> WindowKind.CINEMA
-                        "apps", "launcher", "app launcher" -> WindowKind.APPS
-                        "settings", "system settings" -> WindowKind.SETTINGS
+                            "browser", "specter browser", "search" -> WindowKind.BROWSER
+                            "cinema", "media", "gallery", "video" -> WindowKind.CINEMA
+                            "apps", "launcher", "app launcher" -> WindowKind.APPS
+                            "settings", "system settings" -> WindowKind.SETTINGS
                             else -> null
                         }
                         if (kind == null) launchAppByName(action.appName)
@@ -196,6 +252,7 @@ fun SpatialDesktop(
                     is SpecterAction.SearchWeb -> {
                         openWindow(windows, WindowKind.BROWSER)
                         active = WindowKind.BROWSER
+                        browserQuery = action.query
                         "Opened browser search for ${action.query}"
                     }
                     is SpecterAction.SetEnvironment -> {
@@ -206,40 +263,186 @@ fun SpatialDesktop(
                         ipd.floatValue = (ipd.floatValue + action.delta).coerceIn(54f, 74f)
                         "IPD adjusted to ${ipd.floatValue.toInt()} millimetres"
                     }
+                    SpecterAction.RecenterWorkspace -> {
+                        recenterWorkspace()
+                        "Workspace recentered"
+                    }
+                    is SpecterAction.SetBrightness -> {
+                        val brightness = action.value.coerceIn(0, 255)
+                        if (!android.provider.Settings.System.canWrite(context)) {
+                            context.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                            "Grant display write permission to adjust brightness"
+                        } else {
+                            android.provider.Settings.System.putInt(context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS, brightness)
+                            "Brightness set to $brightness"
+                        }
+                    }
+                    is SpecterAction.SetViewMode -> {
+                        stereoMode.value = action.mode.equals("stereo", true)
+                        "View mode set to ${if (stereoMode.value) "Headset Stereo" else "Handheld AR"}"
+                    }
                 }
             }
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        WindowRow(
-            windows.value,
-            active,
-            installedApps = installedAppsState.value,
-            appsLoading = appsLoading,
-            appsError = appsError,
-            appMessage = appMessageState.value,
-            onRefreshApps = { refreshAppsToken++ },
-            onAppMessage = { appMessageState.value = it },
-            onActive = { kind -> active = kind },
-            onClose = { window -> windows.value = windows.value.filterNot { it.id == window.id } },
-            onMove = { window, dx, dy ->
-                windows.value = windows.value.map { if (it.id == window.id) it.copy(offsetX = (it.offsetX + dx).coerceIn(-300f, 300f), offsetY = (it.offsetY + dy).coerceIn(-160f, 160f)) else it }
+    LaunchedEffect(assistantStatus.value) {
+        if (assistantStatus.value == "Speaking...") {
+            voiceEngine.startBargeInMonitoring {
+                CoroutineScope(Dispatchers.Main).launch {
+                    runCatching { voiceEngine.listenAndRespond(executor) }
+                        .onSuccess { voiceEngine.speak(it.response) }
+                }
             }
-        )
-        ControlDock(
+        } else voiceEngine.stopBargeInMonitoring()
+    }
+
+    LaunchedEffect(handCursor.value, pinchActive.value, pinchHeld.value, twoHandDistance, openPalmSignal) {
+        if (openPalmSignal != lastOpenPalmSignal) {
+            lastOpenPalmSignal = openPalmSignal
+            dockVisible = !dockVisible
+            if (!dockVisible) recenterWorkspace()
+        }
+        val cursor = handCursor.value
+        if (!pinchActive.value && cursor != null && cursor.y in 0.05f..0.86f && windows.value.isNotEmpty()) {
+            val hoveredIndex = ((cursor.x - 0.1f) / 0.8f * windows.value.size).toInt().coerceIn(0, windows.value.lastIndex)
+            active = windows.value[hoveredIndex].kind
+        }
+        if (pinchActive.value && cursor != null) {
+            if (dragWindowId == null && windows.value.isNotEmpty()) {
+                val index = ((cursor.x - 0.1f) / 0.8f * windows.value.size).toInt().coerceIn(0, windows.value.lastIndex)
+                val target = windows.value[index]
+                active = target.kind
+                dragWindowId = target.id
+                previousCursor = cursor
+                dragWasHeld = false
+                val localX = (cursor.x - 0.1f) / 0.8f * windows.value.size - index
+                if (localX > 0.84f && cursor.y < 0.2f) {
+                    windows.value = windows.value.filterNot { it.id == target.id }
+                    dragWindowId = null
+                }
+            } else if (pinchHeld.value) {
+                dragWasHeld = true
+                val old = previousCursor
+                val targetId = dragWindowId
+                if (old != null && targetId != null) {
+                    val dx = (cursor.x - old.x) * 650f
+                    val dy = (cursor.y - old.y) * 440f
+                    windows.value = windows.value.map { window ->
+                        if (window.id != targetId) window
+                        else if (old.y >= 0.25f) window.copy(scrollOffset = window.scrollOffset + (dy * 1.8f).toInt())
+                        else window.copy(
+                            offsetX = (((window.offsetX + dx) / 24f).toInt() * 24f).coerceIn(-300f, 300f),
+                            offsetY = (((window.offsetY + dy) / 24f).toInt() * 24f).coerceIn(-160f, 160f)
+                        )
+                    }
+                    previousCursor = cursor
+                }
+            } else previousCursor = cursor
+        } else if (!pinchActive.value) {
+            val targetIndex = windows.value.indexOfFirst { it.id == dragWindowId }
+            val localX = if (targetIndex >= 0 && cursor != null) (cursor.x - 0.1f) / 0.8f * windows.value.size - targetIndex else 0f
+            if (dragWindowId != null && !dragWasHeld && cursor != null && localX > 0.84f && cursor.y < 0.2f) {
+                val targetId = dragWindowId
+                windows.value = windows.value.filterNot { it.id == targetId }
+            }
+            dragWindowId = null
+            dragWasHeld = false
+            previousCursor = cursor
+        }
+        if (twoHandDistance > 0f && active != null) {
+            val base = resizeStartDistance ?: twoHandDistance.also { resizeStartDistance = it }
+            val scale = (1f + (twoHandDistance - base) * 1.4f).coerceIn(0.75f, 1.3f)
+            windows.value = windows.value.map { if (it.kind == active) it.copy(scale = scale) else it }
+        } else resizeStartDistance = null
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().offset(x = (gyroOffset.value.x * 72f).dp, y = (gyroOffset.value.y * 52f).dp)) {
+            WindowRow(
+                windows.value,
+                active,
+                installedApps = installedAppsState.value,
+                appsLoading = appsLoading,
+                appsError = appsError,
+                appMessage = appMessageState.value,
+                analysisFps = analysisFps,
+                browserQuery = browserQuery,
+                secureSettings = secureSettings,
+                groqKey = groqKey,
+                deepSeekKey = deepSeekKey,
+                aiProvider = aiProvider,
+                onProviderChange = { aiProvider = it; secureSettings.aiProvider = it },
+                onRefreshApps = { refreshAppsToken++ },
+                onAppMessage = { appMessageState.value = it },
+                onActive = { kind -> active = kind },
+                onClose = { window -> windows.value = windows.value.filterNot { it.id == window.id } },
+                onMove = { window, dx, dy ->
+                    windows.value = windows.value.map { if (it.id == window.id) it.copy(offsetX = (it.offsetX + dx).coerceIn(-300f, 300f), offsetY = (it.offsetY + dy).coerceIn(-160f, 160f)) else it }
+                }
+            )
+        }
+        handCursor.value?.let { cursor ->
+            Canvas(Modifier.fillMaxSize()) {
+                val radius = if (pinchActive.value) 11.dp.toPx() else 16.dp.toPx()
+                val centers = if (stereoMode.value) listOf(
+                    Offset(cursor.x * size.width * 0.5f, cursor.y * size.height),
+                    Offset(size.width * 0.5f + cursor.x * size.width * 0.5f, cursor.y * size.height)
+                ) else listOf(Offset(cursor.x * size.width, cursor.y * size.height))
+                centers.forEach { center ->
+                    drawCircle(Color(0x443CEBFF), radius + 8.dp.toPx(), center)
+                    drawCircle(Color(0xFF5CEEFF), radius, center, style = Stroke(width = 2.dp.toPx()))
+                    if (pinchActive.value) drawCircle(Color(0xFF5CEEFF), radius * 0.62f, center)
+                }
+            }
+        }
+        if (!secureSettings.hasAiKey) {
+            Surface(
+                onClick = { openWindow(windows, WindowKind.SETTINGS); active = WindowKind.SETTINGS },
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 18.dp),
+                color = Color(0xE60B161A),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text("Add an AI API key", color = Color(0xFF5CEEFF), modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
+            }
+        }
+        if (dockVisible) ControlDock(
             modifier = Modifier.align(Alignment.BottomCenter),
             ipd = ipd,
             environment = environment,
-            arAvailable = arAvailable,
-            orbitOffset = orbitOffset,
-            onOrbit = { orbitOffset += it },
+            stereoMode = stereoMode,
+            lensWarp = lensWarp,
+            handCount = handCount.value,
+            analysisFps = analysisFps,
+            assistantStatus = assistantStatus.value,
+            hasAiKey = secureSettings.hasAiKey,
+            onRecenter = recenterWorkspace,
             onOpen = { kind -> openWindow(windows, kind); active = kind },
             onVoice = {
+                voiceEngine.stopSpeaking()
                 CoroutineScope(Dispatchers.Main).launch {
                     runCatching { voiceEngine.listenAndRespond(executor) }.onSuccess { result ->
                         voiceEngine.speak(result.response)
-                    }.onFailure { voiceEngine.speak(it.message ?: "Microphone is unavailable") }
+                    }.onFailure { assistantStatus.value = it.message ?: "Microphone is unavailable" }
+                }
+            },
+            onTextCommand = { command ->
+                CoroutineScope(Dispatchers.Main).launch {
+                    val normalized = command.trim().lowercase()
+                    val directAction = when {
+                        "recenter" in normalized || "رجّع النوافذ" in normalized -> SpecterAction.RecenterWorkspace
+                        "close all" in normalized || "سكر كل شيء" in normalized -> SpecterAction.CloseWindow("all")
+                        "settings" in normalized -> SpecterAction.OpenWindow("settings", "center")
+                        "stereo" in normalized -> SpecterAction.SetViewMode("stereo")
+                        "handheld" in normalized || "handheld ar" in normalized -> SpecterAction.SetViewMode("handheld")
+                        normalized.startsWith("search ") -> SpecterAction.SearchWeb(command.trim().substringAfter(' '))
+                        else -> null
+                    }
+                    runCatching {
+                        if (directAction != null) executor.execute(directAction)
+                        else voiceEngine.textAndRespond(command, executor).response
+                    }.onSuccess { voiceEngine.speak(it) }
+                        .onFailure { assistantStatus.value = it.message ?: "Assistant request failed" }
                 }
             }
         )
@@ -254,6 +457,13 @@ private fun WindowRow(
     appsLoading: Boolean,
     appsError: String?,
     appMessage: String?,
+    analysisFps: Float,
+    browserQuery: String,
+    secureSettings: SecureSettings,
+    groqKey: MutableState<String>,
+    deepSeekKey: MutableState<String>,
+    aiProvider: String,
+    onProviderChange: (String) -> Unit,
     onRefreshApps: () -> Unit,
     onAppMessage: (String?) -> Unit,
     onActive: (WindowKind) -> Unit,
@@ -268,12 +478,20 @@ private fun WindowRow(
         windows.take(3).forEachIndexed { index, window ->
             SpatialWindowView(
                 window = window,
-                modifier = Modifier.weight(1f).fillMaxHeight(),
+                modifier = Modifier.weight(window.scale).fillMaxHeight(),
                 selected = active == window.kind,
                 installedApps = installedApps,
                 appsLoading = appsLoading,
                 appsError = appsError,
                 appMessage = appMessage,
+                analysisFps = analysisFps,
+                scrollOffset = window.scrollOffset,
+                browserQuery = browserQuery,
+                secureSettings = secureSettings,
+                groqKey = groqKey,
+                deepSeekKey = deepSeekKey,
+                aiProvider = aiProvider,
+                onProviderChange = onProviderChange,
                 onRefreshApps = onRefreshApps,
                 onAppMessage = onAppMessage,
                 onClick = { onActive(window.kind) },
@@ -293,6 +511,14 @@ private fun SpatialWindowView(
     appsLoading: Boolean,
     appsError: String?,
     appMessage: String?,
+    analysisFps: Float,
+    scrollOffset: Int,
+    browserQuery: String,
+    secureSettings: SecureSettings,
+    groqKey: MutableState<String>,
+    deepSeekKey: MutableState<String>,
+    aiProvider: String,
+    onProviderChange: (String) -> Unit,
     onRefreshApps: () -> Unit,
     onAppMessage: (String?) -> Unit,
     onClick: () -> Unit,
@@ -301,10 +527,10 @@ private fun SpatialWindowView(
 ) {
     val context = LocalContext.current
     Surface(
-        modifier = modifier.offset(window.offsetX.dp, window.offsetY.dp).border(1.dp, if (selected) Color(0xFF66E5E8) else Color(0x5546AAB0), RoundedCornerShape(8.dp)).pointerInput(window.id) {
+        modifier = modifier.offset(window.offsetX.dp, window.offsetY.dp).shadow(8.dp, RoundedCornerShape(8.dp)).border(1.dp, if (selected) Color(0xFF5CEEFF) else Color(0x995CEEFF), RoundedCornerShape(8.dp)).pointerInput(window.id) {
             detectDragGestures { _, drag -> onMove(drag.x, drag.y) }
         },
-        color = Color(0xF20C171A),
+        color = Color(0xA60B161A),
         shape = RoundedCornerShape(8.dp),
         onClick = onClick
     ) {
@@ -315,13 +541,24 @@ private fun SpatialWindowView(
                 IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Close, contentDescription = "Close window", tint = Color(0xFF9BB0B5)) }
             }
             when (window.kind) {
-                WindowKind.BROWSER -> BrowserView()
+                WindowKind.ASSISTANT -> Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("SPECTER AI", color = Color(0xFF5CEEFF), fontSize = 12.sp)
+                    Text("Ready for voice or text commands", color = Color(0xFFEAF5F5), fontSize = 18.sp)
+                    Text("Spatial actions are available from the command dock.", color = Color(0xFF91A7AA), fontSize = 12.sp)
+                }
+                WindowKind.BROWSER -> BrowserView(browserQuery, scrollOffset)
+                WindowKind.TELEMETRY -> Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("LIVE TELEMETRY", color = Color(0xFF5CEEFF), fontSize = 12.sp)
+                    Text(Calendar.getInstance().let { String.format("%02d:%02d", it.get(Calendar.HOUR_OF_DAY), it.get(Calendar.MINUTE)) }, color = Color(0xFFEAF5F5), fontSize = 28.sp)
+                    Text("ANALYSIS ${analysisFps.toInt()} FPS · ${if (analysisFps > 0f) "CAMERA LIVE" else "STARTING"}", color = Color(0xFF91A7AA), fontSize = 11.sp)
+                }
                 WindowKind.CINEMA -> CinemaView(context as Activity)
                 WindowKind.APPS -> AppLauncher(
                     apps = installedApps,
                     appsLoading = appsLoading,
                     appsError = appsError,
                     appMessage = appMessage,
+                    scrollOffset = scrollOffset,
                     onRefresh = onRefreshApps,
                     onLaunch = { app ->
                         try {
@@ -335,17 +572,26 @@ private fun SpatialWindowView(
                         }
                     }
                 )
-                WindowKind.SETTINGS -> SurfaceSettings(ipd = null)
+                WindowKind.SETTINGS -> SurfaceSettings(secureSettings, groqKey, deepSeekKey, aiProvider, onProviderChange, scrollOffset)
             }
         }
     }
 }
 
 @Composable
-private fun BrowserView() {
-    var url by remember { mutableStateOf("https://www.google.com") }
+private fun BrowserView(query: String, scrollOffset: Int) {
+    var url by remember(query) {
+        mutableStateOf(if (query.isBlank()) "https://www.google.com" else "https://www.google.com/search?q=${Uri.encode(query)}")
+    }
     var address by remember { mutableStateOf(url) }
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var appliedScrollOffset by remember { mutableStateOf(0) }
+    LaunchedEffect(scrollOffset) {
+        val delta = scrollOffset - appliedScrollOffset
+        if (delta != 0) webView?.scrollBy(0, delta)
+        appliedScrollOffset = scrollOffset
+    }
+    LaunchedEffect(url) { address = url }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { webView?.goBack() }, modifier = Modifier.size(38.dp)) { Icon(Icons.AutoMirrored.Filled.ArrowBack, null, tint = Color(0xFFB6C8CA)) }
@@ -363,7 +609,10 @@ private fun BrowserView() {
                     webView = this
                 }
             },
-            update = { it.loadUrl(url) },
+            update = { view ->
+                if (view.url != url) view.loadUrl(url)
+                webView = view
+            },
             modifier = Modifier.fillMaxSize()
         )
     }
@@ -421,15 +670,22 @@ private fun CinemaView(activity: Activity) {
 }
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 private fun AppLauncher(
     apps: List<InstalledApp>,
     appsLoading: Boolean,
     appsError: String?,
     appMessage: String?,
+    scrollOffset: Int,
     onRefresh: () -> Unit,
     onLaunch: (InstalledApp) -> Unit
 ) {
     var search by remember { mutableStateOf("") }
+    val gridState = rememberLazyGridState()
+    var appliedScrollOffset by remember { mutableStateOf(scrollOffset) }
+    LaunchedEffect(scrollOffset) {
+        gridState.animateScrollBy((scrollOffset - appliedScrollOffset).toFloat())
+        appliedScrollOffset = scrollOffset
     val filteredApps = remember(apps, search) {
         apps.filter { it.label.contains(search, ignoreCase = true) }
     }
@@ -476,6 +732,7 @@ private fun AppLauncher(
         } else {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(minSize = 88.dp),
+                state = gridState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 contentPadding = PaddingValues(vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -540,12 +797,54 @@ private fun Drawable.toImageBitmap(): ImageBitmap {
 }
 
 @Composable
-private fun SurfaceSettings(ipd: MutableFloatState?) {
-    Column(Modifier.fillMaxSize().padding(16.dp)) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun SurfaceSettings(
+    secureSettings: SecureSettings,
+    groqKey: MutableState<String>,
+    deepSeekKey: MutableState<String>,
+    aiProvider: String,
+    onProviderChange: (String) -> Unit
+    onProviderChange: (String) -> Unit,
+    scrollOffset: Int
+) {
+    val settingsScrollState = rememberScrollState()
+    var appliedScrollOffset by remember { mutableStateOf(scrollOffset) }
+    LaunchedEffect(scrollOffset) {
+        settingsScrollState.animateScrollBy((scrollOffset - appliedScrollOffset).toFloat())
+        appliedScrollOffset = scrollOffset
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(settingsScrollState).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("AI Setup", color = Color(0xFFEAF5F5), fontSize = 18.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { onProviderChange("groq") }) { Text(if (aiProvider == "groq") "Groq · Active" else "Groq") }
+            Button(onClick = { onProviderChange("deepseek") }) { Text(if (aiProvider == "deepseek") "DeepSeek · Active" else "DeepSeek") }
+        }
+        OutlinedTextField(
+            value = groqKey.value,
+            onValueChange = { groqKey.value = it; secureSettings.groqApiKey = it },
+            label = { Text("Groq API key") },
+            placeholder = { Text("gsk_...") },
+            singleLine = true,
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        OutlinedTextField(
+            value = deepSeekKey.value,
+            onValueChange = { deepSeekKey.value = it; secureSettings.deepSeekApiKey = it },
+            label = { Text("DeepSeek API key") },
+            placeholder = { Text("sk-...") },
+            singleLine = true,
+            visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text(
+            if (secureSettings.hasAiKey) "Keys are stored encrypted on this device." else "Add a provider key to enable text and AI commands. Voice transcription requires Groq.",
+            color = Color(0xFF91A7AA),
+            fontSize = 12.sp
+        )
+        Spacer(Modifier.height(8.dp))
         Text("Spatial System", color = Color(0xFFEAF5F5))
-        Spacer(Modifier.height(12.dp))
-        Text("Thermal mode adapts frame rate between 60 and 120 Hz", color = Color(0xFF91A7AA), fontSize = 12.sp)
-        Text("ARCore fallbacks automatically to 3-DoF sensor head tracking", color = Color(0xFF91A7AA), fontSize = 12.sp)
+        Text("CameraX passthrough with smoothed 3-DoF rotation tracking", color = Color(0xFF91A7AA), fontSize = 12.sp)
     }
 }
 
@@ -554,12 +853,18 @@ private fun ControlDock(
     modifier: Modifier,
     ipd: MutableFloatState,
     environment: MutableState<String>,
-    arAvailable: Boolean,
-    orbitOffset: Float,
-    onOrbit: (Float) -> Unit,
+    stereoMode: MutableState<Boolean>,
+    lensWarp: MutableState<Boolean>,
+    handCount: Int,
+    analysisFps: Float,
+    assistantStatus: String,
+    hasAiKey: Boolean,
+    onRecenter: () -> Unit,
     onOpen: (WindowKind) -> Unit,
-    onVoice: () -> Unit
+    onVoice: () -> Unit,
+    onTextCommand: (String) -> Unit
 ) {
+    var command by remember { mutableStateOf("") }
     val time = remember { mutableStateOf(Calendar.getInstance().let { String.format("%02d:%02d", it.get(Calendar.HOUR_OF_DAY), it.get(Calendar.MINUTE)) }) }
     val context = LocalContext.current
     val batteryPercent = remember {
@@ -570,31 +875,52 @@ private fun ControlDock(
     }
     val thermal = remember { readCpuTemperature(context) }
     Row(
-        modifier = modifier.padding(bottom = 18.dp).background(Color(0xD9142529), RoundedCornerShape(12.dp)).border(1.dp, Color(0x775CAFB4), RoundedCornerShape(12.dp)).height(72.dp).padding(horizontal = 10.dp),
+        modifier = modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(bottom = 18.dp).background(Color(0xD9142529), RoundedCornerShape(12.dp)).border(1.dp, Color(0x775CAFB4), RoundedCornerShape(12.dp)).height(72.dp).padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(time.value, color = Color(0xFFEAF5F5), fontSize = 16.sp)
-        IconButton(onClick = { environment.value = if (environment.value == "passthrough") "cinema_dark" else "passthrough" }) {
+        IconButton(onClick = onRecenter) {
             Icon(Icons.Default.CenterFocusStrong, null, tint = if (environment.value == "passthrough") Color(0xFF66E5E8) else Color(0xFFE0EFEF))
+        }
+        IconButton(onClick = { stereoMode.value = !stereoMode.value }) {
+            Icon(Icons.Default.Sensors, contentDescription = if (stereoMode.value) "Switch to Handheld AR Mode" else "Switch to Headset Stereo Mode", tint = if (stereoMode.value) Color(0xFF5CEEFF) else Color(0xFFB8CFD1))
+        }
+        if (stereoMode.value) IconButton(onClick = { lensWarp.value = !lensWarp.value }) {
+            Icon(Icons.Default.Tune, contentDescription = "Toggle lens warp", tint = if (lensWarp.value) Color(0xFF5CEEFF) else Color(0xFFB8CFD1))
         }
         IconButton(onClick = { onOpen(WindowKind.BROWSER) }) { Icon(Icons.Default.Search, null, tint = Color(0xFFB8CFD1)) }
         IconButton(onClick = { onOpen(WindowKind.CINEMA) }) { Icon(Icons.Default.Movie, null, tint = Color(0xFFB8CFD1)) }
         IconButton(onClick = { onOpen(WindowKind.APPS) }) { Icon(Icons.Default.Apps, null, tint = Color(0xFFB8CFD1)) }
         IconButton(onClick = { onOpen(WindowKind.SETTINGS) }) { Icon(Icons.Default.Settings, null, tint = Color(0xFFB8CFD1)) }
         Surface(onClick = onVoice, color = Color(0xFF66E5E8), shape = RoundedCornerShape(50), modifier = Modifier.size(52.dp)) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("AI", color = Color(0xFF071115), fontSize = 14.sp) }
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Default.Mic, contentDescription = "Speak", tint = Color(0xFF071115)) }
         }
-        Text(if (arAvailable) "AR" else "3-DOF", color = if (arAvailable) Color(0xFF65D7A5) else Color(0xFFE7B85C), fontSize = 9.sp)
-        Text("$batteryPercent% · ${thermal}°C", color = Color(0xFF91A7AA), fontSize = 9.sp)
-        Text("MIC ON · FPS ${if (arAvailable) 120 else 60}", color = Color(0xFF65D7A5), fontSize = 9.sp)
-        Text("IPD", color = Color(0xFF91A7AA), fontSize = 9.sp)
+        OutlinedTextField(
+            value = command,
+            onValueChange = { command = it },
+            modifier = Modifier.width(150.dp).height(54.dp),
+            singleLine = true,
+            placeholder = { Text("Text command", fontSize = 10.sp) }
+        )
+        IconButton(onClick = { onTextCommand(command); command = "" }, enabled = command.isNotBlank()) {
+            Icon(Icons.Default.Send, contentDescription = "Send command", tint = Color(0xFF5CEEFF))
+        }
+        Text(if (hasAiKey) assistantStatus else "No AI key", color = if (hasAiKey) Color(0xFF91A7AA) else Color(0xFFE7B85C), fontSize = 9.sp, maxLines = 1)
+        Text("${if (stereoMode.value) "STEREO" else "HANDHELD"} · ${handCount}H", color = Color(0xFF65D7A5), fontSize = 9.sp)
+        Text("$batteryPercent% · ${thermal}°C · ${analysisFps.toInt()} FPS", color = Color(0xFF91A7AA), fontSize = 9.sp)
+        if (stereoMode.value) {
+            Text("IPD ${ipd.floatValue.toInt()}", color = Color(0xFF91A7AA), fontSize = 9.sp)
+            Slider(value = ipd.floatValue, onValueChange = { ipd.floatValue = it }, valueRange = 54f..74f, modifier = Modifier.width(80.dp))
+        }
     }
 }
 
 private fun openWindow(windows: MutableState<List<SpatialWindow>>, kind: WindowKind) {
     val title = when (kind) {
+        WindowKind.ASSISTANT -> "Specter AI"
         WindowKind.BROWSER -> "Specter Browser"
+        WindowKind.TELEMETRY -> "System Telemetry"
         WindowKind.CINEMA -> "Media Cinema"
         WindowKind.APPS -> "App Launcher"
         WindowKind.SETTINGS -> "System Settings"

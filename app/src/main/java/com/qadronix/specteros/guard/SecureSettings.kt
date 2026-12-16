@@ -26,9 +26,20 @@ class SecureSettings(context: Context) {
     val hasGroqKey: Boolean
         get() = groqApiKey.isNotBlank()
 
+    val hasAiKey: Boolean
+        get() = groqApiKey.isNotBlank() || deepSeekApiKey.isNotBlank()
+
     var groqApiKey: String
         get() = preferences.getString(KEY_GROQ, "").orEmpty()
         set(value) { preferences.edit().putString(KEY_GROQ, value.trim()).apply() }
+
+    var deepSeekApiKey: String
+        get() = preferences.getString(KEY_DEEPSEEK, "").orEmpty()
+        set(value) { preferences.edit().putString(KEY_DEEPSEEK, value.trim()).apply() }
+
+    var aiProvider: String
+        get() = preferences.getString(KEY_AI_PROVIDER, "groq").orEmpty()
+        set(value) { preferences.edit().putString(KEY_AI_PROVIDER, value.lowercase().takeIf { it in setOf("groq", "deepseek") } ?: "groq").apply() }
 
     var fishAudioApiKey: String
         get() = preferences.getString(KEY_FISH, "").orEmpty()
@@ -36,6 +47,8 @@ class SecureSettings(context: Context) {
 
     companion object {
         const val KEY_GROQ = "groq_api_key"
+        const val KEY_DEEPSEEK = "deepseek_api_key"
+        const val KEY_AI_PROVIDER = "ai_provider"
         const val KEY_FISH = "fish_audio_api_key"
     }
 }

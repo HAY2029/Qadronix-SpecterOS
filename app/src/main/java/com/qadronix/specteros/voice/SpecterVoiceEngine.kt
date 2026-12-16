@@ -36,6 +36,9 @@ sealed interface SpecterAction {
     data class SearchWeb(val query: String) : SpecterAction
     data class SetEnvironment(val mode: String) : SpecterAction
     data class AdjustIpd(val delta: Float) : SpecterAction
+    data object RecenterWorkspace : SpecterAction
+    data class SetBrightness(val value: Int) : SpecterAction
+    data class SetViewMode(val mode: String) : SpecterAction
 }
 
 fun interface SpecterActionExecutor {
@@ -54,6 +57,7 @@ class SpecterVoiceEngine(
         .readTimeout(45, TimeUnit.SECONDS)
         .callTimeout(60, TimeUnit.SECONDS)
         .build()
+    @Volatile var onStatusChanged: (String) -> Unit = {}
     private val interrupted = AtomicBoolean(false)
     private var tts: TextToSpeech? = null
     private var ttsReady = false
@@ -75,12 +79,25 @@ class SpecterVoiceEngine(
                 tts?.setSpeechRate(1.05f)
                 tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                     override fun onStart(utteranceId: String?) = Unit
-                    override fun onDone(utteranceId: String?) { speakCallback?.invoke(); speakCallback = null }
+                    override fun onDone(utteranceId: String?) {
+                        speakCallback?.invoke()
+                        speakCallback = null
+                        notifyStatus("Ready")
+                    }
                     @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) { speakCallback?.invoke(); speakCallback = null }
+                    override fun onError(utteranceId: String?) {
+                        speakCallback?.invoke()
+                        speakCallback = null
+                        notifyStatus("Ready")
+                    }
                 })
             }
         }
+    }
+
+    private fun notifyStatus(status: String) {
+        val activity = context as? android.app.Activity
+        if (activity != null) activity.runOnUiThread { onStatusChanged(status) } else onStatusChanged(status)
     }
 
     fun stopSpeaking() {
@@ -89,11 +106,13 @@ class SpecterVoiceEngine(
         runCatching { fishPlayer?.stop() }
         runCatching { fishPlayer?.release() }
         fishPlayer = null
+        notifyStatus("Ready")
     }
 
     fun speak(text: String, onComplete: () -> Unit = {}) {
         stopSpeaking()
         interrupted.set(false)
+        notifyStatus("Speaking...")
         speakCallback = onComplete
         val locale = if (Regex("[\\u0600-\\u06FF]").containsMatchIn(text)) Locale("ar") else Locale.ENGLISH
         tts?.setLanguage(locale)
@@ -115,11 +134,31 @@ class SpecterVoiceEngine(
         if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             error("Microphone permission has not been granted")
         }
+        stopBargeInMonitoring()
         stopSpeaking()
-        val wav = recordVoiceCommand()
-        val transcript = transcribe(wav)
-        val (response, actionResult) = requestAssistant(transcript, executor)
-        VoiceResponse(transcript, response, actionResult)
+        try {
+            notifyStatus("Listening...")
+            val wav = recordVoiceCommand()
+            notifyStatus("Thinking...")
+            val transcript = transcribe(wav)
+            val (response, actionResult) = requestAssistant(transcript, executor)
+            VoiceResponse(transcript, response, actionResult)
+        } catch (error: Exception) {
+            notifyStatus(error.message ?: "Voice request failed")
+            throw error
+        }
+    }
+
+    suspend fun textAndRespond(text: String, executor: SpecterActionExecutor? = actionExecutor): VoiceResponse = withContext(Dispatchers.IO) {
+        require(text.isNotBlank()) { "Enter a command first" }
+        try {
+            notifyStatus("Thinking...")
+            val (response, actionResult) = requestAssistant(text.trim(), executor)
+            VoiceResponse(text.trim(), response, actionResult)
+        } catch (error: Exception) {
+            notifyStatus(error.message ?: "Assistant request failed")
+            throw error
+        }
     }
 
     fun startBargeInMonitoring(onSpeechDetected: () -> Unit) {
@@ -133,15 +172,19 @@ class SpecterVoiceEngine(
             if (minBuffer <= 0) return@Thread
             val recorder = AudioRecord(MediaRecorder.AudioSource.VOICE_RECOGNITION, sampleRate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuffer, frameBytes * 4))
             val frame = ByteArray(frameBytes)
+            var speechDetected = false
             try {
                 recorder.startRecording()
                 while (bargeRunning.get()) {
-                    val read = recorder.read(frame, 0, frame.size)
-                    if (read <= 0) continue
+                    val read = recorder.read(frame, 0, frame.size, AudioRecord.READ_NON_BLOCKING)
+                    if (read <= 0) {
+                        Thread.sleep(10)
+                        continue
+                    }
                     if (rms(frame, read) > 900.0) {
                         bargeRunning.set(false)
                         stopSpeaking()
-                        (context as? android.app.Activity)?.runOnUiThread(onSpeechDetected)
+                        speechDetected = true
                         break
                     }
                 }
@@ -151,6 +194,7 @@ class SpecterVoiceEngine(
                 runCatching { recorder.stop() }
                 recorder.release()
             }
+            if (speechDetected) (context as? android.app.Activity)?.runOnUiThread(onSpeechDetected)
         }.apply { isDaemon = true; start() }
     }
 
@@ -172,6 +216,7 @@ class SpecterVoiceEngine(
         if (!ttsReady) {
             speakCallback?.invoke()
             speakCallback = null
+            notifyStatus("Ready")
             return
         }
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, UUID.randomUUID().toString())
@@ -187,6 +232,7 @@ class SpecterVoiceEngine(
                 file.delete()
                 speakCallback?.invoke()
                 speakCallback = null
+                notifyStatus("Ready")
             }
             setOnErrorListener { player, _, _ ->
                 player.release()
@@ -194,6 +240,7 @@ class SpecterVoiceEngine(
                 file.delete()
                 speakCallback?.invoke()
                 speakCallback = null
+                notifyStatus("Ready")
                 true
             }
             prepareAsync()
@@ -284,14 +331,18 @@ class SpecterVoiceEngine(
     }
 
     private suspend fun requestAssistant(transcript: String, executor: SpecterActionExecutor?): Pair<String, String?> {
-        val key = secureSettings.groqApiKey
-        require(key.isNotBlank()) { "Add a Groq API key in System Readiness to use voice commands" }
+        val provider = secureSettings.aiProvider
+        val key = if (provider == "deepseek") secureSettings.deepSeekApiKey else secureSettings.groqApiKey
+        require(key.isNotBlank()) { "Add a ${provider.replaceFirstChar { it.uppercase() }} API key in Settings" }
         val tools = JSONArray().put(tool("open_window", "Open a built-in spatial window or an installed app by name", "{\"app_name\":{\"type\":\"string\"},\"position\":{\"type\":\"string\",\"enum\":[\"left\",\"center\",\"right\"]}}", listOf("app_name", "position")))
             .put(tool("launch_app", "Launch an installed phone app by its name", "{\"app_name\":{\"type\":\"string\"}}", listOf("app_name")))
             .put(tool("close_window", "Close a window or all windows", "{\"target\":{\"type\":\"string\"}}", listOf("target")))
             .put(tool("search_web", "Search the web", "{\"query\":{\"type\":\"string\"}}", listOf("query")))
             .put(tool("set_environment_mode", "Set the spatial environment", "{\"mode\":{\"type\":\"string\",\"enum\":[\"passthrough\",\"cinema_dark\"]}}", listOf("mode")))
             .put(tool("adjust_ipd", "Adjust lens separation in millimetres", "{\"delta\":{\"type\":\"number\"}}", listOf("delta")))
+            .put(tool("recenter_workspace", "Recenter all spatial windows", "{}", emptyList()))
+            .put(tool("set_brightness", "Set screen brightness from 0 to 255", "{\"value\":{\"type\":\"integer\"}}", listOf("value")))
+            .put(tool("set_view_mode", "Switch between handheld AR and stereo headset modes", "{\"mode\":{\"type\":\"string\",\"enum\":[\"handheld\",\"stereo\"]}}", listOf("mode")))
         val requestBody = JSONObject()
             .put("messages", JSONArray()
                 .put(JSONObject().put("role", "system").put("content", "You are Specter, a concise spatial OS assistant. Use a tool when a device action is requested."))
@@ -303,7 +354,8 @@ class SpecterVoiceEngine(
                 val body = JSONObject(requestBody.toString()).put("model", model)
                     .toString()
                     .toRequestBody("application/json".toMediaType())
-                val request = Request.Builder().url("https://api.groq.com/openai/v1/chat/completions")
+                val endpoint = if (provider == "deepseek") "https://api.deepseek.com/chat/completions" else "https://api.groq.com/openai/v1/chat/completions"
+                val request = Request.Builder().url(endpoint)
                     .header("Authorization", "Bearer $key")
                     .post(body).build()
                 return client.newCall(request).execute().use { response ->
@@ -311,15 +363,15 @@ class SpecterVoiceEngine(
                 }
             }
 
-            if (cachedGroqKey != key || cachedChatModels.isEmpty()) {
+            if (provider == "groq" && (cachedGroqKey != key || cachedChatModels.isEmpty())) {
                 cachedChatModels = discoverChatModels(key)
                 cachedGroqKey = key
                 cachedChatModel = cachedChatModels.first()
             }
 
-            var model = cachedChatModel ?: cachedChatModels.first()
+            var model = if (provider == "deepseek") "deepseek-chat" else cachedChatModel ?: cachedChatModels.first()
             var result = send(model)
-            if (result.first == 404) {
+            if (provider == "groq" && result.first == 404) {
                 cachedChatModel = null
                 cachedChatModels = discoverChatModels(key)
                 cachedGroqKey = key
@@ -333,7 +385,7 @@ class SpecterVoiceEngine(
                     error("Groq could not access any discovered chat model. Check the models enabled for this API key.")
                 }
             }
-            check(result.first in 200..299) { "Groq assistant request failed (${result.first}): ${result.second}" }
+            check(result.first in 200..299) { "$provider assistant request failed (${result.first}): ${result.second}" }
             cachedChatModel = model
             result.second
         }
@@ -392,6 +444,9 @@ class SpecterVoiceEngine(
         "search_web" -> SpecterAction.SearchWeb(args.getString("query"))
         "set_environment_mode" -> SpecterAction.SetEnvironment(args.getString("mode"))
         "adjust_ipd" -> SpecterAction.AdjustIpd(args.getDouble("delta").toFloat())
+        "recenter_workspace" -> SpecterAction.RecenterWorkspace
+        "set_brightness" -> SpecterAction.SetBrightness(args.getInt("value"))
+        "set_view_mode" -> SpecterAction.SetViewMode(args.getString("mode"))
         else -> error("Unknown Specter action: $name")
     }
 
