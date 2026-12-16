@@ -26,6 +26,7 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -40,7 +41,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ContentScale
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -190,13 +193,15 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
         val environment = remember { mutableStateOf("passthrough") }
         val stereoMode = remember { mutableStateOf(false) }
         val lensWarp = remember { mutableStateOf(false) }
+        val stereoFrame = remember { mutableStateOf<Bitmap?>(null) }
 
         Box(modifier = Modifier.fillMaxSize().background(Color.Transparent)) {
             if (environment.value == "passthrough") {
                 CameraPassthrough(onFrame = { bitmap, timestamp ->
+                    stereoFrame.value = bitmap
                     runCatching { handTracking?.process(bitmap, timestamp) }
                 })
-                if (stereoMode.value) DualEyeCyanFrame(ipd.floatValue, lensWarp.value)
+                if (stereoMode.value) DualEyeCyanFrame(stereoFrame.value, ipd.floatValue, lensWarp.value)
             } else {
                 Box(Modifier.fillMaxSize().background(Color(0xFF020506)))
             }
@@ -290,9 +295,26 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
     }
 
     @Composable
-    private fun DualEyeCyanFrame(ipd: Float, lensWarp: Boolean) {
+    private fun DualEyeCyanFrame(bitmap: Bitmap?, ipd: Float, lensWarp: Boolean) {
         val offsetDp = ((ipd - 64f) * 0.12f).dp
-        Canvas(modifier = Modifier.fillMaxSize().offset(x = offsetDp)) {
+        Box(Modifier.fillMaxSize()) {
+            bitmap?.asImageBitmap()?.let { eyeImage ->
+                androidx.compose.foundation.layout.Row(Modifier.fillMaxSize()) {
+                    Image(
+                        eyeImage,
+                        contentDescription = null,
+                        modifier = Modifier.weight(1f).fillMaxSize().offset(x = -offsetDp),
+                        contentScale = ContentScale.Crop
+                    )
+                    Image(
+                        eyeImage,
+                        contentDescription = null,
+                        modifier = Modifier.weight(1f).fillMaxSize().offset(x = offsetDp),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+            }
+            Canvas(modifier = Modifier.fillMaxSize()) {
             val split = size.width / 2f
             drawLine(Color(0x553FE7EA), androidx.compose.ui.geometry.Offset(split, 0f), androidx.compose.ui.geometry.Offset(split, size.height), 1.dp.toPx())
             drawRect(Color(0x2249E3E7), style = Stroke(width = 1.dp.toPx()))
@@ -310,6 +332,7 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
                 topLeft = androidx.compose.ui.geometry.Offset(split, 0f),
                 size = androidx.compose.ui.geometry.Size(split, size.height)
             )
+            }
         }
     }
 
