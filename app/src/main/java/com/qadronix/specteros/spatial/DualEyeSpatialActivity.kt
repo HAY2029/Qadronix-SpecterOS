@@ -57,8 +57,7 @@ import java.util.concurrent.Executors
 class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
     private val cameraExecutor = Executors.newSingleThreadExecutor()
     private var handTracking: HandTrackingProcessor? = null
-    private val gyroRotation = mutableFloatStateOf(0f)
-    private val gyroOffset = mutableStateOf(Offset.Zero)
+    private val gyroRotation = mutableStateOf(Offset.Zero)
     private val handCursor = mutableStateOf<Offset?>(null)
     private val pinchActive = mutableStateOf(false)
     private val pinchHeld = mutableStateOf(false)
@@ -210,7 +209,7 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
                 secureSettings = secureSettings,
                 stereoMode = stereoMode,
                 lensWarp = lensWarp,
-                gyroOffset = gyroOffset,
+                gyroRotation = gyroRotation,
                 handCursor = handCursor,
                 pinchActive = pinchActive,
                 pinchHeld = pinchHeld,
@@ -221,7 +220,7 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
                 onRecenter = {
                     anchorYaw = filteredYaw
                     anchorPitch = filteredPitch
-                    gyroOffset.value = Offset.Zero
+                    gyroRotation.value = Offset.Zero
                 }
             )
         }
@@ -245,6 +244,7 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
                     }
                     val analysis = ImageAnalysis.Builder()
                         .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                        .setImageQueueDepth(1)
                         .setTargetResolution(Size(320, 240))
                         .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                         .build()
@@ -325,8 +325,7 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
             }
             filteredYaw += normalizeAngle(rotation.first - filteredYaw) * 0.12f
             filteredPitch += (rotation.second - filteredPitch) * 0.12f
-            gyroRotation.floatValue = filteredYaw
-            gyroOffset.value = Offset(
+            gyroRotation.value = Offset(
                 normalizeAngle(filteredYaw - anchorYaw),
                 (filteredPitch - anchorPitch).coerceIn(-1.2f, 1.2f)
             )

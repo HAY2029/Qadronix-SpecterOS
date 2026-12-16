@@ -104,10 +104,11 @@ class HandTrackingProcessor(
         } else {
             pinchCandidate = null
         }
-        val rawX = if (pinchActive) (thumb.x() + index.x()) * 0.5f else index.x()
         val timestamp = System.currentTimeMillis()
-        val centerX = xFilter.filter(rawX, timestamp).coerceIn(0f, 1f)
-        val centerY = yFilter.filter(if (pinchActive) (thumb.y() + index.y()) * 0.5f else index.y(), timestamp).coerceIn(0f, 1f)
+        val filteredIndexX = xFilter.filter(index.x(), timestamp).coerceIn(0f, 1f)
+        val filteredIndexY = yFilter.filter(index.y(), timestamp).coerceIn(0f, 1f)
+        val centerX = if (pinchActive) (thumb.x() + filteredIndexX) * 0.5f else filteredIndexX
+        val centerY = if (pinchActive) (thumb.y() + filteredIndexY) * 0.5f else filteredIndexY
         listener.onHandPosition(centerX, centerY, result.landmarks().size)
 
         if (pinchActive) {

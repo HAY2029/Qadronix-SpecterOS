@@ -130,7 +130,7 @@ fun SpatialDesktop(
     secureSettings: SecureSettings,
     stereoMode: MutableState<Boolean>,
     lensWarp: MutableState<Boolean>,
-    gyroOffset: MutableState<androidx.compose.ui.geometry.Offset>,
+    gyroRotation: MutableState<androidx.compose.ui.geometry.Offset>,
     handCursor: MutableState<androidx.compose.ui.geometry.Offset?>,
     pinchActive: MutableState<Boolean>,
     pinchHeld: MutableState<Boolean>,
@@ -288,7 +288,7 @@ fun SpatialDesktop(
 
     LaunchedEffect(assistantStatus.value) {
         if (assistantStatus.value == "Speaking...") {
-            voiceEngine.startBargeInMonitoring {
+            voiceEngine.startBargeIn {
                 CoroutineScope(Dispatchers.Main).launch {
                     runCatching { voiceEngine.listenAndRespond(executor) }
                         .onSuccess { voiceEngine.speak(it.response) }
@@ -357,8 +357,8 @@ fun SpatialDesktop(
         } else resizeStartDistance = null
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize().offset(x = (gyroOffset.value.x * 72f).dp, y = (gyroOffset.value.y * 52f).dp)) {
+    Box(modifier = modifier.fillMaxSize().background(Color.Transparent)) {
+        Box(Modifier.fillMaxSize().offset(x = (gyroRotation.value.x * 72f).dp, y = (gyroRotation.value.y * 52f).dp)) {
             WindowRow(
                 windows.value,
                 active,
@@ -527,7 +527,7 @@ private fun SpatialWindowView(
 ) {
     val context = LocalContext.current
     Surface(
-        modifier = modifier.offset(window.offsetX.dp, window.offsetY.dp).shadow(8.dp, RoundedCornerShape(8.dp)).border(1.dp, if (selected) Color(0xFF5CEEFF) else Color(0x995CEEFF), RoundedCornerShape(8.dp)).pointerInput(window.id) {
+        modifier = modifier.offset(window.offsetX.dp, window.offsetY.dp).shadow(8.dp, RoundedCornerShape(8.dp)).border(1.dp, Color(0x995CEEFF), RoundedCornerShape(8.dp)).pointerInput(window.id) {
             detectDragGestures { _, drag -> onMove(drag.x, drag.y) }
         },
         color = Color(0xA60B161A),

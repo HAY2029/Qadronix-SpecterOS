@@ -161,7 +161,7 @@ class SpecterVoiceEngine(
         }
     }
 
-    fun startBargeInMonitoring(onSpeechDetected: () -> Unit) {
+    fun startBargeIn(onSpeechDetected: () -> Unit) {
         stopBargeInMonitoring()
         if (ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) return
         bargeRunning.set(true)
@@ -331,8 +331,17 @@ class SpecterVoiceEngine(
     }
 
     private suspend fun requestAssistant(transcript: String, executor: SpecterActionExecutor?): Pair<String, String?> {
-        val provider = secureSettings.aiProvider
-        val key = if (provider == "deepseek") secureSettings.deepSeekApiKey else secureSettings.groqApiKey
+        val selectedProvider = secureSettings.aiProvider
+        val groqKey = secureSettings.groqApiKey
+        val deepSeekKey = secureSettings.deepSeekApiKey
+        val selectedKey = if (selectedProvider == "deepseek") deepSeekKey else groqKey
+        val (provider, key) = when {
+            selectedKey.startsWith(if (selectedProvider == "deepseek") "sk-" else "gsk_") -> selectedProvider to selectedKey
+            groqKey.startsWith("gsk_") -> "groq" to groqKey
+            deepSeekKey.startsWith("sk-") -> "deepseek" to deepSeekKey
+            selectedProvider == "deepseek" -> "deepseek" to deepSeekKey
+            else -> "groq" to groqKey
+        }
         require(key.isNotBlank()) { "Add a ${provider.replaceFirstChar { it.uppercase() }} API key in Settings" }
         val tools = JSONArray().put(tool("open_window", "Open a built-in spatial window or an installed app by name", "{\"app_name\":{\"type\":\"string\"},\"position\":{\"type\":\"string\",\"enum\":[\"left\",\"center\",\"right\"]}}", listOf("app_name", "position")))
             .put(tool("launch_app", "Launch an installed phone app by its name", "{\"app_name\":{\"type\":\"string\"}}", listOf("app_name")))
