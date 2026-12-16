@@ -686,6 +686,7 @@ private fun AppLauncher(
     LaunchedEffect(scrollOffset) {
         gridState.animateScrollBy((scrollOffset - appliedScrollOffset).toFloat())
         appliedScrollOffset = scrollOffset
+    }
     val filteredApps = remember(apps, search) {
         apps.filter { it.label.contains(search, ignoreCase = true) }
     }
