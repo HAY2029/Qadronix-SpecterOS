@@ -40,7 +40,7 @@ class HandTrackingProcessor(
     private var pinchHoldStartedAt = 0L
     private var pinchReleased = true
 
-    private val landmarker: HandLandmarker? = createLandmarker(context)
+    private val landmarker: HandLandmarker? = createLandmarker(context) { result, input -> onResult(result, input) }
 
     @Synchronized
     fun process(bitmap: Bitmap, timestampMillis: Long = System.currentTimeMillis()) {
@@ -186,7 +186,10 @@ class HandTrackingProcessor(
     private companion object {
         const val MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
 
-        fun createLandmarker(context: Context): HandLandmarker? {
+        fun createLandmarker(
+            context: Context,
+            resultCallback: (HandLandmarkerResult, com.google.mediapipe.framework.image.MPImage) -> Unit
+        ): HandLandmarker? {
             for (delegate in listOf(Delegate.GPU, Delegate.CPU)) {
                 val result = runCatching {
                     HandLandmarker.createFromOptions(
@@ -198,7 +201,7 @@ class HandTrackingProcessor(
                             .setMinHandDetectionConfidence(0.55f)
                             .setMinHandPresenceConfidence(0.5f)
                             .setMinTrackingConfidence(0.5f)
-                            .setResultListener(::onResult)
+                            .setResultListener { result, input -> resultCallback(result, input) }
                             .setErrorListener { error -> android.util.Log.w("SpecterHandTracking", "MediaPipe error", error) }
                             .build()
                     )

@@ -803,7 +803,6 @@ private fun SurfaceSettings(
     groqKey: MutableState<String>,
     deepSeekKey: MutableState<String>,
     aiProvider: String,
-    onProviderChange: (String) -> Unit
     onProviderChange: (String) -> Unit,
     scrollOffset: Int
 ) {
