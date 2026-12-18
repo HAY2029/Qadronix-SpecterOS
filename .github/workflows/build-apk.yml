@@ -48,7 +48,8 @@ jobs:
         run: cargo test --manifest-path specter_core/Cargo.toml
 
       - name: Build native Rust core
-        run: cargo ndk -t arm64-v8a -o app/src/main/jniLibs build --manifest-path specter_core/Cargo.toml --release
+        working-directory: specter_core
+        run: cargo ndk -t arm64-v8a -o ../app/src/main/jniLibs build --release
 
       - name: Fix gradlew line endings & execute permission
         run: |
