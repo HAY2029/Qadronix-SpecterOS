@@ -28,15 +28,26 @@ impl OneEuroFilter {
         let monotonic_time = time_ms.max(self.previous_time);
         let delta = (monotonic_time.saturating_sub(self.previous_time).max(1) as f32 / 1000.0).min(0.2);
         let raw_derivative = (input - self.value) / delta;
-        self.derivative += alpha(delta, 1.0) * (raw_derivative - self.derivative);
-        let cutoff = 1.2 + 0.035 * self.derivative.abs();
-        self.value += alpha(delta, cutoff) * (input - self.value);
+        if !raw_derivative.is_finite() {
+            return self.value;
+        }
+        let next_derivative = self.derivative + alpha(delta, 1.0) * (raw_derivative - self.derivative);
+        let cutoff = 1.2 + 0.035 * next_derivative.abs();
+        let next_value = self.value + alpha(delta, cutoff) * (input - self.value);
+        if !next_derivative.is_finite() || !next_value.is_finite() {
+            return self.value;
+        }
+        self.derivative = next_derivative;
+        self.value = next_value;
         self.previous_time = monotonic_time;
         self.value
     }
 }
 
 fn alpha(delta: f32, cutoff: f32) -> f32 {
+    if !delta.is_finite() || !cutoff.is_finite() || delta <= 0.0 || cutoff <= 0.0 {
+        return 0.0;
+    }
     let tau = 1.0 / (2.0 * std::f32::consts::PI * cutoff);
     1.0 / (1.0 + tau / delta)
 }
@@ -237,7 +248,7 @@ pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeTh
         state.target_fps = cap;
     } else {
         let elapsed = if state.thermal_updated_at == 0 { 0.0 }
-            else { ((timestamp_ms - state.thermal_updated_at).max(0) as f32 / 1000.0).min(1.0) };
+            else { (timestamp_ms.saturating_sub(state.thermal_updated_at).max(0) as f32 / 1000.0).min(1.0) };
         state.target_fps = (state.target_fps + elapsed * 5.0).min(cap);
     }
     state.thermal_updated_at = timestamp_ms;
@@ -265,6 +276,25 @@ mod tests {
         assert_eq!(filter.filter(f32::NAN, 20), 0.25);
         assert_eq!(filter.filter(f32::INFINITY, 30), 0.25);
         assert!(filter.filter(0.5, 40).is_finite());
+    }
+
+    #[test]
+    fn extreme_finite_filter_input_does_not_corrupt_state() {
+        let mut filter = OneEuroFilter::new();
+        filter.filter(0.0, 0);
+        let _ = filter.filter(f32::MAX, 1);
+        assert!(filter.filter(0.25, 2).is_finite());
+        assert!(filter.value.is_finite());
+        assert!(filter.derivative.is_finite());
+    }
+
+    #[test]
+    fn backwards_timestamps_do_not_reverse_filter_time() {
+        let mut filter = OneEuroFilter::new();
+        filter.filter(0.0, 100);
+        filter.filter(0.5, 50);
+        assert_eq!(filter.previous_time, 100);
+        assert!(filter.filter(0.75, 110).is_finite());
     }
 
     #[test]
