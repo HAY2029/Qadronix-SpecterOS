@@ -86,14 +86,15 @@ class HandTrackingProcessor(
         val index = points[8]
         val palmScale = max(0.04f, hypot(points[0].x() - points[9].x(), points[0].y() - points[9].y()))
         val normalizedPinch = hypot(thumb.x() - index.x(), thumb.y() - index.y()) / palmScale
-        val nowPinch = System.currentTimeMillis()
-        val timestamp = System.currentTimeMillis()
-        val filteredIndex = SpecterRustCore.filterPoint(index.x(), index.y(), timestamp)
+        // Gesture timers must use a monotonic clock; wall-clock adjustments can
+        // otherwise make pinch debounce and hold durations jump backwards.
+        val now = android.os.SystemClock.elapsedRealtime()
+        val filteredIndex = SpecterRustCore.filterPoint(index.x(), index.y(), now)
         val filteredIndexX = filteredIndex.x.coerceIn(0f, 1f)
         val filteredIndexY = filteredIndex.y.coerceIn(0f, 1f)
         val centerX = if (pinchActive) (thumb.x() + filteredIndexX) * 0.5f else filteredIndexX
         val centerY = if (pinchActive) (thumb.y() + filteredIndexY) * 0.5f else filteredIndexY
-        val gestureEvent = SpecterRustCore.updateGesture(centerX, centerY, normalizedPinch, nowPinch)
+        val gestureEvent = SpecterRustCore.updateGesture(centerX, centerY, normalizedPinch, now)
         val wasPinching = pinchActive
         pinchActive = SpecterRustCore.isPinching()
         if (!wasPinching && pinchActive) {
@@ -121,7 +122,6 @@ class HandTrackingProcessor(
                 distance(points[tip - 2].x(), points[tip - 2].y(), wrist.x(), wrist.y())
         }
         val openPalm = extendedTips >= 3 && !pinchActive
-        val now = System.currentTimeMillis()
         if (openPalm) {
             if (palmStartedAt == 0L) palmStartedAt = now
             if (!palmSent && now - palmStartedAt >= palmHoldMillis) {
