@@ -13,6 +13,7 @@ import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.TimeUnit
 import kotlin.math.hypot
@@ -61,10 +62,8 @@ class HandTrackingProcessor(
 
     private fun handleResult(result: HandLandmarkerResult) {
         if (result.landmarks().isEmpty()) {
-            if (pinchActive) {
-                listener.onPinch(0f, 0f, false)
-                listener.onPinchHold(0f, 0f, false)
-            }
+            listener.onPinch(0f, 0f, false)
+            listener.onPinchHold(0f, 0f, false)
             listener.onHandPosition(0f, 0f, 0)
             listener.onHandSkeleton(emptyList(), false)
             listener.onTwoHandDistance(0f)
@@ -143,62 +142,107 @@ class HandTrackingProcessor(
     }
 
     private companion object {
+        private const val TAG = "SpecterHandTracking"
+        private const val MIN_MODEL_BYTES = 1_000_000L
         const val MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
+        private val httpClient by lazy {
+            OkHttpClient.Builder()
+                .connectTimeout(5, TimeUnit.SECONDS)
+                .readTimeout(10, TimeUnit.SECONDS)
+                .callTimeout(15, TimeUnit.SECONDS)
+                .build()
+        }
 
         fun createLandmarker(
             context: Context,
             resultCallback: (HandLandmarkerResult, com.google.mediapipe.framework.image.MPImage) -> Unit
         ): HandLandmarker? {
+            val model = loadModel(context) ?: run {
+                android.util.Log.e(TAG, "Hand tracking disabled: model is unavailable in assets, cache, and network download")
+                return null
+            }
             for (delegate in listOf(Delegate.GPU, Delegate.CPU)) {
-                val result = runCatching {
+                try {
                     HandLandmarker.createFromOptions(
                         context,
                         HandLandmarker.HandLandmarkerOptions.builder()
-                            .setBaseOptions(createBaseOptions(context, delegate))
+                            .setBaseOptions(createBaseOptions(model, delegate))
                             .setRunningMode(RunningMode.LIVE_STREAM)
                             .setNumHands(2)
                             .setMinHandDetectionConfidence(0.55f)
                             .setMinHandPresenceConfidence(0.5f)
                             .setMinTrackingConfidence(0.5f)
                             .setResultListener { result, input -> resultCallback(result, input) }
-                            .setErrorListener { error -> android.util.Log.w("SpecterHandTracking", "MediaPipe error", error) }
+                            .setErrorListener { error -> android.util.Log.w(TAG, "MediaPipe error", error) }
                             .build()
                     )
+                        .let { return it }
+                } catch (error: Exception) {
+                    android.util.Log.w(TAG, "$delegate hand tracking initialization failed", error)
                 }
-                if (result.isSuccess) return result.getOrNull()
-                android.util.Log.w("SpecterHandTracking", "$delegate hand tracking initialization failed", result.exceptionOrNull())
             }
+            android.util.Log.e(TAG, "Hand tracking disabled: MediaPipe initialization failed for GPU and CPU")
             return null
         }
 
-        fun createBaseOptions(context: Context, delegate: Delegate): BaseOptions {
+        private fun createBaseOptions(model: ByteArray, delegate: Delegate): BaseOptions =
+            BaseOptions.builder()
+                .setModelAssetBuffer(ByteBuffer.wrap(model))
+                .setDelegate(delegate)
+                .build()
+
+        private fun loadModel(context: Context): ByteArray? {
+            val assetModel = try {
+                context.assets.open("hand_landmarker.task").use { it.readBytes() }
+            } catch (error: IOException) {
+                android.util.Log.i(TAG, "Bundled hand-landmarker model is unavailable; checking the device cache", error)
+                null
+            }
+            assetModel?.takeIf { it.size >= MIN_MODEL_BYTES }?.let { return it }
+            if (assetModel != null) {
+                android.util.Log.w(TAG, "Ignoring undersized bundled hand-landmarker model (${assetModel.size} bytes)")
+            }
+
             val modelFile = File(context.filesDir, "hand_landmarker.task")
-            if (!modelFile.exists() || modelFile.length() < 1_000_000) {
-                runCatching {
-                    OkHttpClient.Builder()
-                        .connectTimeout(5, TimeUnit.SECONDS)
-                        .readTimeout(10, TimeUnit.SECONDS)
-                        .callTimeout(15, TimeUnit.SECONDS)
-                        .build()
-                        .newCall(Request.Builder().url(MODEL_URL).build()).execute().use { response ->
-                        check(response.isSuccessful)
-                        modelFile.writeBytes(requireNotNull(response.body).bytes())
-                    }
+            if (modelFile.isFile && modelFile.length() >= MIN_MODEL_BYTES) {
+                val cachedModel = try {
+                    modelFile.readBytes()
+                } catch (error: IOException) {
+                    android.util.Log.w(TAG, "Unable to read cached hand-landmarker model", error)
+                    null
                 }
+                cachedModel?.let { return it }
             }
-            val builder = BaseOptions.builder()
-            val assetModel = runCatching { context.assets.open("hand_landmarker.task").use { it.readBytes() } }.getOrNull()
-            val cachedModel = if (modelFile.exists() && modelFile.length() >= 1_000_000) modelFile.readBytes() else null
-            val model = assetModel?.takeIf { it.isNotEmpty() } ?: cachedModel
-            if (model != null) {
-                builder.setModelAssetBuffer(ByteBuffer.wrap(model))
-            } else {
-                builder.setModelAssetPath("hand_landmarker.task")
+            if (modelFile.exists() && !modelFile.delete()) {
+                android.util.Log.w(TAG, "Could not remove invalid cached hand-landmarker model")
             }
-            return builder.setDelegate(delegate).build()
+
+            val temporaryFile = File(context.filesDir, "hand_landmarker.task.download")
+            return try {
+                httpClient.newCall(Request.Builder().url(MODEL_URL).build()).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        throw IOException("Model download returned HTTP ${response.code}")
+                    }
+                    val bytes = requireNotNull(response.body) { "Model download returned an empty response body" }.bytes()
+                    if (bytes.size < MIN_MODEL_BYTES) {
+                        throw IOException("Downloaded model is too small (${bytes.size} bytes)")
+                    }
+                    temporaryFile.writeBytes(bytes)
+                    if (!temporaryFile.renameTo(modelFile)) {
+                        throw IOException("Could not move downloaded model into the device cache")
+                    }
+                    android.util.Log.i(TAG, "Downloaded and cached hand-landmarker model (${bytes.size} bytes)")
+                    bytes
+                }
+            } catch (error: Exception) {
+                temporaryFile.delete()
+                android.util.Log.e(TAG, "Hand-landmarker download failed; hand tracking will remain disabled", error)
+                null
+            }
         }
     }
 
+    @Synchronized
     override fun close() {
         landmarker?.close()
         SpecterRustCore.reset()

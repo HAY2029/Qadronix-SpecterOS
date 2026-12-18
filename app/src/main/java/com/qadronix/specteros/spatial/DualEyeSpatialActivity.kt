@@ -4,7 +4,6 @@ import android.Manifest
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.PixelFormat
-import android.graphics.ImageFormat
 import android.util.Size
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -13,8 +12,6 @@ import android.hardware.SensorManager
 import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import android.view.Gravity
@@ -26,6 +23,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
@@ -42,6 +40,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -64,12 +63,11 @@ import com.qadronix.specteros.tracking.HandSkeletonPoint
 import com.qadronix.specteros.tracking.HandTrackingProcessor
 import com.qadronix.specteros.voice.SpecterVoiceEngine
 import java.io.File
-import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 
 class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
     private val cameraExecutor = Executors.newSingleThreadExecutor()
-    private var handTracking: HandTrackingProcessor? = null
+    @Volatile private var handTracking: HandTrackingProcessor? = null
     private val gyroRotation = mutableStateOf(Offset.Zero)
     private val handCursor = mutableStateOf<Offset?>(null)
     private val handSkeleton = mutableStateOf<List<HandSkeletonPoint>>(emptyList())
@@ -270,75 +268,154 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
 
     @Composable
     private fun CameraPassthrough(onFrame: (Bitmap, Long) -> Unit) {
+        val context = LocalContext.current
         val lifecycleOwner = LocalLifecycleOwner.current
+        val currentOnFrame = rememberUpdatedState(onFrame)
+        val preview = remember(context) {
+            PreviewView(context).apply {
+                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+                scaleType = PreviewView.ScaleType.FILL_CENTER
+            }
+        }
+        val cameraProviderFuture = remember(context) { ProcessCameraProvider.getInstance(context) }
+        val previewUseCase = remember {
+            androidx.camera.core.Preview.Builder().build().also {
+                it.setSurfaceProvider(preview.surfaceProvider)
+            }
+        }
+        val analysis = remember {
+            ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .setImageQueueDepth(1)
+                .setTargetResolution(Size(320, 240))
+                .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                .build()
+                .also { useCase ->
+                    useCase.setAnalyzer(cameraExecutor) { imageProxy ->
+                        try {
+                            val now = android.os.SystemClock.elapsedRealtime()
+                            val gesturing = pinchActive.value || (handCount.value > 0 && now - lastHandMoveAt < 700L)
+                            val governorFps = SpecterRustCore.thermalTargetFps(
+                                cpuTemperatureC(now),
+                                lastAnalysisFrameTimeMs,
+                                now
+                            ).coerceIn(1, 60)
+                            val activityFps = if (gesturing) 18f else 9f
+                            val targetFps = activityFps * governorFps / 60f
+                            val minimumInterval = (1000f / targetFps).toLong().coerceAtLeast(1L)
+                            if (now - lastAnalysisAt < minimumInterval) return@setAnalyzer
+
+                            lastAnalysisAt = now
+                            val analysisStartedAt = now
+                            val bitmap = imageProxyToBitmap(imageProxy)
+                            if (handTracking == null) handTracking = createHandTrackingProcessor(context)
+                            currentOnFrame.value(bitmap, imageProxy.imageInfo.timestamp / 1_000_000)
+                            lastAnalysisFrameTimeMs =
+                                (android.os.SystemClock.elapsedRealtime() - analysisStartedAt).toFloat()
+                            analyzedFrames++
+                            if (fpsWindowStartedAt == 0L) fpsWindowStartedAt = now
+                            if (now - fpsWindowStartedAt >= 1_000L) {
+                                analysisFps.floatValue = analyzedFrames * 1000f / (now - fpsWindowStartedAt)
+                                analyzedFrames = 0
+                                fpsWindowStartedAt = now
+                            }
+                        } catch (error: Exception) {
+                            Log.e(TAG, "CameraX frame analysis failed", error)
+                        } finally {
+                            imageProxy.close()
+                        }
+                    }
+                }
+        }
+
+        DisposableEffect(lifecycleOwner, cameraProviderFuture, preview, previewUseCase, analysis) {
+            var provider: ProcessCameraProvider? = null
+            var disposed = false
+            val bindCamera = {
+                val cameraProvider = provider
+                if (!disposed && cameraProvider != null &&
+                    lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+                ) {
+                    try {
+                        cameraProvider.unbind(previewUseCase, analysis)
+                        previewUseCase.setSurfaceProvider(preview.surfaceProvider)
+                        cameraProvider.bindToLifecycle(
+                            lifecycleOwner,
+                            CameraSelector.DEFAULT_BACK_CAMERA,
+                            previewUseCase,
+                            analysis
+                        )
+                    } catch (error: Exception) {
+                        Log.e(TAG, "CameraX preview binding failed; it will retry when the activity resumes", error)
+                    }
+                }
+            }
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_START || event == Lifecycle.Event.ON_RESUME) bindCamera()
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            cameraProviderFuture.addListener({
+                if (!disposed) {
+                    try {
+                        provider = cameraProviderFuture.get()
+                        bindCamera()
+                    } catch (error: Exception) {
+                        Log.e(TAG, "CameraX provider initialization failed; it will retry when the activity resumes", error)
+                    }
+                }
+            }, ContextCompat.getMainExecutor(context))
+            onDispose {
+                disposed = true
+                lifecycleOwner.lifecycle.removeObserver(observer)
+                provider?.unbind(previewUseCase, analysis)
+            }
+        }
+
         AndroidView(
             modifier = Modifier.fillMaxSize(),
-            factory = { viewContext ->
-                val preview = PreviewView(viewContext).apply {
-                    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                    scaleType = PreviewView.ScaleType.FILL_CENTER
-                }
-                val cameraProviderFuture = ProcessCameraProvider.getInstance(viewContext)
-                cameraProviderFuture.addListener({
-                    runCatching {
-                        val provider = cameraProviderFuture.get()
-                        val previewUseCase = androidx.camera.core.Preview.Builder().build().also {
-                            it.setSurfaceProvider(preview.surfaceProvider)
-                        }
-                        val analysis = ImageAnalysis.Builder()
-                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                            .setImageQueueDepth(1)
-                            .setTargetResolution(Size(320, 240))
-                            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
-                            .build()
-                            .also { useCase ->
-                                useCase.setAnalyzer(cameraExecutor) { imageProxy ->
-                                val now = android.os.SystemClock.elapsedRealtime()
-                                val gesturing = pinchActive.value || (handCount.value > 0 && now - lastHandMoveAt < 700L)
-                                val nativeTargetFps = SpecterRustCore.thermalTargetFps(
-                                    cpuTemperatureC(now),
-                                    lastAnalysisFrameTimeMs,
-                                    now
-                                )
-                                val baselineFps = if (gesturing) 18f else 9f
-                                val minimumInterval = (1000f / minOf(nativeTargetFps.toFloat(), baselineFps)).toLong()
-                                if (now - lastAnalysisAt < minimumInterval) {
-                                    imageProxy.close()
-                                    return@setAnalyzer
-                                }
-                                lastAnalysisAt = now
-                                val analysisStartedAt = now
-                                try {
-                                    val bitmap = Bitmap.createBitmap(imageProxy.width, imageProxy.height, Bitmap.Config.ARGB_8888)
-                                    val buffer = imageProxy.planes[0].buffer
-                                    val pixels = ByteBuffer.allocate(buffer.remaining())
-                                    pixels.put(buffer)
-                                    pixels.rewind()
-                                    bitmap.copyPixelsFromBuffer(pixels)
-                                    if (handTracking == null) handTracking = createHandTrackingProcessor(viewContext)
-                                    onFrame(bitmap, imageProxy.imageInfo.timestamp / 1_000_000)
-                                    lastAnalysisFrameTimeMs = (android.os.SystemClock.elapsedRealtime() - analysisStartedAt).toFloat()
-                                    analyzedFrames++
-                                    if (fpsWindowStartedAt == 0L) fpsWindowStartedAt = now
-                                    if (now - fpsWindowStartedAt >= 1_000L) {
-                                        analysisFps.floatValue = analyzedFrames * 1000f / (now - fpsWindowStartedAt)
-                                        analyzedFrames = 0
-                                        fpsWindowStartedAt = now
-                                    }
-                                } finally {
-                                    imageProxy.close()
-                                }
-                            }
-                            }
-                        provider.unbindAll()
-                        provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, previewUseCase, analysis)
-                    }.onFailure { error ->
-                        Log.e(TAG, "CameraX preview binding failed", error)
-                    }
-                }, ContextCompat.getMainExecutor(viewContext))
-                preview
-            }
+            factory = { preview }
         )
+    }
+
+    private fun imageProxyToBitmap(imageProxy: ImageProxy): Bitmap {
+        require(imageProxy.format == PixelFormat.RGBA_8888) {
+            "Expected RGBA_8888 camera frame, got format ${imageProxy.format}"
+        }
+        val plane = imageProxy.planes.firstOrNull()
+            ?: throw IllegalStateException("CameraX returned a frame without image planes")
+        val width = imageProxy.width
+        val height = imageProxy.height
+        val pixelStride = plane.pixelStride
+        val rowStride = plane.rowStride
+        require(width > 0 && height > 0 && pixelStride >= 4) {
+            "Invalid RGBA frame dimensions or pixel stride: ${width}x$height, pixelStride=$pixelStride"
+        }
+        val minimumRowBytes = (width - 1L) * pixelStride + 4L
+        require(rowStride >= minimumRowBytes) {
+            "RGBA row stride $rowStride is smaller than the required $minimumRowBytes bytes"
+        }
+
+        val buffer = plane.buffer.duplicate()
+        val start = buffer.position().toLong()
+        val requiredBytes = (height - 1L) * rowStride + minimumRowBytes
+        require(requiredBytes <= buffer.remaining()) {
+            "RGBA plane buffer is too small: needs $requiredBytes bytes, has ${buffer.remaining()}"
+        }
+        val pixels = IntArray(width * height)
+        for (y in 0 until height) {
+            val rowStart = start + y.toLong() * rowStride
+            for (x in 0 until width) {
+                val pixelStart = (rowStart + x.toLong() * pixelStride).toInt()
+                val red = buffer.get(pixelStart).toInt() and 0xFF
+                val green = buffer.get(pixelStart + 1).toInt() and 0xFF
+                val blue = buffer.get(pixelStart + 2).toInt() and 0xFF
+                val alpha = buffer.get(pixelStart + 3).toInt() and 0xFF
+                pixels[y * width + x] = (alpha shl 24) or (red shl 16) or (green shl 8) or blue
+            }
+        }
+        return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+            setPixels(pixels, 0, width, 0, 0, width, height)
+        }
     }
 
     @Composable
