@@ -99,6 +99,7 @@ object SpecterRustCore {
                 disableNative(error)
             }
         }
+        if (!yawDelta.isFinite() || !pitchDelta.isFinite()) return SpecterPoint(fallbackYaw, fallbackPitch)
         if (!fallbackRotationReady) {
             fallbackYaw = yawDelta
             fallbackPitch = pitchDelta
@@ -120,6 +121,7 @@ object SpecterRustCore {
             }
         }
         val cap = when {
+            !cpuTemperatureC.isFinite() || !frameTimeMillis.isFinite() -> 24f
             cpuTemperatureC >= 45f || frameTimeMillis >= 35f -> 24f
             cpuTemperatureC >= 42f || frameTimeMillis >= 28f -> 30f
             cpuTemperatureC >= 39f || frameTimeMillis >= 22f -> 40f
@@ -163,18 +165,20 @@ object SpecterRustCore {
         }
 
         fun filter(input: Float, timeMillis: Long): Float {
+            if (!input.isFinite()) return if (initialized) value else 0f
             if (!initialized) {
                 initialized = true
                 value = input
                 previousTime = timeMillis
                 return input
             }
-            val delta = ((timeMillis - previousTime).coerceAtLeast(1L) / 1000f).coerceAtMost(0.2f)
+            val monotonicTime = maxOf(timeMillis, previousTime)
+            val delta = ((monotonicTime - previousTime).coerceAtLeast(1L) / 1000f).coerceAtMost(0.2f)
             val rawDerivative = (input - value) / delta
             derivative += alpha(delta, 1f) * (rawDerivative - derivative)
             val cutoff = 1.2f + 0.035f * abs(derivative)
             value += alpha(delta, cutoff) * (input - value)
-            previousTime = timeMillis
+            previousTime = monotonicTime
             return value
         }
 
@@ -201,6 +205,8 @@ object SpecterRustCore {
         }
 
         fun update(x: Float, y: Float, pinchRatio: Float, now: Long, holdMillis: Long): SpecterGestureEvent {
+            if (!x.isFinite() || !y.isFinite() || !pinchRatio.isFinite()) return SpecterGestureEvent.HOVER
+            val safeHoldMillis = holdMillis.coerceAtLeast(0L)
             val target = if (active) pinchRatio < 0.44f else pinchRatio < 0.32f
             if (target != active) {
                 val pending = candidate
@@ -224,7 +230,7 @@ object SpecterRustCore {
             val deltaY = abs(y - previousY)
             previousX = x
             previousY = y
-            if (now - startedAt < holdMillis) return SpecterGestureEvent.HOVER
+            if (now - startedAt < safeHoldMillis) return SpecterGestureEvent.HOVER
             return if (deltaY > 0.012f && deltaY > deltaX * 1.5f) SpecterGestureEvent.SCROLL else SpecterGestureEvent.DRAG
         }
     }
