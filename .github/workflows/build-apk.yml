@@ -81,13 +81,13 @@ jobs:
         with:
           name: Qadronix-SpecterOS-release
 
-      - name: Create or update prerelease
+      - name: Create or update public release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0-alpha
-          name: Qadronix SpecterOS v1.0.0-alpha
+          tag_name: v1.0.0
+          name: Qadronix SpecterOS v1.0.0
           target_commitish: main
-          prerelease: true
+          prerelease: false
           files: Qadronix-SpecterOS-v1.0.0.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
