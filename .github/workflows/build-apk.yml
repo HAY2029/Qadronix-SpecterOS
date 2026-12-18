@@ -62,11 +62,20 @@ jobs:
       - name: Prepare release APK
         run: cp app/build/outputs/apk/release/app-release.apk Qadronix-SpecterOS-v1.0.0.apk
 
-      - name: Upload APK artifact
+      - name: Package public release files
+        run: |
+          printf '%s\\n' '# Qadronix SpecterOS v1.0.0' '' 'Android APK release package.' '' 'Install the APK on a compatible Android device. Android may ask you to allow installation from this source.' > RELEASE-README.txt
+          zip -j Qadronix-SpecterOS-v1.0.0.zip Qadronix-SpecterOS-v1.0.0.apk RELEASE-README.txt
+          sha256sum Qadronix-SpecterOS-v1.0.0.apk Qadronix-SpecterOS-v1.0.0.zip > SHA256SUMS.txt
+
+      - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Qadronix-SpecterOS-release
-          path: Qadronix-SpecterOS-v1.0.0.apk
+          path: |
+            Qadronix-SpecterOS-v1.0.0.apk
+            Qadronix-SpecterOS-v1.0.0.zip
+            SHA256SUMS.txt
           if-no-files-found: error
 
   release:
@@ -88,6 +97,6 @@ jobs:
           name: Qadronix SpecterOS v1.0.0
           target_commitish: main
           prerelease: false
-          files: Qadronix-SpecterOS-v1.0.0.apk
+          files: |\n            Qadronix-SpecterOS-v1.0.0.apk\n            Qadronix-SpecterOS-v1.0.0.zip\n            SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
