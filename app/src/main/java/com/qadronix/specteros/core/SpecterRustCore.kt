@@ -131,7 +131,7 @@ object SpecterRustCore {
         if (cap < fallbackTargetFps) fallbackTargetFps = cap
         else {
             val elapsed = if (fallbackThermalUpdatedAt == 0L) 0f
-                else ((timestampMillis - fallbackThermalUpdatedAt).coerceAtLeast(0L) / 1000f).coerceAtMost(1f)
+                else ((timestampMillis.toDouble() - fallbackThermalUpdatedAt.toDouble()).coerceIn(0.0, 1000.0) / 1000.0).toFloat()
             fallbackTargetFps = (fallbackTargetFps + elapsed * 5f).coerceAtMost(cap)
         }
         fallbackThermalUpdatedAt = timestampMillis
@@ -173,16 +173,22 @@ object SpecterRustCore {
                 return input
             }
             val monotonicTime = maxOf(timeMillis, previousTime)
-            val delta = ((monotonicTime - previousTime).coerceAtLeast(1L) / 1000f).coerceAtMost(0.2f)
+            val deltaMillis = (monotonicTime.toDouble() - previousTime.toDouble()).coerceIn(1.0, 200.0)
+            val delta = (deltaMillis / 1000.0).toFloat()
             val rawDerivative = (input - value) / delta
-            derivative += alpha(delta, 1f) * (rawDerivative - derivative)
-            val cutoff = 1.2f + 0.035f * abs(derivative)
-            value += alpha(delta, cutoff) * (input - value)
+            if (!rawDerivative.isFinite()) return value
+            val nextDerivative = derivative + alpha(delta, 1f) * (rawDerivative - derivative)
+            val cutoff = 1.2f + 0.035f * abs(nextDerivative)
+            val nextValue = value + alpha(delta, cutoff) * (input - value)
+            if (!nextDerivative.isFinite() || !nextValue.isFinite()) return value
+            derivative = nextDerivative
+            value = nextValue
             previousTime = monotonicTime
             return value
         }
 
         private fun alpha(delta: Float, cutoff: Float): Float {
+            if (!delta.isFinite() || !cutoff.isFinite() || delta <= 0f || cutoff <= 0f) return 0f
             val tau = 1f / (2f * PI.toFloat() * cutoff)
             return 1f / (1f + tau / delta)
         }
@@ -210,7 +216,7 @@ object SpecterRustCore {
             val target = if (active) pinchRatio < 0.44f else pinchRatio < 0.32f
             if (target != active) {
                 val pending = candidate
-                if (pending?.first == target && now - pending.second >= 100L) {
+                if (pending?.first == target && now.toDouble() - pending.second.toDouble() >= 100.0) {
                     active = target
                     candidate = null
                     if (target) {
@@ -230,7 +236,7 @@ object SpecterRustCore {
             val deltaY = abs(y - previousY)
             previousX = x
             previousY = y
-            if (now - startedAt < safeHoldMillis) return SpecterGestureEvent.HOVER
+            if (now.toDouble() - startedAt.toDouble() < safeHoldMillis.toDouble()) return SpecterGestureEvent.HOVER
             return if (deltaY > 0.012f && deltaY > deltaX * 1.5f) SpecterGestureEvent.SCROLL else SpecterGestureEvent.DRAG
         }
     }
