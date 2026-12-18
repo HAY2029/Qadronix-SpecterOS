@@ -170,6 +170,7 @@ fun SpatialDesktop(
         SpatialWindow("browser", "Spatial Browser", WindowKind.BROWSER),
         SpatialWindow("telemetry", "System Telemetry", WindowKind.TELEMETRY)
     )) }
+    val gazeTargets = remember { mutableStateOf<Set<String>>(emptySet()) }
     var active by remember { mutableStateOf<WindowKind?>(WindowKind.ASSISTANT) }
     var browserQuery by remember { mutableStateOf("") }
     var previousCursor by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
@@ -395,6 +396,9 @@ fun SpatialDesktop(
                 active,
                 stereoMode = stereoMode.value,
                 gazeCursor = handCursor.value,
+                onGazeHover = { id, hovered ->
+                    gazeTargets.value = if (hovered) gazeTargets.value + id else gazeTargets.value - id
+                },
                 installedApps = installedAppsState.value,
                 appsLoading = appsLoading,
                 appsError = appsError,
@@ -418,10 +422,8 @@ fun SpatialDesktop(
             )
         }
         val gazeCursor = handCursor.value
-        val gazeHovering = gazeCursor != null && (
-            (gazeCursor.x in 0.1f..0.9f && gazeCursor.y in 0.05f..0.86f && windows.value.isNotEmpty()) ||
-                gazeCursor.y in 0.86f..1f
-            )
+        val gazeHovering = gazeTargets.value.isNotEmpty() ||
+            (gazeCursor != null && gazeCursor.y in 0.86f..1f)
         GazeReticle(
             stereoMode = stereoMode.value,
             hovered = gazeHovering,
@@ -523,6 +525,11 @@ private fun GazeReticle(stereoMode: Boolean, hovered: Boolean, pinching: Boolean
         animationSpec = tween(durationMillis = 140),
         label = "gaze-reticle-growth"
     )
+    val pinchFill by animateFloatAsState(
+        targetValue = if (pinching) 1f else 0f,
+        animationSpec = tween(durationMillis = 110),
+        label = "gaze-reticle-pinch-fill"
+    )
     Canvas(Modifier.fillMaxSize()) {
         val cyan = Color(0xFF5CEEFF)
         val centerX = size.width * 0.5f
@@ -544,11 +551,8 @@ private fun GazeReticle(stereoMode: Boolean, hovered: Boolean, pinching: Boolean
             val color = if (hovered || pinching) cyan else Color(0xFFEAF5F5)
             if (hovered) drawCircle(cyan.copy(alpha = 0.13f), radius + 5.dp.toPx(), center)
             drawCircle(color.copy(alpha = 0.78f), radius, center, style = Stroke(width = 1.5.dp.toPx()))
-            if (pinching) {
-                drawCircle(cyan, 2.5.dp.toPx(), center)
-            } else {
-                drawCircle(color, 1.5.dp.toPx(), center)
-            }
+            val fillRadius = if (pinching) radius * pinchFill else 1.5.dp.toPx()
+            drawCircle(if (pinching) cyan else color, fillRadius, center)
         }
     }
 }
@@ -586,6 +590,7 @@ private fun WindowRow(
     active: WindowKind?,
     stereoMode: Boolean,
     gazeCursor: Offset?,
+    onGazeHover: (String, Boolean) -> Unit,
     installedApps: List<InstalledApp>,
     appsLoading: Boolean,
     appsError: String?,
@@ -622,6 +627,7 @@ private fun WindowRow(
                 modifier = Modifier.weight(window.scale).fillMaxHeight(),
                 selected = active == window.kind,
                 gazeCursor = gazeCursor,
+                onGazeHover = { hovered -> onGazeHover(window.id, hovered) },
                 installedApps = installedApps,
                 appsLoading = appsLoading,
                 appsError = appsError,
@@ -652,6 +658,7 @@ private fun SpatialWindowView(
     modifier: Modifier,
     selected: Boolean,
     gazeCursor: Offset?,
+    onGazeHover: (Boolean) -> Unit,
     installedApps: List<InstalledApp>,
     appsLoading: Boolean,
     appsError: String?,
@@ -673,18 +680,37 @@ private fun SpatialWindowView(
     onMove: (Float, Float) -> Unit
 ) {
     val context = LocalContext.current
+    val rootView = LocalView.current
+    var windowBounds by remember(window.id) { mutableStateOf<Rect?>(null) }
+    val gazePoint = gazeCursor?.let {
+        Offset(it.x * rootView.width, it.y * rootView.height)
+    }
+    val gazeHovered = gazePoint != null && windowBounds?.contains(gazePoint) == true
+    val highlighted = selected || gazeHovered
+    LaunchedEffect(gazeHovered) { onGazeHover(gazeHovered) }
+    DisposableEffect(window.id) {
+        onDispose { onGazeHover(false) }
+    }
     Surface(
-        modifier = modifier.offset(window.offsetX.dp, window.offsetY.dp).shadow(
-            if (selected) 12.dp else 4.dp,
+        modifier = modifier.offset(window.offsetX.dp, window.offsetY.dp).onGloballyPositioned { coordinates ->
+            val position = coordinates.positionInWindow()
+            windowBounds = Rect(
+                position.x,
+                position.y,
+                position.x + coordinates.size.width,
+                position.y + coordinates.size.height
+            )
+        }.shadow(
+            if (highlighted) 12.dp else 4.dp,
             RoundedCornerShape(12.dp)
         ).border(
             1.dp,
-            if (selected) Color(0xFFF0FDFF) else Color(0xAA49DDEB),
+            if (highlighted) Color(0xFFF0FDFF) else Color(0xAA49DDEB),
             RoundedCornerShape(12.dp)
         ).pointerInput(window.id) {
             detectDragGestures { _, drag -> onMove(drag.x, drag.y) }
         },
-        color = if (selected) Color(0xEB17272D) else Color(0xE8111C22),
+        color = if (highlighted) Color(0xEB17272D) else Color(0xE8111C22),
         shape = RoundedCornerShape(12.dp),
         onClick = onClick
     ) {
@@ -888,12 +914,12 @@ private fun AppLauncher(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 88.dp),
+                columns = GridCells.Adaptive(minSize = 104.dp),
                 state = gridState,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
-                contentPadding = PaddingValues(vertical = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(filteredApps, key = { it.packageName }) { app ->
                     val view = LocalView.current
@@ -904,9 +930,10 @@ private fun AppLauncher(
                     val gazeHighlighted = gazePoint != null && tileBounds?.contains(gazePoint) == true
                     Surface(
                         onClick = { onLaunch(app) },
-                        color = if (gazeHighlighted) Color(0xFF1D3A41) else Color(0xFF142428),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.fillMaxWidth().height(100.dp)
+                        color = if (gazeHighlighted) Color(0xED24515B) else Color(0xDD172A30),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(112.dp)
+                            .shadow(if (gazeHighlighted) 8.dp else 2.dp, RoundedCornerShape(12.dp))
                             .onGloballyPositioned { coordinates ->
                                 val position = coordinates.positionInWindow()
                                 tileBounds = Rect(
@@ -918,8 +945,8 @@ private fun AppLauncher(
                             }
                             .border(
                                 1.dp,
-                                if (gazeHighlighted) Color(0xFFF0FDFF) else Color(0x7749DDEB),
-                                RoundedCornerShape(10.dp)
+                                if (gazeHighlighted) Color(0xFFF0FDFF) else Color(0xAA49DDEB),
+                                RoundedCornerShape(12.dp)
                             )
                     ) {
                         Column(
@@ -930,14 +957,15 @@ private fun AppLauncher(
                             Image(
                                 bitmap = app.icon,
                                 contentDescription = app.label,
-                                modifier = Modifier.size(42.dp)
+                                modifier = Modifier.size(46.dp)
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
                                 app.label,
                                 color = Color(0xFFEAF5F5),
-                                fontSize = 10.sp,
-                                maxLines = 2
+                                fontSize = 12.sp,
+                                maxLines = 2,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center
                             )
                         }
                     }

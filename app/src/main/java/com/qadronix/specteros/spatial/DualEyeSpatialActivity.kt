@@ -447,7 +447,7 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
     @Composable
     private fun DualEyeCyanFrame(bitmap: Bitmap?, ipd: Float, lensWarp: Boolean) {
         val offsetDp = ((ipd - 64f) * 0.18f).dp
-        val lensMargin = 10.dp
+        val lensMargin = 12.dp
         Box(Modifier.fillMaxSize().background(Color(0xFF020506))) {
             bitmap?.asImageBitmap()?.let { eyeImage ->
                 androidx.compose.foundation.layout.Row(Modifier.fillMaxSize()) {
@@ -466,23 +466,34 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
                 }
             }
             Canvas(modifier = Modifier.fillMaxSize()) {
-            val split = size.width / 2f
-            drawLine(Color(0x553FE7EA), androidx.compose.ui.geometry.Offset(split, 0f), androidx.compose.ui.geometry.Offset(split, size.height), 1.dp.toPx())
-            drawRect(Color(0x2249E3E7), style = Stroke(width = 1.dp.toPx()))
-            if (lensWarp) {
-                drawCircle(Color(0x1A000000), radius = size.width * 0.28f, center = androidx.compose.ui.geometry.Offset(split * 0.5f, size.height * 0.5f))
-                drawCircle(Color(0x1A000000), radius = size.width * 0.28f, center = androidx.compose.ui.geometry.Offset(split * 1.5f, size.height * 0.5f))
-            }
-            drawRect(
-                Color(0x1900FFFF),
-                topLeft = androidx.compose.ui.geometry.Offset(0f, 0f),
-                size = androidx.compose.ui.geometry.Size(split, size.height)
-            )
-            drawRect(
-                Color(0x1900FFFF),
-                topLeft = androidx.compose.ui.geometry.Offset(split, 0f),
-                size = androidx.compose.ui.geometry.Size(split, size.height)
-            )
+                val split = size.width / 2f
+                val gutter = 3.dp.toPx()
+                drawRect(
+                    Color(0xCC020506),
+                    topLeft = androidx.compose.ui.geometry.Offset(split - gutter, 0f),
+                    size = androidx.compose.ui.geometry.Size(gutter * 2f, size.height)
+                )
+                drawLine(
+                    Color(0x553FE7EA),
+                    androidx.compose.ui.geometry.Offset(split, 0f),
+                    androidx.compose.ui.geometry.Offset(split, size.height),
+                    1.dp.toPx()
+                )
+                drawRect(Color(0x2249E3E7), style = Stroke(width = 1.dp.toPx()))
+                if (lensWarp) {
+                    drawCircle(Color(0x1A000000), radius = size.width * 0.28f, center = androidx.compose.ui.geometry.Offset(split * 0.5f, size.height * 0.5f))
+                    drawCircle(Color(0x1A000000), radius = size.width * 0.28f, center = androidx.compose.ui.geometry.Offset(split * 1.5f, size.height * 0.5f))
+                }
+                drawRect(
+                    Color(0x1200FFFF),
+                    topLeft = androidx.compose.ui.geometry.Offset(0f, 0f),
+                    size = androidx.compose.ui.geometry.Size(split - gutter, size.height)
+                )
+                drawRect(
+                    Color(0x1200FFFF),
+                    topLeft = androidx.compose.ui.geometry.Offset(split + gutter, 0f),
+                    size = androidx.compose.ui.geometry.Size(split - gutter, size.height)
+                )
             }
         }
     }

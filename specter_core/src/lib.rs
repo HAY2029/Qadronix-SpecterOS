@@ -396,6 +396,27 @@ mod tests {
     }
 
     #[test]
+    fn rapid_pinch_jitter_does_not_activate_gesture() {
+        let mut gesture = GestureMachine::default();
+        for (now, ratio) in [
+            (0, 0.30),
+            (30, 0.50),
+            (60, 0.29),
+            (90, 0.48),
+            (120, 0.31),
+            (150, 0.50),
+            (180, 0.30),
+            (210, 0.50),
+        ] {
+            assert_eq!(gesture.update(0.5, 0.5, ratio, now, 280), "HOVER");
+            assert!(!gesture.active);
+        }
+        assert_eq!(gesture.update(0.5, 0.5, 0.30, 220, 280), "HOVER");
+        assert_eq!(gesture.update(0.5, 0.5, 0.30, 320, 280), "PINCH_TAP");
+        assert!(gesture.active);
+    }
+
+    #[test]
     fn no_hand_reset_clears_filter_and_pinch_state() {
         let mut state = CoreState::default();
         state.process_hand(0.5, 0.5, 0.5, 0.5, 0.2, 0, 280);
