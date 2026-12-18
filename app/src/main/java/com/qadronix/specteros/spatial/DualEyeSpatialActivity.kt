@@ -62,6 +62,7 @@ import com.qadronix.specteros.core.SpecterRustCore
 import com.qadronix.specteros.guard.SecureSettings
 import com.qadronix.specteros.shell.SpatialDesktop
 import com.qadronix.specteros.tracking.HandGestureListener
+import com.qadronix.specteros.tracking.HandScreenTransform
 import com.qadronix.specteros.tracking.HandSkeletonPoint
 import com.qadronix.specteros.tracking.HandTrackingProcessor
 import com.qadronix.specteros.voice.SpecterVoiceEngine
@@ -233,9 +234,9 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
 
         Box(modifier = Modifier.fillMaxSize().background(Color.Transparent)) {
             if (cameraPermissionGranted.value) {
-                CameraPassthrough(onFrame = { bitmap, timestamp ->
+                CameraPassthrough(onFrame = { bitmap, timestamp, screenTransform ->
                     stereoFrame.value = bitmap
-                    runCatching { handTracking?.process(bitmap, timestamp) }
+                    handTracking?.process(bitmap, timestamp, screenTransform)
                 })
                 if (worldEnvironment.value == SecureSettings.WORLD_AR_PASSTHROUGH && stereoMode.value) {
                     DualEyeCyanFrame(stereoFrame.value, ipd.floatValue, lensWarp.value)
@@ -270,7 +271,7 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
     }
 
     @Composable
-    private fun CameraPassthrough(onFrame: (Bitmap, Long) -> Unit) {
+    private fun CameraPassthrough(onFrame: (Bitmap, Long, HandScreenTransform) -> Unit) {
         val context = LocalContext.current
         val lifecycleOwner = LocalLifecycleOwner.current
         val currentOnFrame = rememberUpdatedState(onFrame)
@@ -335,7 +336,18 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
                             val analysisStartedAt = now
                             val bitmap = imageProxyToBitmap(imageProxy)
                             if (handTracking == null) handTracking = createHandTrackingProcessor(context)
-                            currentOnFrame.value(bitmap, imageProxy.imageInfo.timestamp / 1_000_000)
+                            val screenTransform = HandScreenTransform(
+                                imageWidth = imageProxy.width,
+                                imageHeight = imageProxy.height,
+                                rotationDegrees = imageProxy.imageInfo.rotationDegrees,
+                                viewWidth = preview.width,
+                                viewHeight = preview.height
+                            )
+                            currentOnFrame.value(
+                                bitmap,
+                                imageProxy.imageInfo.timestamp / 1_000_000,
+                                screenTransform
+                            )
                             lastAnalysisFrameTimeMs =
                                 (android.os.SystemClock.elapsedRealtime() - analysisStartedAt).toFloat()
                             analyzedFrames++

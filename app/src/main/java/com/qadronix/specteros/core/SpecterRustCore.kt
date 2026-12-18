@@ -13,13 +13,17 @@ data class SpecterHandState(
 )
 
 object SpecterRustCore {
+    private var nativeFallbackLogged = false
+
     @Volatile
     private var nativeAvailable = try {
         System.loadLibrary("specter_core")
         true
-    } catch (_: UnsatisfiedLinkError) {
+    } catch (error: UnsatisfiedLinkError) {
+        logNativeUnavailable(error)
         false
-    } catch (_: SecurityException) {
+    } catch (error: SecurityException) {
+        logNativeUnavailable(error)
         false
     }
 
@@ -63,12 +67,12 @@ object SpecterRustCore {
         timestampMillis: Long,
         holdMillis: Long = 280L
     ): SpecterHandState {
-        check(nativeAvailable) { "Rust gesture core is unavailable" }
+        if (!nativeAvailable) return neutralHandState(indexX, indexY)
         val values = try {
             nativeProcessHand(thumbX, thumbY, indexX, indexY, palmScale, timestampMillis, holdMillis)
         } catch (error: UnsatisfiedLinkError) {
             disableNative(error)
-            throw IllegalStateException("Rust gesture core is unavailable", error)
+            return neutralHandState(indexX, indexY)
         }
         require(values.size >= 4) { "Rust gesture core returned an incomplete hand state" }
         val event = when (values[2].toInt()) {
@@ -88,12 +92,15 @@ object SpecterRustCore {
 
     @Synchronized
     fun isPinching(thumbX: Float, thumbY: Float, indexX: Float, indexY: Float, palmScale: Float): Boolean {
-        check(nativeAvailable) { "Rust gesture core is unavailable" }
+        if (!nativeAvailable) {
+            logNativeUnavailable()
+            return false
+        }
         return try {
             nativeIsPinching(thumbX, thumbY, indexX, indexY, palmScale) != 0
         } catch (error: UnsatisfiedLinkError) {
             disableNative(error)
-            throw IllegalStateException("Rust gesture core is unavailable", error)
+            false
         }
     }
 
@@ -148,7 +155,29 @@ object SpecterRustCore {
 
     private fun disableNative(error: Throwable) {
         nativeAvailable = false
-        android.util.Log.w("SpecterRustCore", "Native core unavailable; native-only operations are disabled", error)
+        logNativeUnavailable(error)
+    }
+
+    private fun neutralHandState(indexX: Float, indexY: Float): SpecterHandState {
+        logNativeUnavailable()
+        return SpecterHandState(
+            cursor = SpecterPoint(
+                if (indexX.isFinite()) indexX.coerceIn(0f, 1f) else 0.5f,
+                if (indexY.isFinite()) indexY.coerceIn(0f, 1f) else 0.5f
+            ),
+            event = SpecterGestureEvent.HOVER,
+            isPinching = false
+        )
+    }
+
+    private fun logNativeUnavailable(error: Throwable? = null) {
+        if (nativeFallbackLogged) return
+        nativeFallbackLogged = true
+        android.util.Log.w(
+            "SpecterRustCore",
+            "Rust native core unavailable; hand gestures are disabled and a neutral hover cursor is being used",
+            error
+        )
     }
 
     private external fun nativeReset()

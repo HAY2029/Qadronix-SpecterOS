@@ -347,7 +347,7 @@ class SpecterVoiceEngine(
             .put(tool("launch_app", "Launch an installed phone app by its name", "{\"app_name\":{\"type\":\"string\"}}", listOf("app_name")))
             .put(tool("close_window", "Close a window or all windows", "{\"target\":{\"type\":\"string\"}}", listOf("target")))
             .put(tool("search_web", "Search the web", "{\"query\":{\"type\":\"string\"}}", listOf("query")))
-            .put(tool("set_environment_mode", "Set the spatial environment", "{\"mode\":{\"type\":\"string\",\"enum\":[\"passthrough\",\"cinema_dark\"]}}", listOf("mode")))
+            .put(tool("set_environment_mode", "Set the world preset", "{\"mode\":{\"type\":\"string\",\"enum\":[\"ar\",\"passthrough\",\"ar_passthrough\",\"nebula\",\"nebula_space\",\"cyber_grid\",\"zen_horizon\"]}}", listOf("mode")))
             .put(tool("adjust_ipd", "Adjust lens separation in millimetres", "{\"delta\":{\"type\":\"number\"}}", listOf("delta")))
             .put(tool("recenter_workspace", "Recenter all spatial windows", "{}", emptyList()))
             .put(tool("set_brightness", "Set screen brightness from 0 to 255", "{\"value\":{\"type\":\"integer\"}}", listOf("value")))

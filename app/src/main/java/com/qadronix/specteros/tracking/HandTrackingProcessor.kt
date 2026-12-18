@@ -15,11 +15,65 @@ import okhttp3.Request
 import java.io.File
 import java.io.IOException
 import java.nio.ByteBuffer
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.math.hypot
 import kotlin.math.max
 
 data class HandSkeletonPoint(val x: Float, val y: Float)
+
+/** Maps normalized points in an ImageAnalysis buffer into PreviewView's FILL_CENTER viewport. */
+data class HandScreenTransform(
+    val imageWidth: Int,
+    val imageHeight: Int,
+    val rotationDegrees: Int,
+    val viewWidth: Int,
+    val viewHeight: Int
+) {
+    fun map(x: Float, y: Float): HandSkeletonPoint {
+        if (!x.isFinite() || !y.isFinite()) {
+            return HandSkeletonPoint(0.5f, 0.5f)
+        }
+        if (imageWidth <= 0 || imageHeight <= 0 || viewWidth <= 0 || viewHeight <= 0) {
+            return HandSkeletonPoint(x, y)
+        }
+
+        var rotatedX = x
+        var rotatedY = y
+        val rotatedWidth: Float
+        val rotatedHeight: Float
+        when (((rotationDegrees % 360) + 360) % 360) {
+            90 -> {
+                rotatedX = 1f - y
+                rotatedY = x
+                rotatedWidth = imageHeight.toFloat()
+                rotatedHeight = imageWidth.toFloat()
+            }
+            180 -> {
+                rotatedX = 1f - x
+                rotatedY = 1f - y
+                rotatedWidth = imageWidth.toFloat()
+                rotatedHeight = imageHeight.toFloat()
+            }
+            270 -> {
+                rotatedX = y
+                rotatedY = 1f - x
+                rotatedWidth = imageHeight.toFloat()
+                rotatedHeight = imageWidth.toFloat()
+            }
+            else -> {
+                rotatedWidth = imageWidth.toFloat()
+                rotatedHeight = imageHeight.toFloat()
+            }
+        }
+        val scale = max(viewWidth / rotatedWidth, viewHeight / rotatedHeight)
+        val renderedWidth = rotatedWidth * scale
+        val renderedHeight = rotatedHeight * scale
+        val screenX = rotatedX * renderedWidth - (renderedWidth - viewWidth) * 0.5f
+        val screenY = rotatedY * renderedHeight - (renderedHeight - viewHeight) * 0.5f
+        return HandSkeletonPoint(screenX / viewWidth, screenY / viewHeight)
+    }
+}
 
 interface HandGestureListener {
     fun onHandPosition(x: Float, y: Float, handCount: Int) = Unit
@@ -38,29 +92,46 @@ class HandTrackingProcessor(
     private var palmStartedAt = 0L
     private var palmSent = false
     private var lastTimestamp = 0L
+    private var reportedPinchActive = false
+    private val frameTransforms = ConcurrentHashMap<Long, HandScreenTransform>()
 
     private val landmarker: HandLandmarker? = createLandmarker(context) { result, input -> onResult(result, input) }
 
     @Synchronized
-    fun process(bitmap: Bitmap, timestampMillis: Long = System.currentTimeMillis()) {
+    fun process(
+        bitmap: Bitmap,
+        timestampMillis: Long = System.currentTimeMillis(),
+        screenTransform: HandScreenTransform? = null
+    ) {
         val tracker = landmarker ?: return
         val timestamp = maxOf(timestampMillis, lastTimestamp + 1)
         lastTimestamp = timestamp
         val image = BitmapImageBuilder(bitmap).build()
-        tracker.detectAsync(image, timestamp)
+        if (screenTransform != null) {
+            frameTransforms[timestamp] = screenTransform
+            if (frameTransforms.size > 8) frameTransforms.keys.minOrNull()?.let(frameTransforms::remove)
+        }
+        try {
+            tracker.detectAsync(image, timestamp)
+        } catch (error: Exception) {
+            frameTransforms.remove(timestamp)
+            image.close()
+            throw error
+        }
     }
 
     private fun onResult(result: HandLandmarkerResult, input: com.google.mediapipe.framework.image.MPImage) {
         try {
-            handleResult(result)
+            handleResult(result, frameTransforms.remove(result.timestampMs()))
         } finally {
             input.close()
         }
     }
 
-    private fun handleResult(result: HandLandmarkerResult) {
+    private fun handleResult(result: HandLandmarkerResult, screenTransform: HandScreenTransform?) {
         if (result.landmarks().isEmpty()) {
             listener.onPinch(0f, 0f, false)
+            reportedPinchActive = false
             listener.onPinchHold(0f, 0f, false)
             listener.onHandPosition(0f, 0f, 0)
             listener.onHandSkeleton(emptyList(), false)
@@ -91,14 +162,23 @@ class HandTrackingProcessor(
             palmScale,
             now
         )
-        val centerX = handState.cursor.x
-        val centerY = handState.cursor.y
+        val cursor = screenTransform?.map(handState.cursor.x, handState.cursor.y)
+            ?: HandSkeletonPoint(handState.cursor.x, handState.cursor.y)
+        val centerX = cursor.x
+        val centerY = cursor.y
         if (handState.event == SpecterGestureEvent.PINCH_TAP) {
+            reportedPinchActive = true
             listener.onPinch(centerX, centerY, true)
-        } else if (handState.event == SpecterGestureEvent.RELEASE) {
-            listener.onPinch(index.x(), index.y(), false)
+        } else if (handState.event == SpecterGestureEvent.RELEASE || (!handState.isPinching && reportedPinchActive)) {
+            reportedPinchActive = false
+            val releaseCursor = screenTransform?.map(index.x(), index.y())
+                ?: HandSkeletonPoint(index.x(), index.y())
+            listener.onPinch(releaseCursor.x, releaseCursor.y, false)
         }
-        listener.onHandSkeleton(points.map { HandSkeletonPoint(it.x(), it.y()) }, handState.isPinching)
+        listener.onHandSkeleton(points.map { landmark ->
+            screenTransform?.map(landmark.x(), landmark.y())
+                ?: HandSkeletonPoint(landmark.x(), landmark.y())
+        }, handState.isPinching)
         listener.onHandPosition(centerX, centerY, result.landmarks().size)
         val held = handState.event == SpecterGestureEvent.DRAG || handState.event == SpecterGestureEvent.SCROLL
         listener.onPinchHold(centerX, centerY, handState.isPinching && held)
@@ -243,6 +323,7 @@ class HandTrackingProcessor(
     @Synchronized
     override fun close() {
         landmarker?.close()
+        frameTransforms.clear()
         SpecterRustCore.reset()
     }
 }

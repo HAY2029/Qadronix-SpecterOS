@@ -75,8 +75,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -89,6 +92,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
@@ -139,6 +143,41 @@ private data class InstalledApp(
     val icon: ImageBitmap
 )
 
+private data class PinchClickTarget(
+    val bounds: Rect,
+    val permitsWindowGesture: Boolean,
+    val onClick: () -> Unit
+)
+
+private val LocalPinchClickTargets = staticCompositionLocalOf<MutableMap<String, PinchClickTarget>> {
+    error("Pinch click targets are only available inside SpatialDesktop")
+}
+
+private fun Modifier.pinchClickTarget(
+    id: String,
+    permitsWindowGesture: Boolean = false,
+    onClick: () -> Unit
+): Modifier = composed {
+    val targets = LocalPinchClickTargets.current
+    val currentOnClick by rememberUpdatedState(onClick)
+    DisposableEffect(targets, id) {
+        onDispose { targets.remove(id) }
+    }
+    onGloballyPositioned { coordinates ->
+        val position = coordinates.positionInWindow()
+        targets[id] = PinchClickTarget(
+            bounds = Rect(
+                position.x,
+                position.y,
+                position.x + coordinates.size.width,
+                position.y + coordinates.size.height
+            ),
+            permitsWindowGesture = permitsWindowGesture,
+            onClick = { currentOnClick() }
+        )
+    }
+}
+
 @Composable
 fun SpatialDesktop(
     modifier: Modifier = Modifier,
@@ -161,6 +200,7 @@ fun SpatialDesktop(
     onRecenter: () -> Unit
 ) {
     val context = LocalContext.current
+    val rootView = LocalView.current
     val assistantStatus = remember { mutableStateOf("Ready") }
     val groqKey = remember { mutableStateOf(secureSettings.groqApiKey) }
     val deepSeekKey = remember { mutableStateOf(secureSettings.deepSeekApiKey) }
@@ -170,6 +210,7 @@ fun SpatialDesktop(
         SpatialWindow("browser", "Spatial Browser", WindowKind.BROWSER),
         SpatialWindow("telemetry", "System Telemetry", WindowKind.TELEMETRY)
     )) }
+    val pinchClickTargets = remember { mutableMapOf<String, PinchClickTarget>() }
     val gazeTargets = remember { mutableStateOf<Set<String>>(emptySet()) }
     var active by remember { mutableStateOf<WindowKind?>(WindowKind.ASSISTANT) }
     var browserQuery by remember { mutableStateOf("") }
@@ -179,6 +220,8 @@ fun SpatialDesktop(
     var dragWasHeld by remember { mutableStateOf(false) }
     var dockVisible by remember { mutableStateOf(true) }
     var lastOpenPalmSignal by remember { mutableStateOf(openPalmSignal) }
+    var previousPinchActive by remember { mutableStateOf(false) }
+    var pinchCapturedByControl by remember { mutableStateOf(false) }
     val installedAppsState = remember { mutableStateOf<List<InstalledApp>>(emptyList()) }
     val appMessageState = remember { mutableStateOf<String?>(null) }
     var appsLoading by remember { mutableStateOf(false) }
@@ -281,8 +324,16 @@ fun SpatialDesktop(
                         "Opened browser search for ${action.query}"
                     }
                     is SpecterAction.SetEnvironment -> {
-                        environment.value = action.mode
-                        "Environment set to ${action.mode}"
+                        val world = when (action.mode.lowercase().replace('-', '_')) {
+                            "ar", "passthrough", "ar_passthrough" -> SecureSettings.WORLD_AR_PASSTHROUGH
+                            "nebula", "nebula_space" -> "NEBULA_SPACE"
+                            "cyber_grid" -> "CYBER_GRID"
+                            "zen_horizon" -> "ZEN_HORIZON"
+                            else -> error("Unknown world environment: ${action.mode}")
+                        }
+                        changeWorld(world)
+                        environment.value = "passthrough"
+                        "Environment set to $world"
                     }
                     is SpecterAction.AdjustIpd -> {
                         ipd.floatValue = (ipd.floatValue + action.delta).coerceIn(54f, 74f)
@@ -329,11 +380,27 @@ fun SpatialDesktop(
             if (!dockVisible) recenterWorkspace()
         }
         val cursor = handCursor.value
+        val pinchStarted = pinchActive.value && !previousPinchActive
+        if (pinchStarted && cursor != null) {
+            val screenPoint = Offset(cursor.x * rootView.width, cursor.y * rootView.height)
+            val target = pinchClickTargets.values
+                .asSequence()
+                .filter { it.bounds.contains(screenPoint) }
+                .minByOrNull { it.bounds.width * it.bounds.height }
+            if (target != null) {
+                target.onClick()
+                pinchCapturedByControl = !target.permitsWindowGesture
+            } else {
+                pinchCapturedByControl = false
+            }
+        }
+        previousPinchActive = pinchActive.value
+        if (!pinchActive.value) pinchCapturedByControl = false
         if (!pinchActive.value && cursor != null && cursor.y in 0.05f..0.86f && windows.value.isNotEmpty()) {
             val hoveredIndex = ((cursor.x - 0.1f) / 0.8f * windows.value.size).toInt().coerceIn(0, windows.value.lastIndex)
             active = windows.value[hoveredIndex].kind
         }
-        if (pinchActive.value && cursor != null) {
+        if (pinchActive.value && cursor != null && !pinchCapturedByControl) {
             if (dragWindowId == null && windows.value.isNotEmpty()) {
                 val index = ((cursor.x - 0.1f) / 0.8f * windows.value.size).toInt().coerceIn(0, windows.value.lastIndex)
                 val target = windows.value[index]
@@ -382,6 +449,7 @@ fun SpatialDesktop(
         } else resizeStartDistance = null
     }
 
+    CompositionLocalProvider(LocalPinchClickTargets provides pinchClickTargets) {
     Box(modifier = modifier.fillMaxSize().background(Color.Transparent)) {
         if (worldEnvironment.value != SecureSettings.WORLD_AR_PASSTHROUGH) {
             if (environment.value == "cinema_dark") {
@@ -692,7 +760,9 @@ private fun SpatialWindowView(
         onDispose { onGazeHover(false) }
     }
     Surface(
-        modifier = modifier.offset(window.offsetX.dp, window.offsetY.dp).onGloballyPositioned { coordinates ->
+        modifier = modifier.offset(window.offsetX.dp, window.offsetY.dp)
+            .pinchClickTarget("window:${window.id}", permitsWindowGesture = true, onClick = onClick)
+            .onGloballyPositioned { coordinates ->
             val position = coordinates.positionInWindow()
             windowBounds = Rect(
                 position.x,
@@ -718,7 +788,10 @@ private fun SpatialWindowView(
             Row(Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(window.title, color = Color(0xFFEAF5F5), fontSize = 14.sp, modifier = Modifier.weight(1f))
                 Text("LIVE", color = Color(0xFF65D7A5), fontSize = 9.sp)
-                IconButton(onClick = onClose, modifier = Modifier.size(32.dp)) { Icon(Icons.Default.Close, contentDescription = "Close window", tint = Color(0xFF9BB0B5)) }
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier.size(32.dp).pinchClickTarget("window-close:${window.id}", onClick = onClose)
+                ) { Icon(Icons.Default.Close, contentDescription = "Close window", tint = Color(0xFF9BB0B5)) }
             }
             when (window.kind) {
                 WindowKind.ASSISTANT -> Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -947,7 +1020,7 @@ private fun AppLauncher(
                                 1.dp,
                                 if (gazeHighlighted) Color(0xFFF0FDFF) else Color(0xAA49DDEB),
                                 RoundedCornerShape(12.dp)
-                            )
+                            ).pinchClickTarget("installed-app:${app.packageName}") { onLaunch(app) }
                     ) {
                         Column(
                             Modifier.fillMaxSize().padding(6.dp),
@@ -1032,7 +1105,8 @@ private fun SurfaceSettings(
                 row.forEach { (id, label) ->
                     Button(
                         onClick = { onWorldChange(id) },
-                        modifier = Modifier.weight(1f).heightIn(min = 58.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 58.dp)
+                            .pinchClickTarget("world:$id") { onWorldChange(id) },
                         colors = ButtonDefaults.buttonColors(
                             containerColor = if (worldEnvironment.value == id) Color(0xFF176D74) else Color(0xFF1A2A30),
                             contentColor = Color(0xFFEAF5F5)
@@ -1043,8 +1117,14 @@ private fun SurfaceSettings(
         }
         Text("AI Setup", color = Color(0xFFEAF5F5), fontSize = 18.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { onProviderChange("groq") }) { Text(if (aiProvider == "groq") "Groq · Active" else "Groq") }
-            Button(onClick = { onProviderChange("deepseek") }) { Text(if (aiProvider == "deepseek") "DeepSeek · Active" else "DeepSeek") }
+            Button(
+                onClick = { onProviderChange("groq") },
+                modifier = Modifier.pinchClickTarget("provider:groq") { onProviderChange("groq") }
+            ) { Text(if (aiProvider == "groq") "Groq · Active" else "Groq") }
+            Button(
+                onClick = { onProviderChange("deepseek") },
+                modifier = Modifier.pinchClickTarget("provider:deepseek") { onProviderChange("deepseek") }
+            ) { Text(if (aiProvider == "deepseek") "DeepSeek · Active" else "DeepSeek") }
         }
         OutlinedTextField(
             value = groqKey.value,
@@ -1180,20 +1260,26 @@ private fun ControlDock(
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(time.value, color = Color(0xFFEAF5F5), fontSize = 16.sp)
-        IconButton(onClick = onRecenter) {
+        IconButton(onClick = onRecenter, modifier = Modifier.pinchClickTarget("dock:recenter", onClick = onRecenter)) {
             Icon(Icons.Default.CenterFocusStrong, null, tint = if (environment.value == "passthrough") Color(0xFF66E5E8) else Color(0xFFE0EFEF))
         }
-        IconButton(onClick = { stereoMode.value = !stereoMode.value }) {
+        IconButton(
+            onClick = { stereoMode.value = !stereoMode.value },
+            modifier = Modifier.pinchClickTarget("dock:stereo") { stereoMode.value = !stereoMode.value }
+        ) {
             Icon(Icons.Default.Sensors, contentDescription = if (stereoMode.value) "Switch to Handheld AR Mode" else "Switch to Headset Stereo Mode", tint = if (stereoMode.value) Color(0xFF5CEEFF) else Color(0xFFB8CFD1))
         }
-        if (stereoMode.value) IconButton(onClick = { lensWarp.value = !lensWarp.value }) {
+        if (stereoMode.value) IconButton(
+            onClick = { lensWarp.value = !lensWarp.value },
+            modifier = Modifier.pinchClickTarget("dock:lens") { lensWarp.value = !lensWarp.value }
+        ) {
             Icon(Icons.Default.Tune, contentDescription = "Toggle lens warp", tint = if (lensWarp.value) Color(0xFF5CEEFF) else Color(0xFFB8CFD1))
         }
-        IconButton(onClick = { onOpen(WindowKind.BROWSER) }) { Icon(Icons.Default.Search, null, tint = Color(0xFFB8CFD1)) }
-        IconButton(onClick = { onOpen(WindowKind.CINEMA) }) { Icon(Icons.Default.Movie, null, tint = Color(0xFFB8CFD1)) }
-        IconButton(onClick = { onOpen(WindowKind.APPS) }) { Icon(Icons.Default.Apps, null, tint = Color(0xFFB8CFD1)) }
-        IconButton(onClick = { onOpen(WindowKind.SETTINGS) }) { Icon(Icons.Default.Settings, null, tint = Color(0xFFB8CFD1)) }
-        Surface(onClick = onVoice, color = Color(0xFF66E5E8), shape = RoundedCornerShape(50), modifier = Modifier.size(52.dp)) {
+        IconButton(onClick = { onOpen(WindowKind.BROWSER) }, modifier = Modifier.pinchClickTarget("dock:browser") { onOpen(WindowKind.BROWSER) }) { Icon(Icons.Default.Search, null, tint = Color(0xFFB8CFD1)) }
+        IconButton(onClick = { onOpen(WindowKind.CINEMA) }, modifier = Modifier.pinchClickTarget("dock:cinema") { onOpen(WindowKind.CINEMA) }) { Icon(Icons.Default.Movie, null, tint = Color(0xFFB8CFD1)) }
+        IconButton(onClick = { onOpen(WindowKind.APPS) }, modifier = Modifier.pinchClickTarget("dock:apps") { onOpen(WindowKind.APPS) }) { Icon(Icons.Default.Apps, null, tint = Color(0xFFB8CFD1)) }
+        IconButton(onClick = { onOpen(WindowKind.SETTINGS) }, modifier = Modifier.pinchClickTarget("dock:settings") { onOpen(WindowKind.SETTINGS) }) { Icon(Icons.Default.Settings, null, tint = Color(0xFFB8CFD1)) }
+        Surface(onClick = onVoice, color = Color(0xFF66E5E8), shape = RoundedCornerShape(50), modifier = Modifier.size(52.dp).pinchClickTarget("dock:voice", onClick = onVoice)) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Icon(Icons.Default.Mic, contentDescription = "Speak", tint = Color(0xFF071115)) }
         }
         OutlinedTextField(
@@ -1203,7 +1289,11 @@ private fun ControlDock(
             singleLine = true,
             placeholder = { Text("Text command", fontSize = 10.sp) }
         )
-        IconButton(onClick = { onTextCommand(command); command = "" }, enabled = command.isNotBlank()) {
+        IconButton(
+            onClick = { onTextCommand(command); command = "" },
+            enabled = command.isNotBlank(),
+            modifier = Modifier.pinchClickTarget("dock:send") { if (command.isNotBlank()) { onTextCommand(command); command = "" } }
+        ) {
             Icon(Icons.Default.Send, contentDescription = "Send command", tint = Color(0xFF5CEEFF))
         }
         Text(if (hasAiKey) assistantStatus else "No AI key", color = if (hasAiKey) Color(0xFF91A7AA) else Color(0xFFE7B85C), fontSize = 9.sp, maxLines = 1)
@@ -1213,6 +1303,7 @@ private fun ControlDock(
             Text("IPD ${ipd.floatValue.toInt()}", color = Color(0xFF91A7AA), fontSize = 9.sp)
             Slider(value = ipd.floatValue, onValueChange = { ipd.floatValue = it }, valueRange = 54f..74f, modifier = Modifier.width(80.dp))
         }
+    }
     }
 }
 
