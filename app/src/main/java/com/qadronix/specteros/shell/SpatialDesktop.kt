@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -62,6 +63,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -78,12 +80,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
@@ -103,6 +114,8 @@ import java.util.Calendar
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
+import com.qadronix.specteros.tracking.HandSkeletonPoint
+import kotlin.math.sin
 import com.qadronix.specteros.spatial.DualEyeSpatialActivity
 
 private data class SpatialWindow(
@@ -128,10 +141,12 @@ fun SpatialDesktop(
     environment: MutableState<String>,
     voiceEngine: SpecterVoiceEngine,
     secureSettings: SecureSettings,
+    worldEnvironment: MutableState<String>,
     stereoMode: MutableState<Boolean>,
     lensWarp: MutableState<Boolean>,
     gyroRotation: MutableState<androidx.compose.ui.geometry.Offset>,
     handCursor: MutableState<androidx.compose.ui.geometry.Offset?>,
+    handSkeleton: List<HandSkeletonPoint>,
     pinchActive: MutableState<Boolean>,
     pinchHeld: MutableState<Boolean>,
     handCount: MutableState<Int>,
@@ -166,6 +181,10 @@ fun SpatialDesktop(
     val recenterWorkspace = {
         windows.value = windows.value.map { it.copy(offsetX = 0f, offsetY = 0f) }
         onRecenter()
+    }
+    val changeWorld: (String) -> Unit = { world ->
+        worldEnvironment.value = world
+        secureSettings.worldEnvironment = world
     }
 
     DisposableEffect(voiceEngine) {
@@ -358,6 +377,13 @@ fun SpatialDesktop(
     }
 
     Box(modifier = modifier.fillMaxSize().background(Color.Transparent)) {
+        if (worldEnvironment.value != SecureSettings.WORLD_AR_PASSTHROUGH) {
+            if (environment.value == "cinema_dark") {
+                Box(Modifier.fillMaxSize().background(Color(0xFF020506)))
+            } else {
+                ImmersiveWorldBackground(worldEnvironment.value, gyroRotation.value)
+            }
+        }
         Box(Modifier.fillMaxSize().offset(x = (gyroRotation.value.x * 72f).dp, y = (gyroRotation.value.y * 52f).dp)) {
             WindowRow(
                 windows.value,
@@ -369,6 +395,8 @@ fun SpatialDesktop(
                 analysisFps = analysisFps,
                 browserQuery = browserQuery,
                 secureSettings = secureSettings,
+                worldEnvironment = worldEnvironment,
+                onWorldChange = changeWorld,
                 groqKey = groqKey,
                 deepSeekKey = deepSeekKey,
                 aiProvider = aiProvider,
@@ -393,6 +421,37 @@ fun SpatialDesktop(
                     drawCircle(Color(0x443CEBFF), radius + 8.dp.toPx(), center)
                     drawCircle(Color(0xFF5CEEFF), radius, center, style = Stroke(width = 2.dp.toPx()))
                     if (pinchActive.value) drawCircle(Color(0xFF5CEEFF), radius * 0.62f, center)
+                }
+            }
+        }
+        if (handSkeleton.size == 21) {
+            Canvas(Modifier.fillMaxSize()) {
+                val views = if (stereoMode.value) 2 else 1
+                val connections = listOf(
+                    0 to 1, 1 to 2, 2 to 3, 3 to 4,
+                    0 to 5, 5 to 6, 6 to 7, 7 to 8,
+                    0 to 9, 9 to 10, 10 to 11, 11 to 12,
+                    0 to 13, 13 to 14, 14 to 15, 15 to 16,
+                    0 to 17, 17 to 18, 18 to 19, 19 to 20,
+                    5 to 9, 9 to 13, 13 to 17, 17 to 5
+                )
+                repeat(views) { view ->
+                    val left = if (views == 2 && view == 1) size.width * 0.5f else 0f
+                    val width = if (views == 2) size.width * 0.5f else size.width
+                    val joints = handSkeleton.map { point -> Offset(left + point.x * width, point.y * size.height) }
+                    connections.forEach { (start, end) ->
+                        val pinchLink = pinchActive.value && start in 1..8 && end in 1..8
+                        val color = if (pinchLink) Color(0xFFFFD166) else Color(0xFF5CEEFF)
+                        drawLine(color.copy(alpha = 0.25f), joints[start], joints[end], strokeWidth = 9.dp.toPx(), cap = StrokeCap.Round)
+                        drawLine(color.copy(alpha = 0.9f), joints[start], joints[end], strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
+                    }
+                    joints.forEachIndexed { index, joint ->
+                        val fingertip = index in setOf(4, 8, 12, 16, 20)
+                        val highlighted = pinchActive.value && index in setOf(4, 8)
+                        val color = if (highlighted) Color(0xFFFFD166) else Color(0xFF8AF6FF)
+                        drawCircle(color.copy(alpha = 0.28f), if (fingertip) 13.dp.toPx() else 9.dp.toPx(), joint)
+                        drawCircle(color, if (fingertip) 4.5.dp.toPx() else 3.dp.toPx(), joint)
+                    }
                 }
             }
         }
@@ -460,6 +519,8 @@ private fun WindowRow(
     analysisFps: Float,
     browserQuery: String,
     secureSettings: SecureSettings,
+    worldEnvironment: MutableState<String>,
+    onWorldChange: (String) -> Unit,
     groqKey: MutableState<String>,
     deepSeekKey: MutableState<String>,
     aiProvider: String,
@@ -488,6 +549,8 @@ private fun WindowRow(
                 scrollOffset = window.scrollOffset,
                 browserQuery = browserQuery,
                 secureSettings = secureSettings,
+                worldEnvironment = worldEnvironment,
+                onWorldChange = onWorldChange,
                 groqKey = groqKey,
                 deepSeekKey = deepSeekKey,
                 aiProvider = aiProvider,
@@ -515,6 +578,8 @@ private fun SpatialWindowView(
     scrollOffset: Int,
     browserQuery: String,
     secureSettings: SecureSettings,
+    worldEnvironment: MutableState<String>,
+    onWorldChange: (String) -> Unit,
     groqKey: MutableState<String>,
     deepSeekKey: MutableState<String>,
     aiProvider: String,
@@ -572,7 +637,7 @@ private fun SpatialWindowView(
                         }
                     }
                 )
-                WindowKind.SETTINGS -> SurfaceSettings(secureSettings, groqKey, deepSeekKey, aiProvider, onProviderChange, scrollOffset)
+                WindowKind.SETTINGS -> SurfaceSettings(secureSettings, groqKey, deepSeekKey, aiProvider, onProviderChange, scrollOffset, worldEnvironment, onWorldChange)
             }
         }
     }
@@ -805,7 +870,9 @@ private fun SurfaceSettings(
     deepSeekKey: MutableState<String>,
     aiProvider: String,
     onProviderChange: (String) -> Unit,
-    scrollOffset: Int
+    scrollOffset: Int,
+    worldEnvironment: MutableState<String>,
+    onWorldChange: (String) -> Unit
 ) {
     val settingsScrollState = rememberScrollState()
     var appliedScrollOffset by remember { mutableStateOf(scrollOffset) }
@@ -814,6 +881,26 @@ private fun SurfaceSettings(
         appliedScrollOffset = scrollOffset
     }
     Column(Modifier.fillMaxSize().verticalScroll(settingsScrollState).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("World Environment", color = Color(0xFFEAF5F5), fontSize = 18.sp)
+        val worlds = listOf(
+            SecureSettings.WORLD_AR_PASSTHROUGH to "AR Passthrough\nالعالم الحقيقي",
+            "NEBULA_SPACE" to "Nebula Space\nالفضاء السديمي",
+            "CYBER_GRID" to "Cyber Grid\nالمدينة الرقمية",
+            "ZEN_HORIZON" to "Zen Horizon\nأفق الهدوء"
+        )
+        worlds.chunked(2).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                row.forEach { (id, label) ->
+                    Button(
+                        onClick = { onWorldChange(id) },
+                        modifier = Modifier.weight(1f).heightIn(min = 58.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (worldEnvironment.value == id) Color(0xFF176D74) else Color(0xFF1A2A30)
+                        )
+                    ) { Text(label, maxLines = 2) }
+                }
+            }
+        }
         Text("AI Setup", color = Color(0xFFEAF5F5), fontSize = 18.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = { onProviderChange("groq") }) { Text(if (aiProvider == "groq") "Groq · Active" else "Groq") }
@@ -845,6 +932,79 @@ private fun SurfaceSettings(
         Spacer(Modifier.height(8.dp))
         Text("Spatial System", color = Color(0xFFEAF5F5))
         Text("CameraX passthrough with smoothed 3-DoF rotation tracking", color = Color(0xFF91A7AA), fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun ImmersiveWorldBackground(world: String, gyroRotation: Offset) {
+    val animation = rememberInfiniteTransition(label = "world-motion")
+    val progress by animation.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(18_000, easing = LinearEasing), RepeatMode.Restart),
+        label = "world-progress"
+    )
+    Canvas(Modifier.fillMaxSize()) {
+        val yaw = (gyroRotation.x * size.width * 0.035f).coerceIn(-size.width * 0.08f, size.width * 0.08f)
+        val pitch = (gyroRotation.y * size.height * 0.035f).coerceIn(-size.height * 0.06f, size.height * 0.06f)
+        when (world) {
+            "NEBULA_SPACE" -> {
+                drawRect(Brush.verticalGradient(listOf(Color(0xFF081322), Color(0xFF26143D), Color(0xFF080D1C))))
+                drawCircle(Color(0x223EA9C9), size.minDimension * 0.34f, Offset(size.width * 0.27f + yaw, size.height * 0.36f + pitch))
+                drawCircle(Color(0x223C2869), size.minDimension * 0.29f, Offset(size.width * 0.72f + yaw * 0.55f, size.height * 0.59f + pitch))
+                repeat(120) { index ->
+                    val depth = (index % 9 + 1) / 9f
+                    val baseX = ((index * 7919 % 1000) / 1000f) * size.width
+                    val x = ((baseX + yaw * depth + size.width * progress * depth * 0.08f) % size.width + size.width) % size.width
+                    val y = ((index * 3571 % 1000) / 1000f) * size.height + pitch * depth
+                    drawCircle(Color(0xFFBDEEFF).copy(alpha = 0.35f + depth * 0.55f), (0.7f + depth * 1.6f).dp.toPx(), Offset(x, y))
+                }
+            }
+            "CYBER_GRID" -> {
+                drawRect(Brush.verticalGradient(listOf(Color(0xFF07111D), Color(0xFF10263A), Color(0xFF061018))))
+                val horizon = size.height * 0.38f + pitch
+                val centerX = size.width * 0.5f + yaw
+                for (line in -12..12) {
+                    val bottomX = size.width * (line + 12) / 24f
+                    drawLine(Color(0x7751EFFF), Offset(centerX + (bottomX - centerX) * 0.04f, horizon), Offset(bottomX, size.height), strokeWidth = 1.dp.toPx())
+                }
+                for (line in 0..15) {
+                    val depth = line / 15f
+                    val y = horizon + depth * depth * size.height * 0.62f + progress * 12f
+                    if (y <= size.height) drawLine(Color(0x9951DDE9).copy(alpha = 0.22f + depth * 0.55f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+                }
+                drawLine(Color(0xAA55F4FF), Offset(0f, horizon), Offset(size.width, horizon), strokeWidth = 2.dp.toPx())
+            }
+            "ZEN_HORIZON" -> {
+                drawRect(Brush.verticalGradient(listOf(Color(0xFF77B8C6), Color(0xFFB8D7D0), Color(0xFFEBC79E))))
+                drawCircle(Color(0x66FFF1C2), size.minDimension * 0.11f, Offset(size.width * 0.72f + yaw * 0.3f, size.height * 0.3f + pitch * 0.2f))
+                repeat(4) { cloud ->
+                    val x = size.width * (0.12f + cloud * 0.25f) + yaw * (0.25f + cloud * 0.1f) + sin(progress * 6.28f + cloud) * 14f
+                    val y = size.height * (0.25f + (cloud % 2) * 0.13f) + pitch * 0.25f
+                    drawOval(Color(0x44FFFFFF), topLeft = Offset(x, y), size = androidx.compose.ui.geometry.Size(size.width * 0.15f, size.height * 0.035f))
+                    drawOval(Color(0x33FFFFFF), topLeft = Offset(x + 18f, y - 10f), size = androidx.compose.ui.geometry.Size(size.width * 0.08f, size.height * 0.04f))
+                }
+                val farHills = Path().apply {
+                    moveTo(0f, size.height * 0.72f + pitch)
+                    cubicTo(size.width * 0.24f + yaw, size.height * 0.56f + pitch, size.width * 0.34f + yaw, size.height * 0.84f, size.width * 0.58f, size.height * 0.68f)
+                    cubicTo(size.width * 0.78f, size.height * 0.55f, size.width * 0.86f + yaw, size.height * 0.76f, size.width, size.height * 0.63f + pitch)
+                    lineTo(size.width, size.height)
+                    lineTo(0f, size.height)
+                    close()
+                }
+                drawPath(farHills, Color(0xFF507D75))
+                val nearHills = Path().apply {
+                    moveTo(0f, size.height * 0.79f)
+                    cubicTo(size.width * 0.22f - yaw, size.height * 0.66f, size.width * 0.43f, size.height * 0.86f, size.width * 0.62f, size.height * 0.75f)
+                    cubicTo(size.width * 0.81f, size.height * 0.65f, size.width * 0.9f, size.height * 0.82f, size.width, size.height * 0.73f)
+                    lineTo(size.width, size.height)
+                    lineTo(0f, size.height)
+                    close()
+                }
+                drawPath(nearHills, Color(0xFF365D5B))
+            }
+            else -> drawRect(Color(0xFF020506))
+        }
     }
 }
 

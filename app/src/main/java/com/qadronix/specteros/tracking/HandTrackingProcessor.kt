@@ -18,12 +18,15 @@ import java.util.concurrent.TimeUnit
 import kotlin.math.hypot
 import kotlin.math.max
 
+data class HandSkeletonPoint(val x: Float, val y: Float)
+
 interface HandGestureListener {
     fun onHandPosition(x: Float, y: Float, handCount: Int) = Unit
     fun onTwoHandDistance(distance: Float) = Unit
     fun onPinch(x: Float, y: Float, isPressed: Boolean)
     fun onPinchHold(x: Float, y: Float, held: Boolean) = Unit
     fun onOpenPalm(x: Float, y: Float)
+    fun onHandSkeleton(points: List<HandSkeletonPoint>, isPinching: Boolean) = Unit
 }
 
 class HandTrackingProcessor(
@@ -63,6 +66,7 @@ class HandTrackingProcessor(
                 listener.onPinchHold(0f, 0f, false)
             }
             listener.onHandPosition(0f, 0f, 0)
+            listener.onHandSkeleton(emptyList(), false)
             listener.onTwoHandDistance(0f)
             SpecterRustCore.resetGesture()
             pinchActive = false
@@ -97,6 +101,7 @@ class HandTrackingProcessor(
         } else if (wasPinching && !pinchActive) {
             listener.onPinch(index.x(), index.y(), false)
         }
+        listener.onHandSkeleton(points.map { HandSkeletonPoint(it.x(), it.y()) }, pinchActive)
         listener.onHandPosition(centerX, centerY, result.landmarks().size)
 
         if (pinchActive) {

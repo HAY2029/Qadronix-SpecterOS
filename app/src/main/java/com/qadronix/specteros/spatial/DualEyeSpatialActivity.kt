@@ -1,5 +1,6 @@
 package com.qadronix.specteros.spatial
 
+import android.Manifest
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.graphics.PixelFormat
@@ -20,7 +21,9 @@ import android.view.Gravity
 import android.view.WindowManager
 import android.widget.TextView
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -34,6 +37,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,12 +54,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.qadronix.specteros.core.SpecterRustCore
 import com.qadronix.specteros.guard.SecureSettings
 import com.qadronix.specteros.shell.SpatialDesktop
 import com.qadronix.specteros.tracking.HandGestureListener
+import com.qadronix.specteros.tracking.HandSkeletonPoint
 import com.qadronix.specteros.tracking.HandTrackingProcessor
 import com.qadronix.specteros.voice.SpecterVoiceEngine
+import java.io.File
 import java.nio.ByteBuffer
 import java.util.concurrent.Executors
 
@@ -63,6 +72,7 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
     private var handTracking: HandTrackingProcessor? = null
     private val gyroRotation = mutableStateOf(Offset.Zero)
     private val handCursor = mutableStateOf<Offset?>(null)
+    private val handSkeleton = mutableStateOf<List<HandSkeletonPoint>>(emptyList())
     private val pinchActive = mutableStateOf(false)
     private val pinchHeld = mutableStateOf(false)
     private val handCount = mutableStateOf(0)
@@ -191,7 +201,15 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
     @Composable
     private fun SpatialShell() {
         val context = LocalContext.current
+        val lifecycleOwner = LocalLifecycleOwner.current
         val secureSettings = remember { SecureSettings(context) }
+        val worldEnvironment = remember { mutableStateOf(secureSettings.worldEnvironment) }
+        val cameraPermissionGranted = remember {
+            mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+        }
+        val cameraPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            cameraPermissionGranted.value = granted
+        }
         val voiceEngine = remember { SpecterVoiceEngine(context, secureSettings) }
         val ipd = remember { mutableFloatStateOf(64f) }
         val environment = remember { mutableStateOf("passthrough") }
@@ -199,15 +217,28 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
         val lensWarp = remember { mutableStateOf(false) }
         val stereoFrame = remember { mutableStateOf<Bitmap?>(null) }
 
+        LaunchedEffect(Unit) {
+            if (!cameraPermissionGranted.value) cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+        }
+        DisposableEffect(lifecycleOwner) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    cameraPermissionGranted.value = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        }
+
         Box(modifier = Modifier.fillMaxSize().background(Color.Transparent)) {
-            if (environment.value == "passthrough") {
+            if (cameraPermissionGranted.value) {
                 CameraPassthrough(onFrame = { bitmap, timestamp ->
                     stereoFrame.value = bitmap
                     runCatching { handTracking?.process(bitmap, timestamp) }
                 })
-                if (stereoMode.value) DualEyeCyanFrame(stereoFrame.value, ipd.floatValue, lensWarp.value)
-            } else {
-                Box(Modifier.fillMaxSize().background(Color(0xFF020506)))
+                if (worldEnvironment.value == SecureSettings.WORLD_AR_PASSTHROUGH && stereoMode.value) {
+                    DualEyeCyanFrame(stereoFrame.value, ipd.floatValue, lensWarp.value)
+                }
             }
 
             SpatialDesktop(
@@ -216,10 +247,12 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
                 environment = environment,
                 voiceEngine = voiceEngine,
                 secureSettings = secureSettings,
+                worldEnvironment = worldEnvironment,
                 stereoMode = stereoMode,
                 lensWarp = lensWarp,
                 gyroRotation = gyroRotation,
                 handCursor = handCursor,
+                handSkeleton = handSkeleton.value,
                 pinchActive = pinchActive,
                 pinchHeld = pinchHeld,
                 handCount = handCount,
@@ -242,23 +275,24 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
             modifier = Modifier.fillMaxSize(),
             factory = { viewContext ->
                 val preview = PreviewView(viewContext).apply {
-                    implementationMode = PreviewView.ImplementationMode.PERFORMANCE
+                    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                     scaleType = PreviewView.ScaleType.FILL_CENTER
                 }
                 val cameraProviderFuture = ProcessCameraProvider.getInstance(viewContext)
                 cameraProviderFuture.addListener({
-                    val provider = cameraProviderFuture.get()
-                    val previewUseCase = androidx.camera.core.Preview.Builder().build().also {
-                        it.setSurfaceProvider(preview.surfaceProvider)
-                    }
-                    val analysis = ImageAnalysis.Builder()
-                        .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                        .setImageQueueDepth(1)
-                        .setTargetResolution(Size(320, 240))
-                        .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
-                        .build()
-                        .also { useCase ->
-                            useCase.setAnalyzer(cameraExecutor) { imageProxy ->
+                    runCatching {
+                        val provider = cameraProviderFuture.get()
+                        val previewUseCase = androidx.camera.core.Preview.Builder().build().also {
+                            it.setSurfaceProvider(preview.surfaceProvider)
+                        }
+                        val analysis = ImageAnalysis.Builder()
+                            .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                            .setImageQueueDepth(1)
+                            .setTargetResolution(Size(320, 240))
+                            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                            .build()
+                            .also { useCase ->
+                                useCase.setAnalyzer(cameraExecutor) { imageProxy ->
                                 val now = android.os.SystemClock.elapsedRealtime()
                                 val gesturing = pinchActive.value || (handCount.value > 0 && now - lastHandMoveAt < 700L)
                                 val nativeTargetFps = SpecterRustCore.thermalTargetFps(
@@ -295,10 +329,11 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
                                     imageProxy.close()
                                 }
                             }
-                        }
-                    runCatching {
+                            }
                         provider.unbindAll()
                         provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, previewUseCase, analysis)
+                    }.onFailure { error ->
+                        Log.e(TAG, "CameraX preview binding failed", error)
                     }
                 }, ContextCompat.getMainExecutor(viewContext))
                 preview
@@ -446,6 +481,7 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
         override fun onPinch(x: Float, y: Float, isPressed: Boolean) { pinchActive.value = isPressed }
         override fun onPinchHold(x: Float, y: Float, held: Boolean) { pinchHeld.value = held }
         override fun onOpenPalm(x: Float, y: Float) { openPalmSignal.floatValue += 1f }
+        override fun onHandSkeleton(points: List<HandSkeletonPoint>, isPinching: Boolean) { handSkeleton.value = points }
     })
 
     private object HardwareProfileProvider {

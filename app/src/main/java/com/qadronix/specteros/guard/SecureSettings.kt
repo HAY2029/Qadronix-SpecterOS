@@ -41,6 +41,16 @@ class SecureSettings(context: Context) {
         get() = preferences.getString(KEY_AI_PROVIDER, "groq").orEmpty()
         set(value) { preferences.edit().putString(KEY_AI_PROVIDER, value.lowercase().takeIf { it in setOf("groq", "deepseek") } ?: "groq").apply() }
 
+    var worldEnvironment: String
+        get() = preferences.getString(KEY_WORLD_ENVIRONMENT, WORLD_AR_PASSTHROUGH).orEmpty()
+            .takeIf { it in WORLD_ENVIRONMENTS } ?: WORLD_AR_PASSTHROUGH
+        set(value) {
+            preferences.edit().putString(
+                KEY_WORLD_ENVIRONMENT,
+                value.uppercase().takeIf { it in WORLD_ENVIRONMENTS } ?: WORLD_AR_PASSTHROUGH
+            ).apply()
+        }
+
     var fishAudioApiKey: String
         get() = preferences.getString(KEY_FISH, "").orEmpty()
         set(value) { preferences.edit().putString(KEY_FISH, value.trim()).apply() }
@@ -50,5 +60,8 @@ class SecureSettings(context: Context) {
         const val KEY_DEEPSEEK = "deepseek_api_key"
         const val KEY_AI_PROVIDER = "ai_provider"
         const val KEY_FISH = "fish_audio_api_key"
+        const val KEY_WORLD_ENVIRONMENT = "world_environment"
+        const val WORLD_AR_PASSTHROUGH = "AR_PASSTHROUGH"
+        val WORLD_ENVIRONMENTS = setOf(WORLD_AR_PASSTHROUGH, "NEBULA_SPACE", "CYBER_GRID", "ZEN_HORIZON")
     }
 }
