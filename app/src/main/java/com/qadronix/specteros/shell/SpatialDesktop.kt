@@ -83,6 +83,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -93,11 +94,15 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -389,6 +394,7 @@ fun SpatialDesktop(
                 windows.value,
                 active,
                 stereoMode = stereoMode.value,
+                gazeCursor = handCursor.value,
                 installedApps = installedAppsState.value,
                 appsLoading = appsLoading,
                 appsError = appsError,
@@ -411,20 +417,17 @@ fun SpatialDesktop(
                 }
             )
         }
-        handCursor.value?.let { cursor ->
-            Canvas(Modifier.fillMaxSize()) {
-                val radius = if (pinchActive.value) 11.dp.toPx() else 16.dp.toPx()
-                val centers = if (stereoMode.value) listOf(
-                    Offset(cursor.x * size.width * 0.5f, cursor.y * size.height),
-                    Offset(size.width * 0.5f + cursor.x * size.width * 0.5f, cursor.y * size.height)
-                ) else listOf(Offset(cursor.x * size.width, cursor.y * size.height))
-                centers.forEach { center ->
-                    drawCircle(Color(0x333CEBFF), radius + 5.dp.toPx(), center)
-                    drawCircle(Color(0xFF5CEEFF), radius, center, style = Stroke(width = 2.dp.toPx()))
-                    if (pinchActive.value) drawCircle(Color(0xFF5CEEFF), radius * 0.62f, center)
-                }
-            }
-        }
+        val gazeCursor = handCursor.value
+        val gazeHovering = gazeCursor != null && (
+            (gazeCursor.x in 0.1f..0.9f && gazeCursor.y in 0.05f..0.86f && windows.value.isNotEmpty()) ||
+                gazeCursor.y in 0.86f..1f
+            )
+        GazeReticle(
+            stereoMode = stereoMode.value,
+            hovered = gazeHovering,
+            pinching = pinchActive.value
+        )
+        gazeCursor?.let { HandRay(it, stereoMode.value, pinchActive.value) }
         if (handSkeleton.size == 21) {
             Canvas(Modifier.fillMaxSize()) {
                 val views = if (stereoMode.value) 2 else 1
@@ -510,10 +513,79 @@ fun SpatialDesktop(
 }
 
 @Composable
+private fun GazeReticle(stereoMode: Boolean, hovered: Boolean, pinching: Boolean) {
+    val growth by animateFloatAsState(
+        targetValue = when {
+            pinching -> -0.45f
+            hovered -> 1f
+            else -> 0f
+        },
+        animationSpec = tween(durationMillis = 140),
+        label = "gaze-reticle-growth"
+    )
+    Canvas(Modifier.fillMaxSize()) {
+        val cyan = Color(0xFF5CEEFF)
+        val centerX = size.width * 0.5f
+        if (stereoMode) {
+            drawLine(
+                Color(0x3349DDEB),
+                Offset(centerX, 0f),
+                Offset(centerX, size.height),
+                strokeWidth = 1.dp.toPx()
+            )
+        }
+        val centers = if (stereoMode) {
+            listOf(Offset(size.width * 0.25f, size.height * 0.5f), Offset(size.width * 0.75f, size.height * 0.5f))
+        } else {
+            listOf(Offset(centerX, size.height * 0.5f))
+        }
+        centers.forEach { center ->
+            val radius = (7f + growth * 3f).dp.toPx()
+            val color = if (hovered || pinching) cyan else Color(0xFFEAF5F5)
+            if (hovered) drawCircle(cyan.copy(alpha = 0.13f), radius + 5.dp.toPx(), center)
+            drawCircle(color.copy(alpha = 0.78f), radius, center, style = Stroke(width = 1.5.dp.toPx()))
+            if (pinching) {
+                drawCircle(cyan, 2.5.dp.toPx(), center)
+            } else {
+                drawCircle(color, 1.5.dp.toPx(), center)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HandRay(cursor: Offset, stereoMode: Boolean, pinching: Boolean) {
+    Canvas(Modifier.fillMaxSize()) {
+        val halfWidth = size.width * 0.5f
+        val pointers = if (stereoMode) {
+            listOf(
+                Offset(cursor.x * halfWidth, cursor.y * size.height),
+                Offset(halfWidth + cursor.x * halfWidth, cursor.y * size.height)
+            )
+        } else {
+            listOf(Offset(cursor.x * size.width, cursor.y * size.height))
+        }
+        val origins = if (stereoMode) {
+            listOf(Offset(halfWidth * 0.5f, size.height * 0.5f), Offset(halfWidth * 1.5f, size.height * 0.5f))
+        } else {
+            listOf(Offset(halfWidth, size.height * 0.5f))
+        }
+        val tint = if (pinching) Color(0xFFFFD166) else Color(0xFF5CEEFF)
+        pointers.forEachIndexed { index, pointer ->
+            drawLine(tint.copy(alpha = 0.12f), origins[index], pointer, strokeWidth = 4.dp.toPx(), cap = StrokeCap.Round)
+            drawLine(tint.copy(alpha = 0.42f), origins[index], pointer, strokeWidth = 1.dp.toPx(), cap = StrokeCap.Round)
+            drawCircle(tint.copy(alpha = 0.18f), 9.dp.toPx(), pointer)
+            drawCircle(tint, 3.dp.toPx(), pointer)
+        }
+    }
+}
+
+@Composable
 private fun WindowRow(
     windows: List<SpatialWindow>,
     active: WindowKind?,
     stereoMode: Boolean,
+    gazeCursor: Offset?,
     installedApps: List<InstalledApp>,
     appsLoading: Boolean,
     appsError: String?,
@@ -537,11 +609,11 @@ private fun WindowRow(
     Row(
         modifier = Modifier.fillMaxSize().padding(
             bottom = 112.dp,
-            start = if (stereoMode) 32.dp else 70.dp,
-            end = if (stereoMode) 32.dp else 70.dp,
+            start = if (stereoMode) 42.dp else 70.dp,
+            end = if (stereoMode) 42.dp else 70.dp,
             top = 18.dp
         ),
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         windows.take(3).forEachIndexed { index, window ->
             if (stereoMode && index == 1) Spacer(Modifier.width(18.dp))
@@ -549,6 +621,7 @@ private fun WindowRow(
                 window = window,
                 modifier = Modifier.weight(window.scale).fillMaxHeight(),
                 selected = active == window.kind,
+                gazeCursor = gazeCursor,
                 installedApps = installedApps,
                 appsLoading = appsLoading,
                 appsError = appsError,
@@ -578,6 +651,7 @@ private fun SpatialWindowView(
     window: SpatialWindow,
     modifier: Modifier,
     selected: Boolean,
+    gazeCursor: Offset?,
     installedApps: List<InstalledApp>,
     appsLoading: Boolean,
     appsError: String?,
@@ -600,15 +674,18 @@ private fun SpatialWindowView(
 ) {
     val context = LocalContext.current
     Surface(
-        modifier = modifier.offset(window.offsetX.dp, window.offsetY.dp).shadow(4.dp, RoundedCornerShape(8.dp)).border(
+        modifier = modifier.offset(window.offsetX.dp, window.offsetY.dp).shadow(
+            if (selected) 12.dp else 4.dp,
+            RoundedCornerShape(12.dp)
+        ).border(
             1.dp,
-            if (selected) Color(0xF0B8FBFF) else Color(0xCC49DDEB),
-            RoundedCornerShape(8.dp)
+            if (selected) Color(0xFFF0FDFF) else Color(0xAA49DDEB),
+            RoundedCornerShape(12.dp)
         ).pointerInput(window.id) {
             detectDragGestures { _, drag -> onMove(drag.x, drag.y) }
         },
-        color = Color(0xE60B141A),
-        shape = RoundedCornerShape(8.dp),
+        color = if (selected) Color(0xEB17272D) else Color(0xE8111C22),
+        shape = RoundedCornerShape(12.dp),
         onClick = onClick
     ) {
         Column(Modifier.fillMaxSize()) {
@@ -636,6 +713,7 @@ private fun SpatialWindowView(
                     appsError = appsError,
                     appMessage = appMessage,
                     scrollOffset = scrollOffset,
+                    gazeCursor = gazeCursor,
                     onRefresh = onRefreshApps,
                     onLaunch = { app ->
                         try {
@@ -754,6 +832,7 @@ private fun AppLauncher(
     appsError: String?,
     appMessage: String?,
     scrollOffset: Int,
+    gazeCursor: Offset?,
     onRefresh: () -> Unit,
     onLaunch: (InstalledApp) -> Unit
 ) {
@@ -817,11 +896,31 @@ private fun AppLauncher(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 items(filteredApps, key = { it.packageName }) { app ->
+                    val view = LocalView.current
+                    var tileBounds by remember(app.packageName) { mutableStateOf<Rect?>(null) }
+                    val gazePoint = gazeCursor?.let {
+                        Offset(it.x * view.width, it.y * view.height)
+                    }
+                    val gazeHighlighted = gazePoint != null && tileBounds?.contains(gazePoint) == true
                     Surface(
                         onClick = { onLaunch(app) },
-                        color = Color(0xFF142428),
-                        shape = RoundedCornerShape(8.dp),
+                        color = if (gazeHighlighted) Color(0xFF1D3A41) else Color(0xFF142428),
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.fillMaxWidth().height(100.dp)
+                            .onGloballyPositioned { coordinates ->
+                                val position = coordinates.positionInWindow()
+                                tileBounds = Rect(
+                                    position.x,
+                                    position.y,
+                                    position.x + coordinates.size.width,
+                                    position.y + coordinates.size.height
+                                )
+                            }
+                            .border(
+                                1.dp,
+                                if (gazeHighlighted) Color(0xFFF0FDFF) else Color(0x7749DDEB),
+                                RoundedCornerShape(10.dp)
+                            )
                     ) {
                         Column(
                             Modifier.fillMaxSize().padding(6.dp),

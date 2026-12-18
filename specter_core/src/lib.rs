@@ -1,7 +1,10 @@
 use jni::objects::JObject;
-use jni::sys::{jfloat, jint, jlong, jstring, jfloatArray};
+use jni::sys::{jfloat, jint, jlong, jfloatArray};
 use jni::JNIEnv;
 use std::sync::{Mutex, OnceLock};
+
+const PINCH_PRESS_RATIO: f32 = 0.32;
+const PINCH_RELEASE_RATIO: f32 = 0.44;
 
 struct OneEuroFilter {
     value: f32,
@@ -52,6 +55,19 @@ fn alpha(delta: f32, cutoff: f32) -> f32 {
     1.0 / (1.0 + tau / delta)
 }
 
+fn is_pinching(thumb_x: f32, thumb_y: f32, index_x: f32, index_y: f32, palm_scale: f32) -> bool {
+    if !thumb_x.is_finite()
+        || !thumb_y.is_finite()
+        || !index_x.is_finite()
+        || !index_y.is_finite()
+        || !palm_scale.is_finite()
+    {
+        return false;
+    }
+    let scale = palm_scale.max(0.04);
+    (thumb_x - index_x).hypot(thumb_y - index_y) / scale < PINCH_RELEASE_RATIO
+}
+
 #[derive(Default)]
 struct GestureMachine {
     active: bool,
@@ -67,7 +83,11 @@ impl GestureMachine {
             return "HOVER";
         }
         let hold_ms = hold_ms.max(0);
-        let target = if self.active { pinch_ratio < 0.44 } else { pinch_ratio < 0.32 };
+        let target = if self.active {
+            pinch_ratio < PINCH_RELEASE_RATIO
+        } else {
+            pinch_ratio < PINCH_PRESS_RATIO
+        };
         if target != self.active {
             match self.candidate {
                 Some((candidate, since)) if candidate == target && now.saturating_sub(since) >= 100 => {
@@ -130,6 +150,48 @@ impl Default for CoreState {
     }
 }
 
+impl CoreState {
+    fn reset_tracking(&mut self) {
+        self.x_filter = OneEuroFilter::new();
+        self.y_filter = OneEuroFilter::new();
+        self.gesture = GestureMachine::default();
+    }
+
+    fn process_hand(
+        &mut self,
+        thumb_x: f32,
+        thumb_y: f32,
+        index_x: f32,
+        index_y: f32,
+        palm_scale: f32,
+        timestamp_ms: i64,
+        hold_ms: i64,
+    ) -> [f32; 4] {
+        let filtered_x = self.x_filter.filter(index_x, timestamp_ms);
+        let filtered_y = self.y_filter.filter(index_y, timestamp_ms);
+        let pinch_ratio = if palm_scale.is_finite() && palm_scale > 0.0 {
+            (thumb_x - index_x).hypot(thumb_y - index_y) / palm_scale.max(0.04)
+        } else {
+            f32::NAN
+        };
+        let (cursor_x, cursor_y) = if self.gesture.active {
+            ((thumb_x + filtered_x) * 0.5, (thumb_y + filtered_y) * 0.5)
+        } else {
+            (filtered_x, filtered_y)
+        };
+        let event = self.gesture.update(cursor_x, cursor_y, pinch_ratio, timestamp_ms, hold_ms);
+        let event_code = match event {
+            "HOVER" => 0.0,
+            "PINCH_TAP" => 1.0,
+            "DRAG" => 2.0,
+            "SCROLL" => 3.0,
+            "RELEASE" => 4.0,
+            _ => 0.0,
+        };
+        [cursor_x, cursor_y, event_code, if self.gesture.active { 1.0 } else { 0.0 }]
+    }
+}
+
 static CORE: OnceLock<Mutex<CoreState>> = OnceLock::new();
 
 fn core() -> std::sync::MutexGuard<'static, CoreState> {
@@ -151,23 +213,32 @@ pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeRe
     _env: JNIEnv<'_>,
     _this: JObject<'_>,
 ) {
-    core().gesture = GestureMachine::default();
+    core().reset_tracking();
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeFilterPoint(
+pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeProcessHand(
     env: JNIEnv<'_>,
     _this: JObject<'_>,
-    x: jfloat,
-    y: jfloat,
+    thumb_x: jfloat,
+    thumb_y: jfloat,
+    index_x: jfloat,
+    index_y: jfloat,
+    palm_scale: jfloat,
     timestamp_ms: jlong,
+    hold_ms: jlong,
 ) -> jfloatArray {
     let mut state = core();
-    let values = [
-        state.x_filter.filter(x, timestamp_ms),
-        state.y_filter.filter(y, timestamp_ms),
-    ];
-    match env.new_float_array(2) {
+    let values = state.process_hand(
+        thumb_x,
+        thumb_y,
+        index_x,
+        index_y,
+        palm_scale,
+        timestamp_ms,
+        hold_ms,
+    );
+    match env.new_float_array(4) {
         Ok(array) => {
             if env.set_float_array_region(&array, 0, &values).is_ok() { array.into_raw() } else { std::ptr::null_mut() }
         }
@@ -176,25 +247,16 @@ pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeFi
 }
 
 #[no_mangle]
-pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeGesture(
-    env: JNIEnv<'_>,
-    _this: JObject<'_>,
-    x: jfloat,
-    y: jfloat,
-    pinch_ratio: jfloat,
-    timestamp_ms: jlong,
-    hold_ms: jlong,
-) -> jstring {
-    let event = core().gesture.update(x, y, pinch_ratio, timestamp_ms, hold_ms);
-    env.new_string(event).map(|value| value.into_raw()).unwrap_or(std::ptr::null_mut())
-}
-
-#[no_mangle]
-pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeGestureState(
+pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeIsPinching(
     _env: JNIEnv<'_>,
     _this: JObject<'_>,
+    thumb_x: jfloat,
+    thumb_y: jfloat,
+    index_x: jfloat,
+    index_y: jfloat,
+    palm_scale: jfloat,
 ) -> jint {
-    if core().gesture.active { 1 } else { 0 }
+    if is_pinching(thumb_x, thumb_y, index_x, index_y, palm_scale) { 1 } else { 0 }
 }
 
 #[no_mangle]
@@ -257,7 +319,7 @@ pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeTh
 
 #[cfg(test)]
 mod tests {
-    use super::{GestureMachine, OneEuroFilter};
+    use super::{is_pinching, CoreState, GestureMachine, OneEuroFilter};
 
     #[test]
     fn one_euro_filter_tracks_slow_motion_and_reduces_fast_motion_lag() {
@@ -316,5 +378,46 @@ mod tests {
         assert_eq!(gesture.update(0.5, 0.54, 0.40, 410, 280), "SCROLL");
         assert_eq!(gesture.update(0.5, 0.54, 0.45, 420, 280), "HOVER");
         assert_eq!(gesture.update(0.5, 0.54, 0.45, 520, 280), "RELEASE");
+    }
+
+    #[test]
+    fn pinch_press_and_release_use_separate_thresholds() {
+        let mut gesture = GestureMachine::default();
+        assert_eq!(gesture.update(0.5, 0.5, 0.35, 0, 280), "HOVER");
+        assert_eq!(gesture.update(0.5, 0.5, 0.35, 100, 280), "HOVER");
+        assert!(!gesture.active);
+        assert_eq!(gesture.update(0.5, 0.5, 0.31, 110, 280), "HOVER");
+        assert_eq!(gesture.update(0.5, 0.5, 0.31, 210, 280), "PINCH_TAP");
+        assert_eq!(gesture.update(0.5, 0.5, 0.43, 220, 280), "HOVER");
+        assert!(gesture.active);
+        assert_eq!(gesture.update(0.5, 0.5, 0.45, 230, 280), "HOVER");
+        assert_eq!(gesture.update(0.5, 0.5, 0.45, 330, 280), "RELEASE");
+        assert!(!gesture.active);
+    }
+
+    #[test]
+    fn no_hand_reset_clears_filter_and_pinch_state() {
+        let mut state = CoreState::default();
+        state.process_hand(0.5, 0.5, 0.5, 0.5, 0.2, 0, 280);
+        state.process_hand(0.5, 0.5, 0.5, 0.5, 0.2, 100, 280);
+        assert!(state.gesture.active);
+        assert!(state.x_filter.initialized);
+
+        state.reset_tracking();
+
+        assert!(!state.gesture.active);
+        assert!(!state.x_filter.initialized);
+        assert!(!state.y_filter.initialized);
+        let next = state.process_hand(0.5, 0.5, 0.25, 0.25, 0.5, 200, 280);
+        assert_eq!(next[0], 0.25);
+        assert_eq!(next[1], 0.25);
+        assert_eq!(next[2], 0.0);
+    }
+
+    #[test]
+    fn stateless_pinch_check_uses_rust_threshold_and_validates_input() {
+        assert!(is_pinching(0.5, 0.5, 0.69, 0.5, 0.5));
+        assert!(!is_pinching(0.5, 0.5, 0.28, 0.5, 0.5));
+        assert!(!is_pinching(f32::NAN, 0.5, 0.5, 0.5, 0.5));
     }
 }

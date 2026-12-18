@@ -76,9 +76,8 @@ jobs:
           symbols=(
             Java_com_qadronix_specteros_core_SpecterRustCore_nativeReset
             Java_com_qadronix_specteros_core_SpecterRustCore_nativeResetGesture
-            Java_com_qadronix_specteros_core_SpecterRustCore_nativeFilterPoint
-            Java_com_qadronix_specteros_core_SpecterRustCore_nativeGesture
-            Java_com_qadronix_specteros_core_SpecterRustCore_nativeGestureState
+            Java_com_qadronix_specteros_core_SpecterRustCore_nativeProcessHand
+            Java_com_qadronix_specteros_core_SpecterRustCore_nativeIsPinching
             Java_com_qadronix_specteros_core_SpecterRustCore_nativeSmoothRotation
             Java_com_qadronix_specteros_core_SpecterRustCore_nativeThermalTargetFps
           )

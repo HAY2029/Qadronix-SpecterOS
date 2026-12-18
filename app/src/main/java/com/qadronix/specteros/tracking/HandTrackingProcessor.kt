@@ -35,11 +35,9 @@ class HandTrackingProcessor(
     private val listener: HandGestureListener,
     private val palmHoldMillis: Long = 1_000L
 ) : AutoCloseable {
-    private var pinchActive = false
     private var palmStartedAt = 0L
     private var palmSent = false
     private var lastTimestamp = 0L
-    private var pinchReleased = true
 
     private val landmarker: HandLandmarker? = createLandmarker(context) { result, input -> onResult(result, input) }
 
@@ -68,8 +66,6 @@ class HandTrackingProcessor(
             listener.onHandSkeleton(emptyList(), false)
             listener.onTwoHandDistance(0f)
             SpecterRustCore.resetGesture()
-            pinchActive = false
-            pinchReleased = true
             palmStartedAt = 0L
             palmSent = false
             return
@@ -77,50 +73,42 @@ class HandTrackingProcessor(
         val points = result.landmarks().first()
         if (points.size < 21) return
         val hands = result.landmarks()
-        val twoHandPinchDistance = if (hands.size > 1 && hands.all(::isPinching)) {
+        val twoHandPinchDistance = if (hands.size > 1 && hands.all { it.isPinchingInRust() }) {
             hypot(hands[0][9].x() - hands[1][9].x(), hands[0][9].y() - hands[1][9].y())
         } else 0f
         listener.onTwoHandDistance(twoHandPinchDistance)
         val thumb = points[4]
         val index = points[8]
-        val palmScale = max(0.04f, hypot(points[0].x() - points[9].x(), points[0].y() - points[9].y()))
-        val normalizedPinch = hypot(thumb.x() - index.x(), thumb.y() - index.y()) / palmScale
+        val palmScale = palmScale(points)
         // Gesture timers must use a monotonic clock; wall-clock adjustments can
         // otherwise make pinch debounce and hold durations jump backwards.
         val now = android.os.SystemClock.elapsedRealtime()
-        val filteredIndex = SpecterRustCore.filterPoint(index.x(), index.y(), now)
-        val filteredIndexX = filteredIndex.x.coerceIn(0f, 1f)
-        val filteredIndexY = filteredIndex.y.coerceIn(0f, 1f)
-        val centerX = if (pinchActive) (thumb.x() + filteredIndexX) * 0.5f else filteredIndexX
-        val centerY = if (pinchActive) (thumb.y() + filteredIndexY) * 0.5f else filteredIndexY
-        val gestureEvent = SpecterRustCore.updateGesture(centerX, centerY, normalizedPinch, now)
-        val wasPinching = pinchActive
-        pinchActive = SpecterRustCore.isPinching()
-        if (!wasPinching && pinchActive) {
-            listener.onPinch((thumb.x() + index.x()) * 0.5f, (thumb.y() + index.y()) * 0.5f, true)
-        } else if (wasPinching && !pinchActive) {
+        val handState = SpecterRustCore.processHand(
+            thumb.x(),
+            thumb.y(),
+            index.x(),
+            index.y(),
+            palmScale,
+            now
+        )
+        val centerX = handState.cursor.x
+        val centerY = handState.cursor.y
+        if (handState.event == SpecterGestureEvent.PINCH_TAP) {
+            listener.onPinch(centerX, centerY, true)
+        } else if (handState.event == SpecterGestureEvent.RELEASE) {
             listener.onPinch(index.x(), index.y(), false)
         }
-        listener.onHandSkeleton(points.map { HandSkeletonPoint(it.x(), it.y()) }, pinchActive)
+        listener.onHandSkeleton(points.map { HandSkeletonPoint(it.x(), it.y()) }, handState.isPinching)
         listener.onHandPosition(centerX, centerY, result.landmarks().size)
-
-        if (pinchActive) {
-            if (pinchReleased) {
-                pinchReleased = false
-            } else if (gestureEvent == SpecterGestureEvent.DRAG || gestureEvent == SpecterGestureEvent.SCROLL) {
-                listener.onPinchHold(centerX, centerY, true)
-            }
-        } else {
-            if (!pinchReleased) listener.onPinchHold(centerX, centerY, false)
-            pinchReleased = true
-        }
+        val held = handState.event == SpecterGestureEvent.DRAG || handState.event == SpecterGestureEvent.SCROLL
+        listener.onPinchHold(centerX, centerY, handState.isPinching && held)
 
         val wrist = points[0]
         val extendedTips = listOf(8, 12, 16, 20).count { tip ->
             distance(points[tip].x(), points[tip].y(), wrist.x(), wrist.y()) >
                 distance(points[tip - 2].x(), points[tip - 2].y(), wrist.x(), wrist.y())
         }
-        val openPalm = extendedTips >= 3 && !pinchActive
+        val openPalm = extendedTips >= 3 && !handState.isPinching
         if (openPalm) {
             if (palmStartedAt == 0L) palmStartedAt = now
             if (!palmSent && now - palmStartedAt >= palmHoldMillis) {
@@ -135,10 +123,20 @@ class HandTrackingProcessor(
 
     private fun distance(x1: Float, y1: Float, x2: Float, y2: Float): Float = hypot(x1 - x2, y1 - y2)
 
-    private fun isPinching(points: List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark>): Boolean {
-        if (points.size < 21) return false
-        val palmScale = max(0.04f, distance(points[0].x(), points[0].y(), points[9].x(), points[9].y()))
-        return distance(points[4].x(), points[4].y(), points[8].x(), points[8].y()) / palmScale < 0.44f
+    private fun palmScale(points: List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark>): Float =
+        max(0.04f, distance(points[0].x(), points[0].y(), points[9].x(), points[9].y()))
+
+    private fun List<com.google.mediapipe.tasks.components.containers.NormalizedLandmark>.isPinchingInRust(): Boolean {
+        if (size < 21) return false
+        val thumb = this[4]
+        val index = this[8]
+        return SpecterRustCore.isPinching(
+            thumb.x(),
+            thumb.y(),
+            index.x(),
+            index.y(),
+            palmScale(this)
+        )
     }
 
     private companion object {
