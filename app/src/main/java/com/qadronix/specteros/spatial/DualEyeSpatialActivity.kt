@@ -286,7 +286,7 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
             androidx.camera.core.Preview.Builder()
                 .setResolutionSelector(
                     ResolutionSelector.Builder()
-                        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO)
+                        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
                         .setResolutionStrategy(
                             ResolutionStrategy(
                                 Size(1920, 1080),
@@ -305,7 +305,7 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
                 .setImageQueueDepth(1)
                 .setResolutionSelector(
                     ResolutionSelector.Builder()
-                        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO)
+                        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY)
                         .setResolutionStrategy(
                             ResolutionStrategy(
                                 Size(640, 360),
