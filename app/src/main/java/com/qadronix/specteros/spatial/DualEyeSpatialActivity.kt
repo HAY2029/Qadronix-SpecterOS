@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.qadronix.specteros.core.SpecterRustCore
 import com.qadronix.specteros.guard.SecureSettings
 import com.qadronix.specteros.shell.SpatialDesktop
 import com.qadronix.specteros.tracking.HandGestureListener
@@ -76,6 +77,9 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
     private var lastAnalysisAt = 0L
     private var fpsWindowStartedAt = 0L
     private var analyzedFrames = 0
+    private var lastAnalysisFrameTimeMs = 0f
+    private var cachedCpuTemperatureC = 0f
+    private var lastCpuTemperatureReadAt = 0L
     @Volatile private var lastHandMoveAt = 0L
     @Volatile private var lastHandX = 0.5f
     @Volatile private var lastHandY = 0.5f
@@ -257,12 +261,19 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
                             useCase.setAnalyzer(cameraExecutor) { imageProxy ->
                                 val now = android.os.SystemClock.elapsedRealtime()
                                 val gesturing = pinchActive.value || (handCount.value > 0 && now - lastHandMoveAt < 700L)
-                                val minimumInterval = if (gesturing) 55L else 115L
+                                val nativeTargetFps = SpecterRustCore.thermalTargetFps(
+                                    cpuTemperatureC(now),
+                                    lastAnalysisFrameTimeMs,
+                                    now
+                                )
+                                val baselineFps = if (gesturing) 18f else 9f
+                                val minimumInterval = (1000f / minOf(nativeTargetFps.toFloat(), baselineFps)).toLong()
                                 if (now - lastAnalysisAt < minimumInterval) {
                                     imageProxy.close()
                                     return@setAnalyzer
                                 }
                                 lastAnalysisAt = now
+                                val analysisStartedAt = now
                                 try {
                                     val bitmap = Bitmap.createBitmap(imageProxy.width, imageProxy.height, Bitmap.Config.ARGB_8888)
                                     val buffer = imageProxy.planes[0].buffer
@@ -272,6 +283,7 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
                                     bitmap.copyPixelsFromBuffer(pixels)
                                     if (handTracking == null) handTracking = createHandTrackingProcessor(viewContext)
                                     onFrame(bitmap, imageProxy.imageInfo.timestamp / 1_000_000)
+                                    lastAnalysisFrameTimeMs = (android.os.SystemClock.elapsedRealtime() - analysisStartedAt).toFloat()
                                     analyzedFrames++
                                     if (fpsWindowStartedAt == 0L) fpsWindowStartedAt = now
                                     if (now - fpsWindowStartedAt >= 1_000L) {
@@ -346,8 +358,12 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
                 anchorPitch = filteredPitch
                 sensorAnchorInitialized = true
             }
-            filteredYaw += normalizeAngle(rotation.first - filteredYaw) * 0.12f
-            filteredPitch += (rotation.second - filteredPitch) * 0.12f
+            val smoothedDelta = SpecterRustCore.smoothRotation(
+                normalizeAngle(rotation.first - filteredYaw),
+                rotation.second - filteredPitch
+            )
+            filteredYaw += smoothedDelta.x
+            filteredPitch += smoothedDelta.y
             gyroRotation.value = Offset(
                 normalizeAngle(filteredYaw - anchorYaw),
                 (filteredPitch - anchorPitch).coerceIn(-1.2f, 1.2f)
@@ -373,6 +389,34 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
     }
 
     private fun normalizeAngle(angle: Float): Float = ((angle + Math.PI.toFloat()) % (2f * Math.PI.toFloat()) + 2f * Math.PI.toFloat()) % (2f * Math.PI.toFloat()) - Math.PI.toFloat()
+
+    private fun cpuTemperatureC(now: Long): Float {
+        if (now - lastCpuTemperatureReadAt < 2_000L) return cachedCpuTemperatureC
+        lastCpuTemperatureReadAt = now
+        val temperatures = runCatching {
+            File("/sys/class/thermal").listFiles()
+                .orEmpty()
+                .filter { it.name.startsWith("thermal_zone") }
+                .mapNotNull { zone -> zone.resolve("temp").takeIf(File::isFile)?.readText()?.trim()?.toFloatOrNull() }
+                .map { if (it > 1_000f) it / 1_000f else it }
+                .filter { it in 20f..100f }
+        }.getOrDefault(emptyList())
+        cachedCpuTemperatureC = temperatures.maxOrNull() ?: run {
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                val power = getSystemService(android.os.PowerManager::class.java)
+                when (power?.currentThermalStatus) {
+                    android.os.PowerManager.THERMAL_STATUS_LIGHT -> 37f
+                    android.os.PowerManager.THERMAL_STATUS_MODERATE -> 40f
+                    android.os.PowerManager.THERMAL_STATUS_SEVERE -> 43f
+                    android.os.PowerManager.THERMAL_STATUS_CRITICAL,
+                    android.os.PowerManager.THERMAL_STATUS_EMERGENCY,
+                    android.os.PowerManager.THERMAL_STATUS_SHUTDOWN -> 46f
+                    else -> 0f
+                }
+            } else 0f
+        }
+        return cachedCpuTemperatureC
+    }
 
     override fun onPause() {
         (getSystemService(SENSOR_SERVICE) as SensorManager).unregisterListener(this)

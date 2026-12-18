@@ -2,6 +2,8 @@ package com.qadronix.specteros.tracking
 
 import android.content.Context
 import android.graphics.Bitmap
+import com.qadronix.specteros.core.SpecterGestureEvent
+import com.qadronix.specteros.core.SpecterRustCore
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.core.Delegate
@@ -33,11 +35,6 @@ class HandTrackingProcessor(
     private var palmStartedAt = 0L
     private var palmSent = false
     private var lastTimestamp = 0L
-    private var pinchCandidate: Boolean? = null
-    private var pinchCandidateAt = 0L
-    private val xFilter = OneEuroFilter()
-    private val yFilter = OneEuroFilter()
-    private var pinchHoldStartedAt = 0L
     private var pinchReleased = true
 
     private val landmarker: HandLandmarker? = createLandmarker(context) { result, input -> onResult(result, input) }
@@ -67,10 +64,9 @@ class HandTrackingProcessor(
             }
             listener.onHandPosition(0f, 0f, 0)
             listener.onTwoHandDistance(0f)
+            SpecterRustCore.resetGesture()
             pinchActive = false
             pinchReleased = true
-            pinchHoldStartedAt = 0L
-            pinchCandidate = null
             palmStartedAt = 0L
             palmSent = false
             return
@@ -86,42 +82,32 @@ class HandTrackingProcessor(
         val index = points[8]
         val palmScale = max(0.04f, hypot(points[0].x() - points[9].x(), points[0].y() - points[9].y()))
         val normalizedPinch = hypot(thumb.x() - index.x(), thumb.y() - index.y()) / palmScale
-        val pinchTarget = if (pinchActive) normalizedPinch < 0.44f else normalizedPinch < 0.32f
         val nowPinch = System.currentTimeMillis()
-        if (pinchTarget != pinchActive) {
-            if (pinchCandidate != pinchTarget) {
-                pinchCandidate = pinchTarget
-                pinchCandidateAt = nowPinch
-            } else if (nowPinch - pinchCandidateAt >= 100L) {
-                pinchActive = pinchTarget
-                pinchCandidate = null
-                listener.onPinch(
-                    if (pinchActive) (thumb.x() + index.x()) * 0.5f else index.x(),
-                    if (pinchActive) (thumb.y() + index.y()) * 0.5f else index.y(),
-                    pinchActive
-                )
-            }
-        } else {
-            pinchCandidate = null
-        }
         val timestamp = System.currentTimeMillis()
-        val filteredIndexX = xFilter.filter(index.x(), timestamp).coerceIn(0f, 1f)
-        val filteredIndexY = yFilter.filter(index.y(), timestamp).coerceIn(0f, 1f)
+        val filteredIndex = SpecterRustCore.filterPoint(index.x(), index.y(), timestamp)
+        val filteredIndexX = filteredIndex.x.coerceIn(0f, 1f)
+        val filteredIndexY = filteredIndex.y.coerceIn(0f, 1f)
         val centerX = if (pinchActive) (thumb.x() + filteredIndexX) * 0.5f else filteredIndexX
         val centerY = if (pinchActive) (thumb.y() + filteredIndexY) * 0.5f else filteredIndexY
+        val gestureEvent = SpecterRustCore.updateGesture(centerX, centerY, normalizedPinch, nowPinch)
+        val wasPinching = pinchActive
+        pinchActive = SpecterRustCore.isPinching()
+        if (!wasPinching && pinchActive) {
+            listener.onPinch((thumb.x() + index.x()) * 0.5f, (thumb.y() + index.y()) * 0.5f, true)
+        } else if (wasPinching && !pinchActive) {
+            listener.onPinch(index.x(), index.y(), false)
+        }
         listener.onHandPosition(centerX, centerY, result.landmarks().size)
 
         if (pinchActive) {
             if (pinchReleased) {
                 pinchReleased = false
-                pinchHoldStartedAt = nowPinch
-            } else if (nowPinch - pinchHoldStartedAt >= 280L) {
+            } else if (gestureEvent == SpecterGestureEvent.DRAG || gestureEvent == SpecterGestureEvent.SCROLL) {
                 listener.onPinchHold(centerX, centerY, true)
             }
         } else {
             if (!pinchReleased) listener.onPinchHold(centerX, centerY, false)
             pinchReleased = true
-            pinchHoldStartedAt = 0L
         }
 
         val wrist = points[0]
@@ -149,38 +135,6 @@ class HandTrackingProcessor(
         if (points.size < 21) return false
         val palmScale = max(0.04f, distance(points[0].x(), points[0].y(), points[9].x(), points[9].y()))
         return distance(points[4].x(), points[4].y(), points[8].x(), points[8].y()) / palmScale < 0.44f
-    }
-
-    private class OneEuroFilter(
-        private val minCutoff: Float = 1.2f,
-        private val beta: Float = 0.035f,
-        private val derivativeCutoff: Float = 1f
-    ) {
-        private var value = 0f
-        private var derivative = 0f
-        private var previousTime = 0L
-        private var initialized = false
-
-        fun filter(input: Float, timeMillis: Long): Float {
-            if (!initialized) {
-                initialized = true
-                value = input
-                previousTime = timeMillis
-                return input
-            }
-            val delta = ((timeMillis - previousTime).coerceAtLeast(1L) / 1000f).coerceAtMost(0.2f)
-            val rawDerivative = (input - value) / delta
-            derivative += smoothingAlpha(delta, derivativeCutoff) * (rawDerivative - derivative)
-            val cutoff = minCutoff + beta * kotlin.math.abs(derivative)
-            value += smoothingAlpha(delta, cutoff) * (input - value)
-            previousTime = timeMillis
-            return value
-        }
-
-        private fun smoothingAlpha(delta: Float, cutoff: Float): Float {
-            val tau = 1f / (2f * Math.PI.toFloat() * cutoff)
-            return 1f / (1f + tau / delta)
-        }
     }
 
     private companion object {
@@ -242,5 +196,6 @@ class HandTrackingProcessor(
 
     override fun close() {
         landmarker?.close()
+        SpecterRustCore.reset()
     }
 }
