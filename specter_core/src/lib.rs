@@ -1,4 +1,4 @@
-use jni::objects::{JClass, JString};
+use jni::objects::JClass;
 use jni::sys::{jfloat, jint, jlong, jstring, jfloatArray};
 use jni::JNIEnv;
 use std::sync::{Mutex, OnceLock};
@@ -156,7 +156,7 @@ pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeRe
 
 #[no_mangle]
 pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeFilterPoint(
-    mut env: JNIEnv,
+    env: JNIEnv,
     _class: JClass,
     x: jfloat,
     y: jfloat,
@@ -199,7 +199,7 @@ pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeGe
 
 #[no_mangle]
 pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeSmoothRotation(
-    mut env: JNIEnv,
+    env: JNIEnv,
     _class: JClass,
     yaw_delta: jfloat,
     pitch_delta: jfloat,
