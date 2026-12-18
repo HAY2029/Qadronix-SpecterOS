@@ -97,6 +97,9 @@ jobs:
           name: Qadronix SpecterOS v1.0.0
           target_commitish: main
           prerelease: false
-          files: |\n            Qadronix-SpecterOS-v1.0.0.apk\n            Qadronix-SpecterOS-v1.0.0.zip\n            SHA256SUMS.txt
+          files: |
+            Qadronix-SpecterOS-v1.0.0.apk
+            Qadronix-SpecterOS-v1.0.0.zip
+            SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
