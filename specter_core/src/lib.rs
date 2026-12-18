@@ -177,7 +177,7 @@ pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeFi
 
 #[no_mangle]
 pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeGesture(
-    mut env: JNIEnv,
+    env: JNIEnv,
     _class: JClass,
     x: jfloat,
     y: jfloat,
