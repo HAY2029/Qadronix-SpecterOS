@@ -1,4 +1,4 @@
-use jni::objects::JClass;
+use jni::objects::JObject;
 use jni::sys::{jfloat, jint, jlong, jstring, jfloatArray};
 use jni::JNIEnv;
 use std::sync::{Mutex, OnceLock};
@@ -140,24 +140,24 @@ fn core() -> std::sync::MutexGuard<'static, CoreState> {
 
 #[no_mangle]
 pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeReset(
-    _env: JNIEnv,
-    _class: JClass,
+    _env: JNIEnv<'_>,
+    _this: JObject<'_>,
 ) {
     *core() = CoreState::default();
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeResetGesture(
-    _env: JNIEnv,
-    _class: JClass,
+    _env: JNIEnv<'_>,
+    _this: JObject<'_>,
 ) {
     core().gesture = GestureMachine::default();
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeFilterPoint(
-    env: JNIEnv,
-    _class: JClass,
+    env: JNIEnv<'_>,
+    _this: JObject<'_>,
     x: jfloat,
     y: jfloat,
     timestamp_ms: jlong,
@@ -177,8 +177,8 @@ pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeFi
 
 #[no_mangle]
 pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeGesture(
-    env: JNIEnv,
-    _class: JClass,
+    env: JNIEnv<'_>,
+    _this: JObject<'_>,
     x: jfloat,
     y: jfloat,
     pinch_ratio: jfloat,
@@ -191,16 +191,16 @@ pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeGe
 
 #[no_mangle]
 pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeGestureState(
-    _env: JNIEnv,
-    _class: JClass,
+    _env: JNIEnv<'_>,
+    _this: JObject<'_>,
 ) -> jint {
     if core().gesture.active { 1 } else { 0 }
 }
 
 #[no_mangle]
 pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeSmoothRotation(
-    env: JNIEnv,
-    _class: JClass,
+    env: JNIEnv<'_>,
+    _this: JObject<'_>,
     yaw_delta: jfloat,
     pitch_delta: jfloat,
 ) -> jfloatArray {
@@ -231,8 +231,8 @@ pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeSm
 
 #[no_mangle]
 pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeThermalTargetFps(
-    _env: JNIEnv,
-    _class: JClass,
+    _env: JNIEnv<'_>,
+    _this: JObject<'_>,
     cpu_temp_c: jfloat,
     frame_time_ms: jfloat,
     timestamp_ms: jlong,

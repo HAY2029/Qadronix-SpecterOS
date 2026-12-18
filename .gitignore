@@ -1,6 +1,7 @@
 .gradle/
 build/
 app/build/
+specter_core/target/
 local.properties
 .idea/
 *.keystore

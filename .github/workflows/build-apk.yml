@@ -39,17 +39,52 @@ jobs:
         with:
           target: aarch64-linux-android
 
+      - name: Cache Rust dependencies and build outputs
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: specter_core
+
       - name: Install Android NDK and cargo-ndk
         run: |
           sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
           cargo install cargo-ndk --locked
 
-      - name: Test Rust core
-        run: cargo test --manifest-path specter_core/Cargo.toml
+      - name: Test Rust core with warnings denied
+        working-directory: specter_core
+        env:
+          RUSTFLAGS: -D warnings
+        run: cargo test --locked
 
       - name: Build native Rust core
         working-directory: specter_core
+        env:
+          RUSTFLAGS: -D warnings
         run: cargo ndk -t arm64-v8a -o ../app/src/main/jniLibs build --release
+
+      - name: Verify native ELF and JNI exports
+        shell: bash
+        run: |
+          set -euo pipefail
+          library="app/src/main/jniLibs/arm64-v8a/libspecter_core.so"
+          test -s "$library"
+
+          ndk_bin="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          elf_header="$("$ndk_bin/llvm-readelf" -h "$library")"
+          grep -Eq 'Machine:[[:space:]]+AArch64' <<< "$elf_header"
+          exports="$("$ndk_bin/llvm-nm" -D --defined-only "$library")"
+
+          symbols=(
+            Java_com_qadronix_specteros_core_SpecterRustCore_nativeReset
+            Java_com_qadronix_specteros_core_SpecterRustCore_nativeResetGesture
+            Java_com_qadronix_specteros_core_SpecterRustCore_nativeFilterPoint
+            Java_com_qadronix_specteros_core_SpecterRustCore_nativeGesture
+            Java_com_qadronix_specteros_core_SpecterRustCore_nativeGestureState
+            Java_com_qadronix_specteros_core_SpecterRustCore_nativeSmoothRotation
+            Java_com_qadronix_specteros_core_SpecterRustCore_nativeThermalTargetFps
+          )
+          for symbol in "${symbols[@]}"; do
+            grep -Fq "$symbol" <<< "$exports"
+          done
 
       - name: Fix gradlew line endings & execute permission
         run: |
@@ -58,6 +93,28 @@ jobs:
 
       - name: Build release APK
         run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Validate release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk="app/build/outputs/apk/release/app-release.apk"
+          build_tools="$ANDROID_HOME/build-tools/35.0.0"
+          test -s "$apk"
+
+          badging="$("$build_tools/aapt" dump badging "$apk")"
+          grep -Fq "package: name='com.qadronix.specteros' versionCode='1' versionName='1.0.0'" <<< "$badging"
+          apk_entries="$(unzip -Z1 "$apk")"
+          grep -Fxq 'lib/arm64-v8a/libspecter_core.so' <<< "$apk_entries"
+          apk_native="$(mktemp)"
+          trap 'rm -f "$apk_native"' EXIT
+          unzip -p "$apk" lib/arm64-v8a/libspecter_core.so > "$apk_native"
+          test -s "$apk_native"
+
+          ndk_bin="$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          apk_elf_header="$("$ndk_bin/llvm-readelf" -h "$apk_native")"
+          grep -Eq 'Machine:[[:space:]]+AArch64' <<< "$apk_elf_header"
+          "$build_tools/apksigner" verify --verbose --print-certs "$apk"
 
       - name: Prepare release APK
         run: cp app/build/outputs/apk/release/app-release.apk Qadronix-SpecterOS-v1.0.0.apk
