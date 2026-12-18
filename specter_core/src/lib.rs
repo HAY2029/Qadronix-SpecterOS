@@ -16,18 +16,22 @@ impl OneEuroFilter {
     }
 
     fn filter(&mut self, input: f32, time_ms: i64) -> f32 {
+        if !input.is_finite() {
+            return if self.initialized { self.value } else { 0.0 };
+        }
         if !self.initialized {
             self.value = input;
             self.previous_time = time_ms;
             self.initialized = true;
             return input;
         }
-        let delta = ((time_ms - self.previous_time).max(1) as f32 / 1000.0).min(0.2);
+        let monotonic_time = time_ms.max(self.previous_time);
+        let delta = (monotonic_time.saturating_sub(self.previous_time).max(1) as f32 / 1000.0).min(0.2);
         let raw_derivative = (input - self.value) / delta;
         self.derivative += alpha(delta, 1.0) * (raw_derivative - self.derivative);
         let cutoff = 1.2 + 0.035 * self.derivative.abs();
         self.value += alpha(delta, cutoff) * (input - self.value);
-        self.previous_time = time_ms;
+        self.previous_time = monotonic_time;
         self.value
     }
 }
@@ -48,10 +52,14 @@ struct GestureMachine {
 
 impl GestureMachine {
     fn update(&mut self, x: f32, y: f32, pinch_ratio: f32, now: i64, hold_ms: i64) -> &'static str {
+        if !x.is_finite() || !y.is_finite() || !pinch_ratio.is_finite() {
+            return "HOVER";
+        }
+        let hold_ms = hold_ms.max(0);
         let target = if self.active { pinch_ratio < 0.44 } else { pinch_ratio < 0.32 };
         if target != self.active {
             match self.candidate {
-                Some((candidate, since)) if candidate == target && now - since >= 100 => {
+                Some((candidate, since)) if candidate == target && now.saturating_sub(since) >= 100 => {
                     self.active = target;
                     self.candidate = None;
                     if target {
@@ -77,7 +85,7 @@ impl GestureMachine {
         let delta_y = (y - self.previous_y).abs();
         self.previous_x = x;
         self.previous_y = y;
-        if now - self.started_at >= hold_ms {
+        if now.saturating_sub(self.started_at) >= hold_ms {
             if delta_y > 0.012 && delta_y > delta_x * 1.5 { "SCROLL" } else { "DRAG" }
         } else {
             "HOVER"
@@ -186,6 +194,13 @@ pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeSm
     pitch_delta: jfloat,
 ) -> jfloatArray {
     let mut state = core();
+    if !yaw_delta.is_finite() || !pitch_delta.is_finite() {
+        let values = [state.rotation_yaw, state.rotation_pitch];
+        return match env.new_float_array(2) {
+            Ok(array) => if env.set_float_array_region(&array, 0, &values).is_ok() { array.into_raw() } else { std::ptr::null_mut() },
+            Err(_) => std::ptr::null_mut(),
+        };
+    }
     if !state.rotation_initialized {
         state.rotation_yaw = yaw_delta;
         state.rotation_pitch = pitch_delta;
@@ -212,7 +227,8 @@ pub extern "system" fn Java_com_qadronix_specteros_core_SpecterRustCore_nativeTh
     timestamp_ms: jlong,
 ) -> jint {
     let mut state = core();
-    let cap = if cpu_temp_c >= 45.0 || frame_time_ms >= 35.0 { 24.0 }
+    let cap = if !cpu_temp_c.is_finite() || !frame_time_ms.is_finite() { 24.0 }
+        else if cpu_temp_c >= 45.0 || frame_time_ms >= 35.0 { 24.0 }
         else if cpu_temp_c >= 42.0 || frame_time_ms >= 28.0 { 30.0 }
         else if cpu_temp_c >= 39.0 || frame_time_ms >= 22.0 { 40.0 }
         else if cpu_temp_c >= 37.0 || frame_time_ms >= 18.0 { 50.0 }
@@ -240,6 +256,24 @@ mod tests {
         assert!(slow > 0.0 && slow < 0.1);
         let fast = filter.filter(1.0, 110);
         assert!(fast > slow);
+    }
+
+    #[test]
+    fn non_finite_filter_input_does_not_poison_filter_state() {
+        let mut filter = OneEuroFilter::new();
+        assert_eq!(filter.filter(0.25, 10), 0.25);
+        assert_eq!(filter.filter(f32::NAN, 20), 0.25);
+        assert_eq!(filter.filter(f32::INFINITY, 30), 0.25);
+        assert!(filter.filter(0.5, 40).is_finite());
+    }
+
+    #[test]
+    fn invalid_gesture_input_is_ignored() {
+        let mut gesture = GestureMachine::default();
+        assert_eq!(gesture.update(f32::NAN, 0.5, 0.2, 0, 280), "HOVER");
+        assert!(!gesture.active);
+        assert_eq!(gesture.update(0.5, 0.5, 0.2, 10, 280), "HOVER");
+        assert_eq!(gesture.update(0.5, 0.5, 0.2, 110, 280), "PINCH_TAP");
     }
 
     #[test]
