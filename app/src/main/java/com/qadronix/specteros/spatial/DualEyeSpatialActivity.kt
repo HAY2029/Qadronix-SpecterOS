@@ -25,6 +25,9 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.core.resolutionselector.AspectRatioStrategy
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -273,13 +276,26 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
         val currentOnFrame = rememberUpdatedState(onFrame)
         val preview = remember(context) {
             PreviewView(context).apply {
+                // TextureView keeps Compose overlays working in stereo mode.
                 implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                 scaleType = PreviewView.ScaleType.FILL_CENTER
             }
         }
         val cameraProviderFuture = remember(context) { ProcessCameraProvider.getInstance(context) }
         val previewUseCase = remember {
-            androidx.camera.core.Preview.Builder().build().also {
+            androidx.camera.core.Preview.Builder()
+                .setResolutionSelector(
+                    ResolutionSelector.Builder()
+                        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO)
+                        .setResolutionStrategy(
+                            ResolutionStrategy(
+                                Size(1920, 1080),
+                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                            )
+                        )
+                        .build()
+                )
+                .build().also {
                 it.setSurfaceProvider(preview.surfaceProvider)
             }
         }
@@ -287,7 +303,17 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
             ImageAnalysis.Builder()
                 .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                 .setImageQueueDepth(1)
-                .setTargetResolution(Size(320, 240))
+                .setResolutionSelector(
+                    ResolutionSelector.Builder()
+                        .setAspectRatioStrategy(AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO)
+                        .setResolutionStrategy(
+                            ResolutionStrategy(
+                                Size(640, 360),
+                                ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER
+                            )
+                        )
+                        .build()
+                )
                 .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                 .build()
                 .also { useCase ->
@@ -301,7 +327,7 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
                                 now
                             ).coerceIn(1, 60)
                             val activityFps = if (gesturing) 18f else 9f
-                            val targetFps = activityFps * governorFps / 60f
+                            val targetFps = minOf(activityFps, governorFps.toFloat())
                             val minimumInterval = (1000f / targetFps).toLong().coerceAtLeast(1L)
                             if (now - lastAnalysisAt < minimumInterval) return@setAnalyzer
 
@@ -420,20 +446,21 @@ class DualEyeSpatialActivity : ComponentActivity(), SensorEventListener {
 
     @Composable
     private fun DualEyeCyanFrame(bitmap: Bitmap?, ipd: Float, lensWarp: Boolean) {
-        val offsetDp = ((ipd - 64f) * 0.12f).dp
-        Box(Modifier.fillMaxSize()) {
+        val offsetDp = ((ipd - 64f) * 0.18f).dp
+        val lensMargin = 10.dp
+        Box(Modifier.fillMaxSize().background(Color(0xFF020506))) {
             bitmap?.asImageBitmap()?.let { eyeImage ->
                 androidx.compose.foundation.layout.Row(Modifier.fillMaxSize()) {
                     Image(
                         eyeImage,
                         contentDescription = null,
-                        modifier = Modifier.weight(1f).fillMaxSize().offset(x = -offsetDp),
+                        modifier = Modifier.weight(1f).fillMaxSize().padding(horizontal = lensMargin).offset(x = -offsetDp),
                         contentScale = ContentScale.Crop
                     )
                     Image(
                         eyeImage,
                         contentDescription = null,
-                        modifier = Modifier.weight(1f).fillMaxSize().offset(x = offsetDp),
+                        modifier = Modifier.weight(1f).fillMaxSize().padding(horizontal = lensMargin).offset(x = offsetDp),
                         contentScale = ContentScale.Crop
                     )
                 }

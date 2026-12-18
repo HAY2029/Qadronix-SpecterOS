@@ -388,6 +388,7 @@ fun SpatialDesktop(
             WindowRow(
                 windows.value,
                 active,
+                stereoMode = stereoMode.value,
                 installedApps = installedAppsState.value,
                 appsLoading = appsLoading,
                 appsError = appsError,
@@ -418,7 +419,7 @@ fun SpatialDesktop(
                     Offset(size.width * 0.5f + cursor.x * size.width * 0.5f, cursor.y * size.height)
                 ) else listOf(Offset(cursor.x * size.width, cursor.y * size.height))
                 centers.forEach { center ->
-                    drawCircle(Color(0x443CEBFF), radius + 8.dp.toPx(), center)
+                    drawCircle(Color(0x333CEBFF), radius + 5.dp.toPx(), center)
                     drawCircle(Color(0xFF5CEEFF), radius, center, style = Stroke(width = 2.dp.toPx()))
                     if (pinchActive.value) drawCircle(Color(0xFF5CEEFF), radius * 0.62f, center)
                 }
@@ -442,14 +443,14 @@ fun SpatialDesktop(
                     connections.forEach { (start, end) ->
                         val pinchLink = pinchActive.value && start in 1..8 && end in 1..8
                         val color = if (pinchLink) Color(0xFFFFD166) else Color(0xFF5CEEFF)
-                        drawLine(color.copy(alpha = 0.25f), joints[start], joints[end], strokeWidth = 9.dp.toPx(), cap = StrokeCap.Round)
+                        drawLine(color.copy(alpha = 0.18f), joints[start], joints[end], strokeWidth = 5.dp.toPx(), cap = StrokeCap.Round)
                         drawLine(color.copy(alpha = 0.9f), joints[start], joints[end], strokeWidth = 2.dp.toPx(), cap = StrokeCap.Round)
                     }
                     joints.forEachIndexed { index, joint ->
                         val fingertip = index in setOf(4, 8, 12, 16, 20)
                         val highlighted = pinchActive.value && index in setOf(4, 8)
                         val color = if (highlighted) Color(0xFFFFD166) else Color(0xFF8AF6FF)
-                        drawCircle(color.copy(alpha = 0.28f), if (fingertip) 13.dp.toPx() else 9.dp.toPx(), joint)
+                        drawCircle(color.copy(alpha = 0.2f), if (fingertip) 8.dp.toPx() else 6.dp.toPx(), joint)
                         drawCircle(color, if (fingertip) 4.5.dp.toPx() else 3.dp.toPx(), joint)
                     }
                 }
@@ -512,6 +513,7 @@ fun SpatialDesktop(
 private fun WindowRow(
     windows: List<SpatialWindow>,
     active: WindowKind?,
+    stereoMode: Boolean,
     installedApps: List<InstalledApp>,
     appsLoading: Boolean,
     appsError: String?,
@@ -533,10 +535,16 @@ private fun WindowRow(
 ) {
     if (windows.isEmpty()) return
     Row(
-        modifier = Modifier.fillMaxSize().padding(bottom = 112.dp, start = 70.dp, end = 70.dp, top = 18.dp),
+        modifier = Modifier.fillMaxSize().padding(
+            bottom = 112.dp,
+            start = if (stereoMode) 32.dp else 70.dp,
+            end = if (stereoMode) 32.dp else 70.dp,
+            top = 18.dp
+        ),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         windows.take(3).forEachIndexed { index, window ->
+            if (stereoMode && index == 1) Spacer(Modifier.width(18.dp))
             SpatialWindowView(
                 window = window,
                 modifier = Modifier.weight(window.scale).fillMaxHeight(),
@@ -592,10 +600,14 @@ private fun SpatialWindowView(
 ) {
     val context = LocalContext.current
     Surface(
-        modifier = modifier.offset(window.offsetX.dp, window.offsetY.dp).shadow(8.dp, RoundedCornerShape(8.dp)).border(1.dp, Color(0x995CEEFF), RoundedCornerShape(8.dp)).pointerInput(window.id) {
+        modifier = modifier.offset(window.offsetX.dp, window.offsetY.dp).shadow(4.dp, RoundedCornerShape(8.dp)).border(
+            1.dp,
+            if (selected) Color(0xF0B8FBFF) else Color(0xCC49DDEB),
+            RoundedCornerShape(8.dp)
+        ).pointerInput(window.id) {
             detectDragGestures { _, drag -> onMove(drag.x, drag.y) }
         },
-        color = Color(0xA60B161A),
+        color = Color(0xE60B141A),
         shape = RoundedCornerShape(8.dp),
         onClick = onClick
     ) {
@@ -895,7 +907,8 @@ private fun SurfaceSettings(
                         onClick = { onWorldChange(id) },
                         modifier = Modifier.weight(1f).heightIn(min = 58.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (worldEnvironment.value == id) Color(0xFF176D74) else Color(0xFF1A2A30)
+                            containerColor = if (worldEnvironment.value == id) Color(0xFF176D74) else Color(0xFF1A2A30),
+                            contentColor = Color(0xFFEAF5F5)
                         )
                     ) { Text(label, maxLines = 2) }
                 }
