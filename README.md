@@ -4,7 +4,8 @@ Native Android mixed-reality spatial desktop for open-back VR headsets.
 
 ## Stack
 
-- Kotlin, Jetpack Compose, CameraX, ARCore
+- Rust native core (JNI): hand-coordinate filtering, pinch/drag/scroll gesture state, rotation smoothing, and thermal frame-rate targets
+- Kotlin Android integration and fallback path; Jetpack Compose, CameraX, ARCore
 - MediaPipe Tasks Vision GPU hand landmarker
 - Groq Whisper + Llama 3.3 function calling
 - Android Neural TTS and Fish Audio TTS
@@ -19,7 +20,9 @@ Open the workspace in Android Studio Ladybug or newer, let Gradle sync, and run 
 2. Add a Groq API key through the first-launch System Readiness screen.
 3. Optionally add a Fish Audio API key for cinematic speech; Android Neural TTS remains available without it.
 4. Grant camera, microphone, media, overlay, and display-settings permissions as requested.
-5. Run `gradlew assembleDebug` or use Android Studio.
+5. Build with `./gradlew assembleDebug` or use Android Studio.
+
+The native Rust crate lives in `specter_core/`. Run its host-side unit tests with `cargo test --manifest-path specter_core/Cargo.toml`. The Android release workflow cross-compiles the Rust library for `arm64-v8a` before assembling the APK.
 
 ## Runtime downloads
 
@@ -31,6 +34,7 @@ The MediaPipe hand-landmarker model is downloaded once from Google's official mo
 - ARCore unsupported or Play Services missing: 3-DoF sensor fallback.
 - No camera or microphone permission: startup diagnostic blocks the required capability.
 - External app launching uses Android package intents; overlay permission enables external overlay behavior.
+- If the native Rust library cannot be loaded, `SpecterRustCore` switches to its Kotlin fallback so the shell can remain usable.
 
 ## Security
 
