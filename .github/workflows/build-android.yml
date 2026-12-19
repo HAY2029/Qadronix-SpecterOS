@@ -27,7 +27,6 @@ jobs:
       - name: Build Android APK
         uses: game-ci/unity-builder@v4
         env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
@@ -35,6 +34,8 @@ jobs:
           androidExportType: androidPackage
           buildName: Qadronix-SpecterOS
           buildsPath: build
+          unityVersion: 6000.6.8f1
+          skipActivation: true
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
