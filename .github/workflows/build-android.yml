@@ -31,21 +31,17 @@ jobs:
 
       - name: Build Android APK
         run: |
-          mkdir -p build/Android
+          mkdir -p Builds
           /opt/unity/Editor/Unity \
             -batchmode -nographics -quit \
             -logFile /dev/stdout \
             -projectPath "$GITHUB_WORKSPACE" \
             -buildTarget Android \
-            -executeMethod UnityBuilderAction.Builder.BuildProject \
-            -customBuildName Qadronix-SpecterOS \
-            -customBuildTarget Android \
-            -customBuildPath "$GITHUB_WORKSPACE/build/Android/Qadronix-SpecterOS.apk" \
-            -androidExportType androidPackage
+            -executeMethod ProjectBootstrap.StereoBuilder.BuildAndroid
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Qadronix-SpecterOS-APK
-          path: build/Android/*.apk
+          name: Qadronix-SpecterOS-Android-APK
+          path: Builds/CardboardXR.apk
           retention-days: 14
