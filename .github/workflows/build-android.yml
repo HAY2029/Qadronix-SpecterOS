@@ -9,33 +9,44 @@ jobs:
   build:
     name: Build for Android
     runs-on: ubuntu-latest
+    container:
+      image: unityci/editor:ubuntu-6000.6.8f1-android-3
+      options: --user root
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           lfs: true
 
-      - name: Cache Library folder
-        uses: actions/cache@v4
-        with:
-          path: Library
-          key: Library-Android-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
-          restore-keys: |
-            Library-Android-
-            Library-
-
-      - name: Build Android APK
-        uses: game-ci/unity-builder@v4
+      - name: Activate Unity Personal seat
         env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        with:
-          unityVersion: 6000.6.8f1
-          targetPlatform: Android
-          androidExportType: androidPackage
-          buildName: Qadronix-SpecterOS
-          buildsPath: build
+        run: |
+          /opt/unity/Editor/Data/Resources/Licensing/Client/Unity.Licensing.Client \
+            --activate-all \
+            --include-personal \
+            --username "$UNITY_EMAIL" \
+            --password "$UNITY_PASSWORD"
+
+      - name: Build Android APK
+        run: |
+          mkdir -p build/Android
+          /opt/unity/Editor/Unity \
+            -batchmode -nographics -quit \
+            -logFile /dev/stdout \
+            -projectPath "$GITHUB_WORKSPACE" \
+            -buildTarget Android \
+            -executeMethod UnityBuilderAction.Builder.BuildProject \
+            -customBuildName Qadronix-SpecterOS \
+            -customBuildTarget Android \
+            -customBuildPath "$GITHUB_WORKSPACE/build/Android/Qadronix-SpecterOS.apk" \
+            -androidExportType androidPackage
+
+      - name: Return seat
+        if: always()
+        run: |
+          /opt/unity/Editor/Data/Resources/Licensing/Client/Unity.Licensing.Client --return-license || true
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
