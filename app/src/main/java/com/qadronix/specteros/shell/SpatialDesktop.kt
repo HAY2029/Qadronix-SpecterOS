@@ -581,6 +581,7 @@ fun SpatialDesktop(
         )
     }
 }
+}
 
 @Composable
 private fun GazeReticle(stereoMode: Boolean, hovered: Boolean, pinching: Boolean) {
@@ -1305,7 +1306,6 @@ private fun ControlDock(
         }
     }
     }
-}
 
 private fun openWindow(windows: MutableState<List<SpatialWindow>>, kind: WindowKind) {
     val title = when (kind) {
