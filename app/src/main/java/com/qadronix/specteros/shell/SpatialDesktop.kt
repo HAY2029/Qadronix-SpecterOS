@@ -581,7 +581,6 @@ fun SpatialDesktop(
         )
     }
 }
-}
 
 @Composable
 private fun GazeReticle(stereoMode: Boolean, hovered: Boolean, pinching: Boolean) {
