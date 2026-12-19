@@ -5,12 +5,16 @@ jobs:
   activation:
     name: Request manual activation file
     runs-on: ubuntu-latest
+    container:
+      image: unityci/editor:ubuntu-6000.0.23f1-base-3
     steps:
-      - name: Request manual activation file
-        id: getManualLicenseFile
-        uses: game-ci/unity-request-activation-file@v2
-      - name: Expose as artifact
+      - name: Generate manual activation file (.alf)
+        run: |
+          unity-editor -batchmode -nographics -quit -createManualActivationFile -logFile /dev/stdout || true
+          ls -la
+      - name: Upload .alf artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ steps.getManualLicenseFile.outputs.filePath }}
-          path: ${{ steps.getManualLicenseFile.outputs.filePath }}
+          name: unity-activation-file
+          path: "*.alf"
+          if-no-files-found: error
