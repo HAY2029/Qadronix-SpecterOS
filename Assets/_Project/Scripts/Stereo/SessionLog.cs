@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using CardboardXR.Hands;
 using UnityEngine;
 
 namespace CardboardXR.Stereo
@@ -44,7 +43,9 @@ namespace CardboardXR.Stereo
                 s_Writer = new StreamWriter(path, append: false) { AutoFlush = true };
                 Application.logMessageReceivedThreaded += OnLog;
                 Debug.Log($"[Stereo] Session log: {path}");
-                Debug.Log($"[Stereo] Palm calibration: {(HandTracker.HasSavedPalmCalibration ? "last saved session" : "default")}");
+                // Keep Stereo independent from Hands: CardboardXR.Hands already references this
+                // assembly, so referencing HandTracker here would create an assembly cycle.
+                Debug.Log($"[Stereo] Palm calibration: {(PlayerPrefs.HasKey("CardboardXR.PalmSize") ? "last saved session" : "default")}");
             }
             catch (Exception e)
             {
