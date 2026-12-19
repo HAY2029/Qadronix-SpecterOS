@@ -1,0 +1,33 @@
+name: Activate Unity License (One-Time)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  activate:
+    name: Generate Unity_lic.ulf
+    runs-on: ubuntu-latest
+    container:
+      image: unityci/editor:ubuntu-6000.6.8f1-base-3
+      options: --user root
+    steps:
+      - name: Activate Unity Personal license via account
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          unity-editor \
+            -batchmode -nographics -quit \
+            -logFile - \
+            -username "$UNITY_EMAIL" \
+            -password "$UNITY_PASSWORD" || true
+
+          echo "=== البحث عن ملف الترخيص ==="
+          find / -iname "Unity_lic.ulf" 2>/dev/null
+
+      - name: Upload license file as artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: unity-license-file
+          path: /root/.local/share/unity3d/Unity/Unity_lic.ulf
+          retention-days: 1
