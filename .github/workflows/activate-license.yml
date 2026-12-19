@@ -11,23 +11,28 @@ jobs:
       image: unityci/editor:ubuntu-6000.6.8f1-base-3
       options: --user root
     steps:
-      - name: Activate Unity Personal license via account
+      - name: Activate using Licensing Client (--include-personal)
         env:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         run: |
-          unity-editor \
-            -batchmode -nographics -quit \
-            -logFile - \
-            -username "$UNITY_EMAIL" \
-            -password "$UNITY_PASSWORD" || true
+          find / -iname "Unity.Licensing.Client" 2>/dev/null
 
-          echo "=== البحث عن ملف الترخيص ==="
-          find / -iname "Unity_lic.ulf" 2>/dev/null
+          /opt/unity/Editor/Data/Resources/Licensing/Client/Unity.Licensing.Client \
+            --activate-all \
+            --include-personal \
+            --username "$UNITY_EMAIL" \
+            --password "$UNITY_PASSWORD" || true
+
+          echo "=== نتيجة البحث عن الترخيص ==="
+          find / -iname "*.ulf" 2>/dev/null
+          find / -iname "*entitlement*" 2>/dev/null
 
       - name: Upload license file as artifact
         uses: actions/upload-artifact@v4
         with:
           name: unity-license-file
-          path: /root/.local/share/unity3d/Unity/Unity_lic.ulf
+          path: |
+            /root/.local/share/unity3d/Unity/Unity_lic.ulf
+            /root/.config/unity3d/Unity/Unity_lic.ulf
           retention-days: 1
