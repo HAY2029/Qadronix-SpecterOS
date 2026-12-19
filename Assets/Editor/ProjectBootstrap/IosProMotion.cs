@@ -2,11 +2,14 @@ using System.IO;
 using UnityEditor;
 using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
+#if UNITY_IOS
 using UnityEditor.iOS.Xcode;
+#endif
 using UnityEngine;
 
 namespace ProjectBootstrap
 {
+#if UNITY_IOS
     // Info.plist settings Unity has no option for. Lets the app draw faster than 60 fps on a
     // ProMotion iPhone, and shares its Documents folder so videos can be copied in. Without
     // CADisableMinimumFrameDuration, CoreAnimation holds every app to a frame duration of 1/60 s
@@ -41,4 +44,5 @@ namespace ProjectBootstrap
             Debug.Log("[ProjectSetup] ProMotion allowed: the display can run above 60 fps. Documents shared with Finder and Files.");
         }
     }
+#endif
 }
