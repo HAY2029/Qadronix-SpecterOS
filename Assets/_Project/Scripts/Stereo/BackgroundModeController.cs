@@ -39,7 +39,7 @@ namespace CardboardXR.Stereo
             if (m_CameraBackground == null && m_Camera != null)
                 m_CameraBackground = m_Camera.GetComponent<ARCameraBackground>();
             if (m_PassthroughController == null)
-                m_PassthroughController = FindObjectOfType<PassthroughController>();
+                m_PassthroughController = FindAnyObjectByType<PassthroughController>();
 
             if (m_Camera != null)
             {

@@ -259,7 +259,7 @@ class DesktopStreamer:
                             while b"\n" in pending:
                                 raw, pending = pending.split(b"\n", 1)
                                 try:
-                                    command = raw.decode("ascii")
+                                    command = raw.decode("utf-8")
                                     response = execute_control_command(command, controller)
                                     client.sendall((response + "\n").encode("ascii"))
                                 except (UnicodeDecodeError, ValueError, OSError) as exc:

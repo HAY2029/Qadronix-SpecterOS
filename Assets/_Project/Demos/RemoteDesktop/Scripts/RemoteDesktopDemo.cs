@@ -28,6 +28,7 @@ namespace CardboardXR.Demos.RemoteDesktop
         RectTransform m_Panel;
         M3Button m_ControlModeButton;
         M3Button m_DragLockButton;
+        M3Button m_InputPanelsButton;
         WindowManipulator m_ScreenManipulator;
         Texture2D m_Texture;
         Material m_Material;
@@ -36,11 +37,13 @@ namespace CardboardXR.Demos.RemoteDesktop
         bool m_ControlEnabled;
         bool m_MouseHeld;
         bool m_DragLocked;
+        bool m_InputPanelsVisible;
         float m_NextMouseMove;
         Vector2 m_LastMousePosition = new(-1f, -1f);
 
         public override void OnDemoEnter(CoreServices core)
         {
+            InputHub.Instance?.SetPanelsVisible(false);
             BuildScreen(core.Head);
             BuildPanel(core.Head);
             var host = LaunchOptions.GetString("host", k_DefaultHost);
@@ -57,11 +60,14 @@ namespace CardboardXR.Demos.RemoteDesktop
                 m_ControlStatus.text = $"Invalid control port {controlPort}";
             else
                 m_ControlClient.Connect(host, controlPort);
+            InputHub.RegisterRemoteControl(this, SendControl, SetControlEnabled, ToggleDragLock);
             Debug.Log($"[RemoteDesktop] Connecting to {host}:{port}, control {controlPort}");
         }
 
         public override void OnDemoExit(CoreServices core)
         {
+            InputHub.UnregisterRemoteControl(this);
+            InputHub.Instance?.SetPanelsVisible(false);
             m_Client.Dispose();
             m_ControlClient.Dispose();
             if (m_ScreenWindow != null)
@@ -128,7 +134,7 @@ namespace CardboardXR.Demos.RemoteDesktop
         void BuildPanel(Transform head)
         {
             const float distance = 1.5f;
-            m_Panel = WorldUi.Panel("RemoteDesktop Panel", transform, new Vector2(480f, 320f), distance);
+            m_Panel = WorldUi.Panel("RemoteDesktop Panel", transform, new Vector2(480f, 360f), distance);
             m_Status = M3.Text("Video Status", m_Panel, "Connecting", M3Theme.Type.BodyMedium, new Vector2(0f, 136f), new Vector2(440f, 24f));
             m_ControlStatus = M3.Text("Control Status", m_Panel, "View only", M3Theme.Type.BodyMedium, new Vector2(0f, 112f), new Vector2(440f, 20f),
                 M3Theme.OnSurfaceVariant);
@@ -136,7 +142,7 @@ namespace CardboardXR.Demos.RemoteDesktop
             m_ControlModeButton = M3.Button("Control Mode", m_Panel, "Enable control", M3Button.Variant.Filled,
                 new Vector2(0f, 72f), ToggleControlMode, "desktop_windows", 160f);
             m_DragLockButton = M3.Button("Drag Lock", m_Panel, "Drag lock: Off", M3Button.Variant.Tonal,
-                new Vector2(140f, 72f), ToggleDragLock, width: 120f);
+                new Vector2(140f, 72f), () => ToggleDragLock(), width: 120f);
             M3.Button("Left Click", m_Panel, "Left", M3Button.Variant.Tonal, new Vector2(-158f, 20f),
                 () => SendControl("CLICK_LEFT"), width: 96f);
             M3.Button("Right Click", m_Panel, "Right", M3Button.Variant.Tonal, new Vector2(-52f, 20f),
@@ -159,6 +165,8 @@ namespace CardboardXR.Demos.RemoteDesktop
                 () => SendControl("KEY_COMBO alt+f4"), width: 96f);
             M3.Button("Escape", m_Panel, "Esc", M3Button.Variant.Text, new Vector2(70f, -128f),
                 () => SendControl("KEY esc"), width: 96f);
+            m_InputPanelsButton = M3.Button("Keyboard Pad", m_Panel, "Keyboard / Pad: Off", M3Button.Variant.Filled,
+                new Vector2(0f, -168f), ToggleInputPanels, "keyboard", 220f);
             WorldUi.PlaceInFront(m_Panel, head, distance, -32f);
         }
 
@@ -197,23 +205,44 @@ namespace CardboardXR.Demos.RemoteDesktop
             Debug.Log($"[RemoteDesktop] {(m_ControlEnabled ? "Full control" : "View only")} mode");
         }
 
-        void ToggleDragLock()
+        void SetControlEnabled(bool enabled)
+        {
+            if (m_ControlEnabled != enabled)
+                ToggleControlMode();
+        }
+
+        void ToggleInputPanels()
+        {
+            m_InputPanelsVisible = !m_InputPanelsVisible;
+            InputHub.Instance?.SetPanelsVisible(m_InputPanelsVisible);
+            m_InputPanelsButton.Text = m_InputPanelsVisible ? "Keyboard / Pad: On" : "Keyboard / Pad: Off";
+            Debug.Log($"[RemoteDesktop] Air keyboard and touchpad {(m_InputPanelsVisible ? "shown" : "hidden")}");
+        }
+
+        bool ToggleDragLock()
         {
             if (!m_ControlEnabled)
             {
                 Debug.LogWarning("[RemoteDesktop] Enable control before using Drag Lock");
-                return;
+                return false;
             }
             m_DragLocked = !m_DragLocked;
             m_DragLockButton.Text = m_DragLocked ? "Drag lock: On" : "Drag lock: Off";
             m_ControlClient.Send(m_DragLocked ? "MOUSE_DOWN" : "MOUSE_UP");
             Debug.Log($"[RemoteDesktop] Drag lock {(m_DragLocked ? "on" : "off")}");
+            return true;
         }
 
-        void SendControl(string command)
+        bool SendControl(string command)
         {
-            if (m_ControlEnabled && !m_ControlClient.Send(command))
+            if (!m_ControlEnabled)
+                return false;
+            if (!m_ControlClient.Send(command))
+            {
                 Debug.LogWarning($"[RemoteDesktop] Could not queue control command: {command}");
+                return false;
+            }
+            return true;
         }
 
         bool IsGazingAtScreen()

@@ -103,7 +103,7 @@ namespace CardboardXR.Demos.RemoteDesktop
                         Thread.Sleep(8);
                         continue;
                     }
-                    var bytes = Encoding.ASCII.GetBytes(command + "\n");
+                    var bytes = Encoding.UTF8.GetBytes(command + "\n");
                     stream.Write(bytes, 0, bytes.Length);
                     stream.Flush();
                     var response = ReadLine(stream);

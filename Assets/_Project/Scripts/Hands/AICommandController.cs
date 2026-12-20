@@ -1,5 +1,8 @@
 using System;
+using System.IO;
+using System.Text;
 using System.Threading.Tasks;
+using System.Collections;
 using CardboardXR.Stereo;
 using UnityEngine;
 using UnityEngine.Networking;
@@ -12,25 +15,38 @@ namespace CardboardXR.Hands
         const string k_Endpoint = "https://api.groq.com/openai/v1/chat/completions";
         const string k_SystemPrompt =
             "You are an AR command controller. Convert the user's request into one action and respond with JSON only, " +
-            "with this shape: {\"action\":\"resize_window|move_window|switch_background|unknown\",\"parameters\":{...}}. " +
+            "with this shape: {\"action\":\"resize_window|move_window|switch_background|open_remote_desktop|enable_remote_control|toggle_drag_lock|send_shortcut|unknown\",\"parameters\":{...}}. " +
             "Use resize_window with {\"factor\":number}; the factor is the desired window scale from 0.5 to 2.5. " +
             "Use move_window with {\"x\":number,\"y\":number,\"z\":number}; offsets are small world-space meters. " +
             "Use switch_background with {\"mode\":\"passthrough\"} or {\"mode\":\"virtual\"}. " +
+            "The parameters object always contains factor,x,y,z,mode,shortcut; use 0 or empty string for unused values. " +
+            "Use open_remote_desktop, enable_remote_control, and toggle_drag_lock without extra values. " +
+            "Use send_shortcut with {\"shortcut\":\"alt+tab|win+d|ctrl+c|ctrl+v|alt+f4|esc\"}. " +
             "If the request does not clearly match an action, use unknown and an empty parameters object.";
         const int k_TimeoutSeconds = 30;
 
         [SerializeField] string m_Model = "openai/gpt-oss-20b";
+        [SerializeField] string m_TranscriptionModel = "whisper-large-v3-turbo";
         // Keep empty in source and scenes. Set at runtime in the Inspector or provide GROQ_API_KEY.
         [SerializeField] string m_ApiKey;
         [SerializeField] WindowManipulator m_Window;
         [SerializeField] BackgroundModeController m_Background;
+        [SerializeField, Min(3)] int m_MaxRecordingSeconds = 15;
+
+        const string k_TranscriptionEndpoint = "https://api.groq.com/openai/v1/audio/transcriptions";
+        AudioClip m_Recording;
+        bool m_IsRecording;
+        bool m_RequestingMicrophonePermission;
+        public string Status { get; private set; } = "Ready";
+        public event Action<string> StatusChanged;
+        public static Func<bool> OpenRemoteDesktop;
 
         void Awake()
         {
             if (m_Window == null)
-                m_Window = FindObjectOfType<WindowManipulator>();
+                m_Window = FindAnyObjectByType<WindowManipulator>();
             if (m_Background == null)
-                m_Background = FindObjectOfType<BackgroundModeController>();
+                m_Background = FindAnyObjectByType<BackgroundModeController>();
             SessionLog.KeepTag("[AI]");
         }
 
@@ -100,6 +116,8 @@ namespace CardboardXR.Hands
             {
                 case "resize_window":
                     if (m_Window == null)
+                        m_Window = FindAnyObjectByType<WindowManipulator>();
+                    if (m_Window == null)
                         return Result("Resize requested, but no WindowManipulator is available");
                     if (parameters.factor <= 0f || float.IsNaN(parameters.factor) || float.IsInfinity(parameters.factor))
                         return Result("Resize requested with an invalid scale factor");
@@ -107,6 +125,8 @@ namespace CardboardXR.Hands
                     return Result($"Window resize applied for factor {parameters.factor:F2}");
 
                 case "move_window":
+                    if (m_Window == null)
+                        m_Window = FindAnyObjectByType<WindowManipulator>();
                     if (m_Window == null)
                         return Result("Move requested, but no WindowManipulator is available");
                     var offset = new Vector3(parameters.x, parameters.y, parameters.z);
@@ -128,6 +148,31 @@ namespace CardboardXR.Hands
                         return Result("Background switch requested with an unknown mode");
                     return Result($"Background switched to {parameters.mode}");
 
+                case "open_remote_desktop":
+                    return Result(OpenRemoteDesktop != null && OpenRemoteDesktop()
+                        ? "Opening RemoteDesktop" : "RemoteDesktop is not available in the demo catalog");
+
+                case "enable_remote_control":
+                    if (!InputHub.RemoteControlRegistered && (OpenRemoteDesktop == null || !OpenRemoteDesktop()))
+                        return Result("RemoteDesktop is not available");
+                    InputHub.RequestRemoteControl(true);
+                    return Result(InputHub.RemoteControlRegistered
+                        ? "Remote control enabled" : "Opening RemoteDesktop; control will enable when ready");
+
+                case "toggle_drag_lock":
+                    if (!InputHub.RemoteControlRegistered)
+                        return Result("Open RemoteDesktop before toggling Drag Lock");
+                    return Result(InputHub.RequestDragLock() ? "Drag Lock toggled" : "Enable remote control first");
+
+                case "send_shortcut":
+                    var shortcut = (parameters.shortcut ?? "").Trim().ToLowerInvariant();
+                    if (shortcut != "esc" && shortcut != "alt+tab" && shortcut != "win+d" && shortcut != "ctrl+c" &&
+                        shortcut != "ctrl+v" && shortcut != "alt+f4")
+                        return Result("Shortcut is not in the allowed list");
+                    var protocolCommand = shortcut == "esc" ? "KEY esc" : "KEY_COMBO " + shortcut;
+                    return Result(InputHub.SendRemoteCommand(protocolCommand)
+                        ? $"Sent shortcut {shortcut}" : "Open RemoteDesktop and enable remote control first");
+
                 default:
                     return Result($"Command not understood: {command.action}");
             }
@@ -137,6 +182,144 @@ namespace CardboardXR.Hands
         {
             Debug.Log($"[AI] {message}");
             return message;
+        }
+
+        public void ToggleListening()
+        {
+            if (m_IsRecording)
+                _ = StopAndTranscribe();
+            else
+                StartListening();
+        }
+
+        public void StartListening()
+        {
+            if (m_IsRecording)
+                return;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (!Application.HasUserAuthorization(UserAuthorization.Microphone))
+            {
+                if (!m_RequestingMicrophonePermission)
+                    StartCoroutine(RequestMicrophonePermission());
+                SetStatus("Microphone permission");
+                return;
+            }
+#endif
+            if (Microphone.devices == null || Microphone.devices.Length == 0)
+            {
+                SetStatus("No microphone");
+                return;
+            }
+            try
+            {
+                m_Recording = Microphone.Start(null, false, Mathf.Clamp(m_MaxRecordingSeconds, 3, 60), 16000);
+                if (m_Recording == null)
+                {
+                    SetStatus("Microphone unavailable");
+                    return;
+                }
+                m_IsRecording = true;
+                SetStatus("Listening...");
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[AI] Microphone start failed: " + e.Message);
+                SetStatus("Microphone unavailable");
+            }
+        }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+        IEnumerator RequestMicrophonePermission()
+        {
+            m_RequestingMicrophonePermission = true;
+            yield return Application.RequestUserAuthorization(UserAuthorization.Microphone);
+            m_RequestingMicrophonePermission = false;
+            if (Application.HasUserAuthorization(UserAuthorization.Microphone))
+                StartListening();
+            else
+                SetStatus("Microphone permission denied");
+        }
+#endif
+
+        public async Task<string> StopAndTranscribe()
+        {
+            if (!m_IsRecording || m_Recording == null)
+                return SetStatus("Not listening");
+            var clip = m_Recording;
+            var frames = Mathf.Clamp(Microphone.GetPosition(null), 0, clip.samples);
+            Microphone.End(null);
+            m_IsRecording = false;
+            m_Recording = null;
+            if (frames < 1600)
+            {
+                Destroy(clip);
+                return SetStatus("No speech recorded");
+            }
+
+            try
+            {
+                var samples = new float[clip.samples * clip.channels];
+                clip.GetData(samples, 0);
+                var wav = EncodeWav(samples, frames, clip.channels, clip.frequency);
+                Destroy(clip);
+                SetStatus("Thinking...");
+                var key = Environment.GetEnvironmentVariable("GROQ_API_KEY");
+                if (string.IsNullOrWhiteSpace(key)) key = m_ApiKey;
+                if (string.IsNullOrWhiteSpace(key)) return SetStatus("Groq key missing");
+
+                var form = new WWWForm();
+                form.AddField("model", string.IsNullOrWhiteSpace(m_TranscriptionModel) ? "whisper-large-v3-turbo" : m_TranscriptionModel);
+                form.AddField("response_format", "json");
+                form.AddBinaryData("file", wav, "command.wav", "audio/wav");
+                using var request = UnityWebRequest.Post(k_TranscriptionEndpoint, form);
+                request.timeout = k_TimeoutSeconds;
+                request.SetRequestHeader("Authorization", $"Bearer {key}");
+                await request.SendWebRequest();
+                if (request.result != UnityWebRequest.Result.Success)
+                {
+                    Debug.LogWarning($"[AI] Transcription failed ({request.responseCode}): {request.error}");
+                    return SetStatus("Transcription failed");
+                }
+                var transcription = JsonUtility.FromJson<TranscriptionResponse>(request.downloadHandler.text);
+                if (transcription == null || string.IsNullOrWhiteSpace(transcription.text))
+                    return SetStatus("No speech recognized");
+                SetStatus(transcription.text);
+                var result = await ProcessCommand(transcription.text);
+                return SetStatus(result);
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[AI] Voice command failed: " + e.Message);
+                return SetStatus("Voice command failed");
+            }
+            finally
+            {
+                if (clip != null) Destroy(clip);
+            }
+        }
+
+        string SetStatus(string status)
+        {
+            Status = status;
+            StatusChanged?.Invoke(status);
+            Debug.Log("[AI] " + status);
+            return status;
+        }
+
+        static byte[] EncodeWav(float[] samples, int frames, int channels, int frequency)
+        {
+            var count = frames * channels;
+            var bytes = new byte[44 + count * 2];
+            using var stream = new MemoryStream(bytes);
+            using var writer = new BinaryWriter(stream);
+            writer.Write(Encoding.ASCII.GetBytes("RIFF")); writer.Write(36 + count * 2);
+            writer.Write(Encoding.ASCII.GetBytes("WAVEfmt ")); writer.Write(16); writer.Write((short)1);
+            writer.Write((short)channels); writer.Write(frequency); writer.Write(frequency * channels * 2);
+            writer.Write((short)(channels * 2)); writer.Write((short)16);
+            writer.Write(Encoding.ASCII.GetBytes("data")); writer.Write(count * 2);
+            for (var i = 0; i < count; i++)
+                writer.Write((short)Mathf.Clamp(Mathf.RoundToInt(samples[i] * 32767f), short.MinValue, short.MaxValue));
+            return bytes;
         }
 
         static bool IsFinite(Vector3 value) =>
@@ -158,12 +341,12 @@ namespace CardboardXR.Hands
                     required = new[] { "action", "parameters" },
                     properties = new DecisionProperties
                     {
-                        action = new EnumSchema { type = "string", @enum = new[] { "resize_window", "move_window", "switch_background", "unknown" } },
+                        action = new EnumSchema { type = "string", @enum = new[] { "resize_window", "move_window", "switch_background", "open_remote_desktop", "enable_remote_control", "toggle_drag_lock", "send_shortcut", "unknown" } },
                         parameters = new ParametersSchema
                         {
                             type = "object",
                             additionalProperties = false,
-                            required = new[] { "factor", "x", "y", "z", "mode" },
+                            required = new[] { "factor", "x", "y", "z", "mode", "shortcut" },
                             properties = new ParameterProperties
                             {
                                 factor = new TypeSchema { type = "number" },
@@ -171,6 +354,7 @@ namespace CardboardXR.Hands
                                 y = new TypeSchema { type = "number" },
                                 z = new TypeSchema { type = "number" },
                                 mode = new EnumSchema { type = "string", @enum = new[] { "passthrough", "virtual", "" } },
+                                shortcut = new EnumSchema { type = "string", @enum = new[] { "alt+tab", "win+d", "ctrl+c", "ctrl+v", "alt+f4", "esc", "" } },
                             },
                         },
                     },
@@ -241,6 +425,7 @@ namespace CardboardXR.Hands
             public TypeSchema y;
             public TypeSchema z;
             public EnumSchema mode;
+            public EnumSchema shortcut;
         }
 
         [Serializable]
@@ -289,6 +474,10 @@ namespace CardboardXR.Hands
             public float y;
             public float z;
             public string mode;
+            public string shortcut;
         }
+
+        [Serializable]
+        class TranscriptionResponse { public string text; }
     }
 }

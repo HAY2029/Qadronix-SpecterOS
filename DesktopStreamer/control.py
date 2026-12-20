@@ -8,7 +8,7 @@ import time
 
 _MODIFIERS = {"CTRL": 0x11, "ALT": 0x12, "SHIFT": 0x10, "WIN": 0x5B}
 _KEYS = {
-    "TAB": 0x09, "ESC": 0x1B, "ENTER": 0x0D, "SPACE": 0x20,
+    "TAB": 0x09, "ESC": 0x1B, "ENTER": 0x0D, "BACKSPACE": 0x08, "SPACE": 0x20,
     "LEFT": 0x25, "UP": 0x26, "RIGHT": 0x27, "DOWN": 0x28,
     "F4": 0x73,
 }
@@ -48,11 +48,12 @@ def parse_control_command(line):
     """Parse one newline-delimited command into a normalized operation tuple."""
     if not isinstance(line, str):
         raise ValueError("command must be text")
-    parts = line.strip().upper().split()
-    if not parts:
+    normalized = line.rstrip("\r\n")
+    if not normalized.strip():
         raise ValueError("command is empty")
-
-    name = parts[0]
+    name, separator, payload = normalized.partition(" ")
+    name = name.upper()
+    parts = normalized.strip().upper().split()
     if name == "MOUSE_MOVE" and len(parts) == 3:
         try:
             x, y = float(parts[1]), float(parts[2])
@@ -73,6 +74,11 @@ def parse_control_command(line):
 
     if name == "KEY" and len(parts) == 2 and parts[1] in _KEYS:
         return name, parts[1]
+
+    if name == "TYPE_TEXT" and separator and payload and len(payload) <= 256:
+        if any(ord(character) < 0x20 or ord(character) == 0x7F for character in payload):
+            raise ValueError("TYPE_TEXT accepts printable text only")
+        return name, payload
 
     if name == "KEY_COMBO" and len(parts) == 2:
         keys = tuple(parts[1].split("+"))
@@ -105,6 +111,7 @@ class WindowsMouseController:
     _RIGHT_UP = 0x0010
     _WHEEL = 0x0800
     _KEYUP = 0x0002
+    _KEYEVENTF_UNICODE = 0x0004
 
     def __init__(self):
         if os.name != "nt":
@@ -154,6 +161,26 @@ class WindowsMouseController:
     def key_combo(self, modifiers, key):
         self._send_keys(tuple(_MODIFIERS[name] for name in modifiers) + (_KEYS[key],))
 
+    def type_text(self, text):
+        # Win32 Unicode packets use UTF-16 code units and preserve letter case.
+        units = text.encode("utf-16-le")
+        count = len(units) // 2
+        inputs = (_Input * (count * 2))()
+        index = 0
+        for offset in range(0, len(units), 2):
+            code_unit = units[offset] | (units[offset + 1] << 8)
+            inputs[index].type = 1
+            inputs[index].ki = _KeyInput(0, code_unit, self._KEYEVENTF_UNICODE, 0, 0)
+            index += 1
+        for offset in range(len(units) - 2, -1, -2):
+            code_unit = units[offset] | (units[offset + 1] << 8)
+            inputs[index].type = 1
+            inputs[index].ki = _KeyInput(0, code_unit, self._KEYEVENTF_UNICODE | self._KEYUP, 0, 0)
+            index += 1
+        sent = self._user32.SendInput(len(inputs), inputs, ctypes.sizeof(_Input))
+        if sent != len(inputs):
+            raise OSError("Windows rejected Unicode text input")
+
     def _send_keys(self, keys):
         inputs = (_Input * (len(keys) * 2))()
         index = 0
@@ -193,4 +220,6 @@ def execute_control_command(line, controller):
         controller.key(command[1])
     elif name == "KEY_COMBO":
         controller.key_combo(command[1], command[2])
+    elif name == "TYPE_TEXT":
+        controller.type_text(command[1])
     return "OK " + name

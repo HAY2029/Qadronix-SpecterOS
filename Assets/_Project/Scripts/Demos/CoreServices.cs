@@ -1,6 +1,7 @@
 using CardboardXR.Hands;
 using CardboardXR.Interaction;
 using CardboardXR.Stereo;
+using CardboardXR.UI;
 using UnityEngine;
 using UnityEngine.XR.ARFoundation;
 
@@ -23,6 +24,9 @@ namespace CardboardXR.Demos
         [SerializeField] DemoManager m_Demos;
         [Tooltip("The app's settings panel, summoned by looking at a palm and pinching.")]
         [SerializeField] SettingsSummoner m_Settings;
+        AICommandController m_AICommands;
+        M3Button m_AIButton;
+        TMPro.TMP_Text m_AIStatus;
 
         public static CoreServices Instance { get; private set; }
 
@@ -49,6 +53,7 @@ namespace CardboardXR.Demos
         void Awake()
         {
             Instance = this;
+            AICommandController.OpenRemoteDesktop = OpenRemoteDesktop;
             ActivateRuntimeFeatures();
         }
 
@@ -76,12 +81,48 @@ namespace CardboardXR.Demos
             inputRoot.AddComponent<AirTouchpad>();
             inputRoot.AddComponent<AirKeyboard>();
             inputRoot.AddComponent<InputHub>();
+            m_AICommands = inputRoot.AddComponent<AICommandController>();
+            BuildVoiceButton();
             Debug.Log("[Input] Air touchpad, keyboard and event hub activated");
+        }
+
+        void BuildVoiceButton()
+        {
+            var panel = M3.Canvas("Groq Voice Control", m_Fusion.transform, new Vector2(260f, 92f), 0.8f,
+                M3Theme.SurfaceContainerHigh);
+            panel.localPosition = new Vector3(0.38f, 0.28f, 0.8f);
+            panel.localRotation = Quaternion.identity;
+            panel.gameObject.AddComponent<GazeCanvas>();
+            m_AIButton = M3.Button("Listen Groq", panel, "Listen / Groq", M3Button.Variant.Filled,
+                new Vector2(0f, 20f), m_AICommands.ToggleListening, "mic", 214f);
+            m_AIStatus = M3.Text("Groq Status", panel, "Ready", M3Theme.Type.BodyMedium,
+                new Vector2(0f, -24f), new Vector2(236f, 24f), M3Theme.OnSurfaceVariant);
+            m_AICommands.StatusChanged += OnAIStatusChanged;
+        }
+
+        void OnAIStatusChanged(string status)
+        {
+            if (m_AIStatus != null)
+                m_AIStatus.text = status.Length > 32 ? status.Substring(0, 32) + "..." : status;
+            if (m_AIButton != null)
+                m_AIButton.Text = status == "Listening..." ? "Stop listening" : "Listen / Groq";
+        }
+
+        bool OpenRemoteDesktop()
+        {
+            if (m_Demos == null || m_Demos.Catalog == null)
+                return false;
+            var index = m_Demos.Catalog.IndexOf("remote-desktop");
+            if (index < 0)
+                return false;
+            if (m_Demos.Current == null || m_Demos.Current.Id != "remote-desktop")
+                m_Demos.Enter(index);
+            return true;
         }
 
         void AttachWindowManipulators()
         {
-            foreach (var canvas in FindObjectsOfType<Canvas>())
+            foreach (var canvas in FindObjectsByType<Canvas>(FindObjectsSortMode.None))
             {
                 if (canvas == null || canvas.renderMode != RenderMode.WorldSpace ||
                     canvas.GetComponent<WindowManipulator>() != null ||
@@ -95,7 +136,12 @@ namespace CardboardXR.Demos
         void OnDestroy()
         {
             if (Instance == this)
+            {
                 Instance = null;
+                AICommandController.OpenRemoteDesktop = null;
+            }
+            if (m_AICommands != null)
+                m_AICommands.StatusChanged -= OnAIStatusChanged;
         }
 
         // Switches to the state, in an order that holds: hands first, since they need nothing else;

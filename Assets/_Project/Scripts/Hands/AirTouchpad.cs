@@ -27,10 +27,10 @@ namespace CardboardXR.Hands
         void Awake()
         {
             if (m_Tracker == null)
-                m_Tracker = FindObjectOfType<HandTracker>();
+                m_Tracker = FindAnyObjectByType<HandTracker>();
             if (m_Head == null)
             {
-                var head = FindObjectOfType<HeadPoseFusion>();
+                var head = FindAnyObjectByType<HeadPoseFusion>();
                 if (head != null)
                     m_Head = head.transform;
             }
@@ -82,6 +82,12 @@ namespace CardboardXR.Hands
                 return;
             var position = m_Head.TransformPoint(new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance));
             m_Surface.SetPositionAndRotation(position, m_Head.rotation);
+        }
+
+        public void SetVisible(bool visible)
+        {
+            if (m_Surface != null)
+                m_Surface.gameObject.SetActive(visible);
         }
 
         Vector2 ToRelative(Vector2 point)

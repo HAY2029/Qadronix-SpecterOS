@@ -28,7 +28,7 @@ namespace CardboardXR.Hands
             if (m_Window == null)
                 m_Window = transform as RectTransform;
             if (m_Tracker == null)
-                m_Tracker = FindObjectOfType<HandTracker>();
+                m_Tracker = FindAnyObjectByType<HandTracker>();
             if (m_Window != null)
                 m_ReferenceScale = m_Window.localScale;
             SessionLog.KeepTag("[Window]");

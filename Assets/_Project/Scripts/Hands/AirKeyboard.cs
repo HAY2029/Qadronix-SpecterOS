@@ -25,18 +25,36 @@ namespace CardboardXR.Hands
         {
             if (m_Head == null)
             {
-                var head = FindObjectOfType<HeadPoseFusion>();
+                var head = FindAnyObjectByType<HeadPoseFusion>();
                 if (head != null)
                     m_Head = head.transform;
             }
             m_KeyWidth = Mathf.Max(20f, m_KeyWidth);
-            m_Surface = M3.Canvas("Air Keyboard", transform, new Vector2(448f, 208f), m_Distance,
+            m_Surface = M3.Canvas("Air Keyboard", transform, new Vector2(448f, 252f), m_Distance,
                 M3Theme.SurfaceContainerHigh);
             m_Surface.gameObject.AddComponent<GazeCanvas>();
             BuildRow("QWERTYUIOP", 54f);
             BuildRow("ASDFGHJKL", 0f);
             BuildRow("ZXCVBNM", -54f);
+            BuildSpecialKeys();
             PositionSurface();
+        }
+
+        void BuildSpecialKeys()
+        {
+            var y = -102f;
+            M3.Button("Key Space", m_Surface, "Space", M3Button.Variant.Tonal, new Vector2(-102f, y),
+                () => OnKeyPressed?.Invoke(' '), width: 112f);
+            M3.Button("Key Backspace", m_Surface, "Backspace", M3Button.Variant.Tonal, new Vector2(30f, y),
+                () => OnKeyPressed?.Invoke('\b'), width: 112f);
+            M3.Button("Key Enter", m_Surface, "Enter", M3Button.Variant.Filled, new Vector2(162f, y),
+                () => OnKeyPressed?.Invoke('\n'), width: 76f);
+        }
+
+        public void SetVisible(bool visible)
+        {
+            if (m_Surface != null)
+                m_Surface.gameObject.SetActive(visible);
         }
 
         void BuildRow(string keys, float y)
