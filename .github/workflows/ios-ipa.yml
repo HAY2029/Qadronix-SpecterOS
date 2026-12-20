@@ -2,9 +2,10 @@
 # artifact, and attaches it to the tag's GitHub release. Unsigned: re-sign it with your own Apple ID
 # to install (AltStore, Sideloadly, ...).
 #
-# One-time setup: repo Settings > Secrets and variables > Actions, add UNITY_LICENSE (the contents of
-# a Unity .ulf), UNITY_EMAIL, and UNITY_PASSWORD. This workflow does not pass UNITY_SERIAL.
-# See https://game.ci/docs/github/activation
+# One-time setup: repo Settings > Secrets and variables > Actions, add UNITY_EMAIL and
+# UNITY_PASSWORD. As in the Android workflow, activate the Unity Personal seat directly in the
+# Unity container before building; this avoids game-ci/unity-builder deriving an invalid serial
+# from a Personal .ulf license file.
 #
 # Third-party actions are pinned to full commit SHAs (the comment is the tag it was resolved from).
 name: iOS IPA
@@ -18,22 +19,35 @@ on:
 jobs:
   unity-export:
     runs-on: ubuntu-latest
+    container:
+      image: unityci/editor:ubuntu-6000.6.8f1-ios-3
+      options: --user root --shm-size=1025m
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          lfs: true
 
-      - name: Check Unity license secrets
+      - name: Check Unity credentials
         env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         run: |
-          test -n "$UNITY_LICENSE" || { echo "::error::Set the UNITY_LICENSE Actions secret to the contents of a Unity .ulf file."; exit 1; }
           test -n "$UNITY_EMAIL" || { echo "::error::Set the UNITY_EMAIL Actions secret."; exit 1; }
           test -n "$UNITY_PASSWORD" || { echo "::error::Set the UNITY_PASSWORD Actions secret."; exit 1; }
 
-      # game-ci runs Unity in Docker and only passes its own env vars in, so write the version into
-      # ProjectSettings directly. The checkout is thrown away after the run; the tag pattern above
-      # guarantees three numbers.
+      - name: Activate Unity Personal seat
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          /opt/unity/Editor/Data/Resources/Licensing/Client/Unity.Licensing.Client \
+            --activate-all \
+            --include-personal \
+            --username "$UNITY_EMAIL" \
+            --password "$UNITY_PASSWORD"
+
+      # Write the tag version into ProjectSettings directly. The checkout is thrown away after the
+      # run; the tag pattern above guarantees three numbers.
       - name: Set version from tag
         if: startsWith(github.ref, 'refs/tags/')
         run: |
@@ -41,16 +55,15 @@ jobs:
           sed -i -E "s/^( *)bundleVersion: .*/\1bundleVersion: $VERSION/" ProjectSettings/ProjectSettings.asset
           grep -q "^ *bundleVersion: $VERSION\$" ProjectSettings/ProjectSettings.asset || { echo "::error::bundleVersion not set"; exit 1; }
 
-      - uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4
-        env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        with:
-          unityVersion: 6000.6.8f1
-          targetPlatform: iOS
-          buildMethod: ProjectBootstrap.StereoBuilder.BuildIos
-          allowDirtyBuild: true
+      - name: Build iOS Xcode project
+        run: |
+          mkdir -p Builds
+          /opt/unity/Editor/Unity \
+            -batchmode -nographics -quit \
+            -logFile /dev/stdout \
+            -projectPath "$GITHUB_WORKSPACE" \
+            -buildTarget iOS \
+            -executeMethod ProjectBootstrap.StereoBuilder.BuildIos
 
       # A build without ARKit still compiles and runs, just with no AR, so fail loudly here.
       - name: Check ARKit is in the Xcode project
