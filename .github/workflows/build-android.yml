@@ -23,11 +23,41 @@ jobs:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         run: |
-          /opt/unity/Editor/Data/Resources/Licensing/Client/Unity.Licensing.Client \
-            --activate-all \
-            --include-personal \
-            --username "$UNITY_EMAIL" \
-            --password "$UNITY_PASSWORD"
+          set -eu
+          test -n "$UNITY_EMAIL" || { echo "::error::Set the UNITY_EMAIL Actions secret."; exit 1; }
+          test -n "$UNITY_PASSWORD" || { echo "::error::Set the UNITY_PASSWORD Actions secret."; exit 1; }
+
+          license_file="$HOME/.config/unity3d/Unity/licenses/UnityEntitlementLicense.xml"
+          attempt=1
+          while [ "$attempt" -le 3 ]; do
+            echo "Activating Unity Personal seat (attempt $attempt/3)..."
+            if activation_output=$(/opt/unity/Editor/Data/Resources/Licensing/Client/Unity.Licensing.Client \
+              --activate-all \
+              --include-personal \
+              --username "$UNITY_EMAIL" \
+              --password "$UNITY_PASSWORD" 2>&1); then
+              activation_status=0
+            else
+              activation_status=$?
+            fi
+
+            printf '%s\n' "$activation_output" |
+              grep -E 'Activation processed successfully|Failed to update license file|Successfully updated UnityEntitlementLicense.xml|Status:|Details:' || true
+
+            if [ "$activation_status" -eq 0 ] &&
+              printf '%s\n' "$activation_output" | grep -Fq 'Successfully updated UnityEntitlementLicense.xml' &&
+              [ -s "$license_file" ]; then
+              echo "Unity Personal license verified at $license_file (HOME=$HOME)."
+              exit 0
+            fi
+
+            echo "::warning::Unity license activation did not produce a verified entitlement file."
+            attempt=$((attempt + 1))
+            [ "$attempt" -le 3 ] && sleep 5
+          done
+
+          echo "::error::Unity Personal activation failed or did not write a non-empty entitlement file under HOME=$HOME."
+          exit 1
 
       - name: Build Android APK
         run: |
