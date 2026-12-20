@@ -1,5 +1,5 @@
-using CardboardXR.Interaction;
 using System.Collections.Generic;
+using CardboardXR.Interaction;
 using CardboardXR.Stereo;
 using UnityEngine;
 using UnityEngine.UI;
@@ -40,7 +40,8 @@ namespace CardboardXR.Hands
     //   1. the palm's settings gear, while it shows, opens the settings panel;
     //   2. a button under the gaze is clicked, so panels work in every demo whatever it does with
     //      pinches (Orb Rush takes all of them during a round, and was swallowing the panel's);
-    //   3. the scene's demo (Handler) is asked, unless the settings panel is open;
+    //   3. a registered scene object, then the scene's demo (Handler), can take the pinch unless the
+    //      settings panel is open;
     //   4. something the hand's ray is on is picked up (6DoF);
     //   5. otherwise the gaze clicks what it's on, except a placed object in 6DoF, which only the
     //      hand takes, so looking at a cube and pinching elsewhere doesn't remove it by surprise.
