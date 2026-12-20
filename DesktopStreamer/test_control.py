@@ -37,6 +37,7 @@ class ControlProtocolTests(unittest.TestCase):
         self.assertEqual(parse_control_command("KEY esc"), ("KEY", "ESC"))
         self.assertEqual(parse_control_command("KEY backspace"), ("KEY", "BACKSPACE"))
         self.assertEqual(parse_control_command("KEY enter"), ("KEY", "ENTER"))
+        self.assertEqual(parse_control_command("KEY 7"), ("KEY", "7"))
         self.assertEqual(parse_control_command("TYPE_TEXT Hello World"), ("TYPE_TEXT", "Hello World"))
         self.assertEqual(parse_control_command("TYPE_TEXT Café 123"), ("TYPE_TEXT", "Café 123"))
         self.assertEqual(parse_control_command("TYPE_TEXT  "), ("TYPE_TEXT", " "))
@@ -79,12 +80,13 @@ class ControlProtocolTests(unittest.TestCase):
         execute_control_command("DOUBLE_CLICK", mouse)
         execute_control_command("SCROLL 120", mouse)
         execute_control_command("KEY esc", mouse)
+        execute_control_command("KEY 7", mouse)
         execute_control_command("KEY_COMBO win+d", mouse)
         execute_control_command("TYPE_TEXT Hello", mouse)
         self.assertEqual(mouse.calls, [
             ("move", 0.2, 0.3), ("down", "RIGHT"), ("up", "RIGHT"),
             ("click", "LEFT"), ("click", "RIGHT"), ("double",), ("scroll", 120),
-            ("key", "ESC"), ("combo", ("WIN",), "D"), ("text", "Hello"),
+            ("key", "ESC"), ("key", "7"), ("combo", ("WIN",), "D"), ("text", "Hello"),
         ])
 
 

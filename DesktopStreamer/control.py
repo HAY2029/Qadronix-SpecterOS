@@ -14,6 +14,7 @@ _KEYS = {
     "F4": 0x73,
 }
 _KEYS.update({chr(code): code for code in range(ord("A"), ord("Z") + 1)})
+_KEYS.update({str(digit): 0x30 + digit for digit in range(10)})
 
 
 def generate_pairing_code():

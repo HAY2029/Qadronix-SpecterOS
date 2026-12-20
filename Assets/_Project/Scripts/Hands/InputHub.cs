@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using CardboardXR.Stereo;
 using UnityEngine;
 
@@ -40,7 +39,7 @@ namespace CardboardXR.Hands
                 m_Touchpad.OnDrag += OnDrag;
             }
             if (m_Keyboard != null)
-                m_Keyboard.OnKeyPressed += OnKeyPressed;
+                m_Keyboard.OnCommand += OnKeyboardCommand;
         }
 
         void OnDisable()
@@ -51,7 +50,7 @@ namespace CardboardXR.Hands
                 m_Touchpad.OnDrag -= OnDrag;
             }
             if (m_Keyboard != null)
-                m_Keyboard.OnKeyPressed -= OnKeyPressed;
+                m_Keyboard.OnCommand -= OnKeyboardCommand;
         }
 
         void OnDestroy()
@@ -65,6 +64,10 @@ namespace CardboardXR.Hands
             m_Touchpad?.SetVisible(visible);
             m_Keyboard?.SetVisible(visible);
         }
+
+        public void SetKeyboardVisible(bool visible) => m_Keyboard?.SetVisible(visible);
+
+        public void ToggleKeyboard() => m_Keyboard?.SetVisible(!m_Keyboard.IsVisible);
 
         public static void RegisterRemoteControl(object owner, Func<string, bool> send, Action<bool> setControl, Func<bool> toggleDrag)
         {
@@ -117,20 +120,12 @@ namespace CardboardXR.Hands
 
         void OnDrag(Vector2 position)
         {
-            Debug.Log($"[Input] Touchpad drag at {position.x:F2}, {position.y:F2}");
-            SendRemoteCommand("MOUSE_MOVE " + position.x.ToString("F4", CultureInfo.InvariantCulture) + " " +
-                              (1f - position.y).ToString("F4", CultureInfo.InvariantCulture));
+            SendRemoteCommand(string.Format(System.Globalization.CultureInfo.InvariantCulture, "MOUSE_MOVE {0:F4} {1:F4}", position.x, 1f - position.y));
         }
 
-        void OnKeyPressed(char key)
+        void OnKeyboardCommand(string command)
         {
-            Debug.Log($"[Input] Key pressed: {(char.IsControl(key) ? (int)key : key)}");
-            if (key == '\b')
-                SendRemoteCommand("KEY backspace");
-            else if (key == '\n' || key == '\r')
-                SendRemoteCommand("KEY enter");
-            else
-                SendRemoteCommand("TYPE_TEXT " + key);
+            SendRemoteCommand(command);
         }
     }
 }
