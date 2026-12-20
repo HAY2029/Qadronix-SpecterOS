@@ -1,4 +1,5 @@
 using CardboardXR.Interaction;
+using System.Collections.Generic;
 using CardboardXR.Stereo;
 using UnityEngine;
 using UnityEngine.UI;
@@ -53,11 +54,27 @@ namespace CardboardXR.Hands
         public const float k_ClickLockoutSeconds = 0.35f;
 
         static IPinchHandler s_Claimed;
+        static readonly List<IPinchHandler> s_Registered = new();
         static float s_LastClick = float.NegativeInfinity;
 
         // The current scene's taker of pinches, or null. Demos set it on entering and DemoManager
         // clears it on leaving.
         public static IPinchHandler Handler { get; set; }
+
+        // Reusable scene objects, such as movable AR windows, can take a pinch when its gaze target
+        // belongs to them. They are checked before the scene-wide demo handler.
+        public static void Register(IPinchHandler handler)
+        {
+            if (handler != null && !s_Registered.Contains(handler))
+                s_Registered.Add(handler);
+        }
+
+        public static void Unregister(IPinchHandler handler)
+        {
+            if (ReferenceEquals(s_Claimed, handler))
+                End();
+            s_Registered.Remove(handler);
+        }
 
         // The order, pure, for testing. demoTakes is asked only once it's the demo's turn. lockedOut:
         // a click was too recent, so what would click does nothing.
@@ -87,7 +104,7 @@ namespace CardboardXR.Hands
             var now = Time.unscaledTime;
             var lockedOut = now - s_LastClick < k_ClickLockoutSeconds;
             var route = Order(!lockedOut && SettingsSummoner.TryConsumePinch(), SettingsSummoner.IsPanelOpen, IsButton(target),
-                handler != null ? () => handler.TryBeginPinch(target, source) : null,
+                () => TryRegistered(target, source, handler),
                 canGrab, source == PinchSource.Hand && target != null && target.GetComponentInParent<PlacedObject>() != null, lockedOut);
             if (route is PinchRoute.Settings or PinchRoute.Button or PinchRoute.Click)
                 s_LastClick = now;
@@ -101,7 +118,8 @@ namespace CardboardXR.Hands
                     gaze.TriggerUp();
                     break;
                 case PinchRoute.Demo:
-                    s_Claimed = handler;
+                    if (s_Claimed == null)
+                        s_Claimed = handler;
                     break;
                 case PinchRoute.Ignored when lockedOut:
                     Debug.Log($"[Pinch] {source} pinch {(now - s_LastClick) * 1000f:F0} ms after the last click: taken as the same pinch, ignored");
@@ -112,6 +130,25 @@ namespace CardboardXR.Hands
                     break;
             }
             return route;
+        }
+
+        static bool TryRegistered(GameObject target, PinchSource source, IPinchHandler fallback)
+        {
+            for (var i = s_Registered.Count - 1; i >= 0; i--)
+            {
+                var handler = s_Registered[i];
+                if (handler != null && handler.TryBeginPinch(target, source))
+                {
+                    s_Claimed = handler;
+                    return true;
+                }
+            }
+            if (fallback != null && fallback.TryBeginPinch(target, source))
+            {
+                s_Claimed = fallback;
+                return true;
+            }
+            return false;
         }
 
         // The pinch opened, or its hand was lost: ends a demo's claim on it.
