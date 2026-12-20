@@ -15,8 +15,6 @@ namespace CardboardXR.Hands
         [SerializeField] Transform m_Head;
         [SerializeField] Vector2 m_HeadOffset = new(0f, -0.2f);
         [SerializeField, Min(0.25f)] float m_Distance = 0.85f;
-        [SerializeField, Min(1f)] float m_KeyWidth = 48f;
-
         RectTransform m_Surface;
         readonly Dictionary<string, M3Button> m_ModifierButtons = new();
         bool m_Shift, m_Ctrl, m_Alt, m_Win;
@@ -46,7 +44,7 @@ namespace CardboardXR.Hands
             AddModifier(top, "Ctrl", "CTRL", -252);
             AddModifier(top, "Alt", "ALT", -168);
             AddModifier(top, "Win", "WIN", -84);
-            AddKey(top, "Minimize", "Hide", 220, 74, () => SetVisible(false));
+            AddKey(top, "Minimize", "Hide", 220, 74, 74, () => SetVisible(false));
 
             BuildRow("1234567890", 96, 48);
             BuildRow("QWERTYUIOP", 42, 48);
