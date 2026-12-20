@@ -15,11 +15,13 @@ namespace CardboardXR.Hands
         const string k_Endpoint = "https://api.groq.com/openai/v1/chat/completions";
         const string k_SystemPrompt =
             "You are an AR command controller. Convert the user's request into one action and respond with JSON only, " +
-            "with this shape: {\"action\":\"resize_window|move_window|switch_background|open_remote_desktop|enable_remote_control|toggle_drag_lock|send_shortcut|unknown\",\"parameters\":{...}}. " +
+            "with this shape: {\"action\":\"resize_window|move_window|switch_background|recenter_window|snap_window|open_remote_desktop|enable_remote_control|toggle_drag_lock|send_shortcut|unknown\",\"parameters\":{...}}. " +
             "Use resize_window with {\"factor\":number}; the factor is the desired window scale from 0.5 to 2.5. " +
             "Use move_window with {\"x\":number,\"y\":number,\"z\":number}; offsets are small world-space meters. " +
             "Use switch_background with {\"mode\":\"passthrough\"} or {\"mode\":\"virtual\"}. " +
-            "The parameters object always contains factor,x,y,z,mode,shortcut; use 0 or empty string for unused values. " +
+            "The parameters object always contains factor,x,y,z,mode,shortcut,snap_position; use 0 or empty string for unused values. " +
+            "Use recenter_window to place the target window directly in front of the user's current view. " +
+            "Use snap_window with snap_position center,left,right,near,or far; near means move closer and far means move farther. " +
             "Use open_remote_desktop, enable_remote_control, and toggle_drag_lock without extra values. " +
             "Use send_shortcut with {\"shortcut\":\"alt+tab|win+d|ctrl+c|ctrl+v|alt+f4|esc\"}. " +
             "If the request does not clearly match an action, use unknown and an empty parameters object.";
@@ -136,6 +138,25 @@ namespace CardboardXR.Hands
                         return Result("Move requested with an offset larger than 0.75 m");
                     m_Window.MoveBy(offset);
                     return Result($"Window moved by {offset}");
+
+                case "recenter_window":
+                    if (m_Window == null)
+                        m_Window = FindAnyObjectByType<WindowManipulator>();
+                    if (m_Window == null)
+                        return Result("Recenter requested, but no WindowManipulator is available");
+                    m_Window.RecenterInFrontOfUser();
+                    return Result("Window recentered in front of you");
+
+                case "snap_window":
+                    if (m_Window == null)
+                        m_Window = FindAnyObjectByType<WindowManipulator>();
+                    if (m_Window == null)
+                        return Result("Snap requested, but no WindowManipulator is available");
+                    if (!Enum.TryParse(parameters.snap_position, true, out WindowSnapPosition snapPosition) ||
+                        !Enum.IsDefined(typeof(WindowSnapPosition), snapPosition))
+                        return Result("Snap position must be center, left, right, near, or far");
+                    m_Window.SnapTo(snapPosition);
+                    return Result($"Window snapping to {snapPosition}");
 
                 case "switch_background":
                     if (m_Background == null)
@@ -341,12 +362,12 @@ namespace CardboardXR.Hands
                     required = new[] { "action", "parameters" },
                     properties = new DecisionProperties
                     {
-                        action = new EnumSchema { type = "string", @enum = new[] { "resize_window", "move_window", "switch_background", "open_remote_desktop", "enable_remote_control", "toggle_drag_lock", "send_shortcut", "unknown" } },
+                        action = new EnumSchema { type = "string", @enum = new[] { "resize_window", "move_window", "switch_background", "recenter_window", "snap_window", "open_remote_desktop", "enable_remote_control", "toggle_drag_lock", "send_shortcut", "unknown" } },
                         parameters = new ParametersSchema
                         {
                             type = "object",
                             additionalProperties = false,
-                            required = new[] { "factor", "x", "y", "z", "mode", "shortcut" },
+                            required = new[] { "factor", "x", "y", "z", "mode", "shortcut", "snap_position" },
                             properties = new ParameterProperties
                             {
                                 factor = new TypeSchema { type = "number" },
@@ -355,6 +376,7 @@ namespace CardboardXR.Hands
                                 z = new TypeSchema { type = "number" },
                                 mode = new EnumSchema { type = "string", @enum = new[] { "passthrough", "virtual", "" } },
                                 shortcut = new EnumSchema { type = "string", @enum = new[] { "alt+tab", "win+d", "ctrl+c", "ctrl+v", "alt+f4", "esc", "" } },
+                                snap_position = new EnumSchema { type = "string", @enum = new[] { "center", "left", "right", "near", "far", "" } },
                             },
                         },
                     },
@@ -426,6 +448,7 @@ namespace CardboardXR.Hands
             public TypeSchema z;
             public EnumSchema mode;
             public EnumSchema shortcut;
+            public EnumSchema snap_position;
         }
 
         [Serializable]
@@ -475,6 +498,7 @@ namespace CardboardXR.Hands
             public float z;
             public string mode;
             public string shortcut;
+            public string snap_position;
         }
 
         [Serializable]

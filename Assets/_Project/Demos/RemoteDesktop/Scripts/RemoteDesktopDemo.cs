@@ -165,8 +165,10 @@ namespace CardboardXR.Demos.RemoteDesktop
                 () => SendControl("KEY_COMBO alt+f4"), width: 96f);
             M3.Button("Escape", m_Panel, "Esc", M3Button.Variant.Text, new Vector2(70f, -128f),
                 () => SendControl("KEY esc"), width: 96f);
+            M3.Button("Recenter Window", m_Panel, "Recenter Window", M3Button.Variant.Tonal,
+                new Vector2(-125f, -168f), RecenterWindow, "my_location", 205f);
             m_InputPanelsButton = M3.Button("Keyboard Pad", m_Panel, "Keyboard / Pad: Off", M3Button.Variant.Filled,
-                new Vector2(0f, -168f), ToggleInputPanels, "keyboard", 220f);
+                new Vector2(125f, -168f), ToggleInputPanels, "keyboard", 205f);
             WorldUi.PlaceInFront(m_Panel, head, distance, -32f);
         }
 
@@ -217,6 +219,11 @@ namespace CardboardXR.Demos.RemoteDesktop
             InputHub.Instance?.SetPanelsVisible(m_InputPanelsVisible);
             m_InputPanelsButton.Text = m_InputPanelsVisible ? "Keyboard / Pad: On" : "Keyboard / Pad: Off";
             Debug.Log($"[RemoteDesktop] Air keyboard and touchpad {(m_InputPanelsVisible ? "shown" : "hidden")}");
+        }
+
+        void RecenterWindow()
+        {
+            m_ScreenManipulator?.RecenterInFrontOfUser();
         }
 
         bool ToggleDragLock()
