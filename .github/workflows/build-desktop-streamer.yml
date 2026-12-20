@@ -1,0 +1,48 @@
+name: Build Windows Desktop Streamer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "DesktopStreamer/**"
+      - ".github/workflows/build-desktop-streamer.yml"
+
+jobs:
+  build:
+    name: Build Windows executable
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: DesktopStreamer/requirements.txt
+
+      - name: Install dependencies
+        working-directory: DesktopStreamer
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller
+
+      - name: Run streamer tests
+        working-directory: DesktopStreamer
+        run: python -m unittest -v test_protocol.py
+
+      - name: Build executable
+        working-directory: DesktopStreamer
+        run: |
+          python -m PyInstaller --noconsole --onefile --name CardboardXR-Desktop-Streamer app.py
+
+      - name: Upload Windows executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: CardboardXR-Desktop-Streamer-Windows
+          path: DesktopStreamer/dist/CardboardXR-Desktop-Streamer.exe
+          if-no-files-found: error
+          retention-days: 14

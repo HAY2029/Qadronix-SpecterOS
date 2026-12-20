@@ -77,3 +77,8 @@ __pycache__/
 *.pyc
 .venv/
 
+# Desktop Streamer build output
+/DesktopStreamer/build/
+/DesktopStreamer/dist/
+/DesktopStreamer/*.spec
+
