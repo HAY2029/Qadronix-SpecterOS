@@ -3,7 +3,8 @@
 # to install (AltStore, Sideloadly, ...).
 #
 # One-time setup: repo Settings > Secrets and variables > Actions, add UNITY_LICENSE (the contents of
-# a Unity .ulf), UNITY_EMAIL and UNITY_PASSWORD. See https://game.ci/docs/github/activation
+# a Unity .ulf). This workflow intentionally uses the license file and does not pass UNITY_SERIAL.
+# See https://game.ci/docs/github/activation
 #
 # Third-party actions are pinned to full commit SHAs (the comment is the tag it was resolved from).
 name: iOS IPA
@@ -20,6 +21,12 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      - name: Check Unity license secret
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        run: |
+          test -n "$UNITY_LICENSE" || { echo "::error::Set the UNITY_LICENSE Actions secret to the contents of a Unity .ulf file."; exit 1; }
+
       # game-ci runs Unity in Docker and only passes its own env vars in, so write the version into
       # ProjectSettings directly. The checkout is thrown away after the run; the tag pattern above
       # guarantees three numbers.
@@ -33,8 +40,6 @@ jobs:
       - uses: game-ci/unity-builder@4423ee75828dff56037d1d1cfdac6b68e3a6ba00 # v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           unityVersion: 6000.6.8f1
           targetPlatform: iOS
