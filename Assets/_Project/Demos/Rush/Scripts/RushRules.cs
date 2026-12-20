@@ -44,6 +44,8 @@ namespace CardboardXR.Demos.Rush
         // Consecutive orbs land at least this far apart, so the hand has somewhere to go.
         public const float k_MinStep = 0.06f;
         public const float k_RoundSeconds = 60f;
+        public const float k_WaveSeconds = 15f;
+        public const int k_Waves = 4;
         public const int k_Perfect = 100;
         public const int k_Good = 50;
         public const int k_MaxMultiplier = 4;

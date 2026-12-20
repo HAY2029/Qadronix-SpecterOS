@@ -43,6 +43,7 @@ namespace CardboardXR.Demos.Rush
         [SerializeField] Material m_OrbMaterial;
         [SerializeField] Material m_HaloMaterial;
         [SerializeField] Material m_RailMaterial;
+        [SerializeField] Material m_ImpactMaterial;
 
         enum State
         {
@@ -68,6 +69,7 @@ namespace CardboardXR.Demos.Rush
         int m_Spawned;
 
         int m_Score;
+        int m_Wave = 1;
         int m_Combo;
         int m_BestCombo;
         int m_Perfects;
@@ -90,6 +92,9 @@ namespace CardboardXR.Demos.Rush
         AudioClip m_PerfectSound;
         AudioClip m_GoodSound;
         AudioClip m_MissSound;
+        ParticleSystem m_ImpactParticles;
+        Vector3 m_HudBasePosition;
+        float m_ShakeStrength;
 
         public override void OnDemoEnter(CoreServices core)
         {
@@ -105,6 +110,7 @@ namespace CardboardXR.Demos.Rush
             m_RingMaterial.SetFloat("_Outline", 0f);
             m_RingMaterial.SetColor("_OutlineColor", Color.clear);
             BuildSounds();
+            BuildImpactParticles();
             BuildMenu();
             BuildHud();
             BuildPauseMenu();
@@ -158,6 +164,7 @@ namespace CardboardXR.Demos.Rush
             Follow();
             var elapsed = m_Clock - m_RoundStart;
             var progress = elapsed / RushRules.k_RoundSeconds;
+            m_Wave = Mathf.Min(RushRules.k_Waves, Mathf.FloorToInt(elapsed / RushRules.k_WaveSeconds) + 1);
             if (elapsed < RushRules.k_RoundSeconds && m_Clock >= m_NextSpawn)
             {
                 Spawn(progress);
@@ -186,6 +193,8 @@ namespace CardboardXR.Demos.Rush
 
             m_Random = new System.Random();
             m_LastSpot = Vector2.zero;
+            m_Wave = 1;
+            m_ShakeStrength = 0f;
             m_Score = m_Combo = m_BestCombo = m_Perfects = m_Goods = m_Misses = m_Spawned = 0;
             m_RoundStart = m_Clock;
             // A moment to get ready before the first orb.
@@ -195,7 +204,8 @@ namespace CardboardXR.Demos.Rush
             M3Fade.Hide(m_PauseMenu.gameObject);
             M3Fade.Show(m_Hud.gameObject);
             m_Hud.SetParent(m_Track, false);
-            m_Hud.SetLocalPositionAndRotation(new Vector3(0f, 0.45f, k_HudDistance), Quaternion.identity);
+            m_HudBasePosition = new Vector3(0f, 0.45f, k_HudDistance);
+            m_Hud.SetLocalPositionAndRotation(m_HudBasePosition, Quaternion.identity);
             Debug.Log("[Rush] Round started");
         }
 
@@ -280,7 +290,7 @@ namespace CardboardXR.Demos.Rush
                     var judgement = RushRules.Judge(distance);
                     if (judgement != Judgement.None)
                     {
-                        Score(judgement, distance);
+                        Score(judgement, distance, m_Track.TransformPoint(orb.LocalPosition));
                         orb.Hit();
                         continue;
                     }
@@ -289,6 +299,8 @@ namespace CardboardXR.Demos.Rush
                 {
                     m_Misses++;
                     m_Combo = 0;
+                    Burst(m_Track.TransformPoint(orb.LocalPosition), new Color(0.45f, 0.5f, 0.65f), 5);
+                    Shake(0.012f);
                     orb.Miss();
                     Play(m_MissSound, 0.5f);
                     Callout("Miss", M3Theme.OnSurfaceVariant);
@@ -296,7 +308,7 @@ namespace CardboardXR.Demos.Rush
             }
         }
 
-        void Score(Judgement judgement, float distance)
+        void Score(Judgement judgement, float distance, Vector3 worldPosition)
         {
             m_Score += RushRules.Points(judgement, m_Combo);
             m_Combo++;
@@ -306,12 +318,16 @@ namespace CardboardXR.Demos.Rush
                 m_Perfects++;
                 Play(m_PerfectSound, 0.8f);
                 Callout("Perfect", M3Theme.Primary);
+                Burst(worldPosition, k_OrbColors[(m_Perfects + m_Goods) % k_OrbColors.Length], 14);
+                Shake(0.008f);
             }
             else
             {
                 m_Goods++;
                 Play(m_GoodSound, 0.7f);
                 Callout("Good", new Color(1f, 0.9f, 0.4f));
+                Burst(worldPosition, new Color(1f, 0.55f, 0.25f), 9);
+                Shake(0.006f);
             }
             if (m_Perfects + m_Goods <= 3 || (m_Perfects + m_Goods) % 10 == 0)
                 Debug.Log($"[Rush] {judgement} at {distance * 100f:F0} cm; combo {m_Combo}, score {m_Score}");
@@ -333,9 +349,9 @@ namespace CardboardXR.Demos.Rush
             Debug.Log($"[Rush] Round over: score {m_Score}{(newBest ? " (new best)" : "")}, {m_Perfects} perfect, {m_Goods} good, " +
                       $"{m_Misses} missed of {total}, accuracy {accuracy:F0}%, best combo {m_BestCombo}");
             M3Fade.Hide(m_Hud.gameObject);
-            m_MenuTitle.text = newBest ? "New best!" : "Round over";
+            m_MenuTitle.text = newBest ? "New best!" : "Arena complete";
             m_MenuBody.text = $"Score {m_Score}   (best {m_Best})\n" +
-                              $"{m_Perfects} perfect, {m_Goods} good, {m_Misses} missed\n" +
+                              $"Reached wave {RushRules.k_Waves}: {m_Perfects} perfect, {m_Goods} good, {m_Misses} missed\n" +
                               $"Accuracy {accuracy:F0}%   Best combo {m_BestCombo}";
             m_Start.Text = "Play again";
             PlaceMenu();
@@ -481,8 +497,8 @@ namespace CardboardXR.Demos.Rush
         void ShowMenu()
         {
             m_State = State.Menu;
-            m_MenuTitle.text = "Orb Rush";
-            m_MenuBody.text = "Orbs fly toward you: hit them with your hand as they reach the rings.\n" +
+            m_MenuTitle.text = "Neon Arena";
+            m_MenuBody.text = "Strike neon targets as they rush toward you. Four waves get faster.\n" +
                               "Face the way you want to play, then press Start.\n" +
                               $"Best score {m_Best}";
             m_Start.Text = "Start";
@@ -503,7 +519,7 @@ namespace CardboardXR.Demos.Rush
         // The start and results dialog. While the floor is being found, Start waits, saying so.
         void BuildMenu()
         {
-            m_Menu = Dialog("Rush Menu", new Vector2(480f, 268f), "Orb Rush", out m_MenuBody);
+            m_Menu = Dialog("Neon Arena Menu", new Vector2(480f, 268f), "Neon Arena", out m_MenuBody);
             m_MenuTitle = m_Menu.Find("Headline").GetComponent<TMP_Text>();
             // At the right.
             const float width = 180f;
@@ -529,7 +545,10 @@ namespace CardboardXR.Demos.Rush
         {
             var left = Mathf.Max(0f, RushRules.k_RoundSeconds - elapsed);
             var multiplier = RushRules.Multiplier(m_Combo);
-            m_HudText.text = $"{m_Score}    Combo {m_Combo}{(multiplier > 1 ? $" ×{multiplier}" : "")}    0:{Mathf.CeilToInt(left):00}";
+            m_HudText.text = $"WAVE {m_Wave}/{RushRules.k_Waves}    {m_Score}    COMBO x{multiplier} ({m_Combo})    0:{Mathf.CeilToInt(left):00}";
+            m_ShakeStrength = Mathf.MoveTowards(m_ShakeStrength, 0f, Time.deltaTime * 0.04f);
+            if (m_Hud != null)
+                m_Hud.localPosition = m_HudBasePosition + (m_ShakeStrength > 0f ? Random.insideUnitSphere * m_ShakeStrength : Vector3.zero);
             if (Time.time > m_CalloutUntil && m_Callout.text.Length > 0)
                 m_Callout.text = "";
         }
@@ -539,6 +558,49 @@ namespace CardboardXR.Demos.Rush
             m_Callout.text = text;
             m_Callout.color = color;
             m_CalloutUntil = Time.time + 0.5f;
+        }
+
+        void Shake(float strength) => m_ShakeStrength = Mathf.Max(m_ShakeStrength, strength);
+
+        void BuildImpactParticles()
+        {
+            var particles = new GameObject("Neon Impact Particles");
+            particles.transform.SetParent(transform, false);
+            m_ImpactParticles = particles.AddComponent<ParticleSystem>();
+            var main = m_ImpactParticles.main;
+            main.duration = 1f;
+            main.loop = false;
+            main.playOnAwake = false;
+            main.startLifetime = 0.38f;
+            main.startSpeed = 0.35f;
+            main.startSize = 0.025f;
+            main.maxParticles = 96;
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            var emission = m_ImpactParticles.emission;
+            emission.enabled = false;
+            var renderer = particles.GetComponent<ParticleSystemRenderer>();
+            renderer.sharedMaterial = m_ImpactMaterial != null ? m_ImpactMaterial : m_HaloMaterial;
+            m_ImpactParticles.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+        }
+
+        void Burst(Vector3 position, Color color, int count)
+        {
+            if (m_ImpactParticles == null)
+                return;
+            if (!m_ImpactParticles.isPlaying)
+                m_ImpactParticles.Play();
+            for (var i = 0; i < count; i++)
+            {
+                var emit = new ParticleSystem.EmitParams
+                {
+                    position = position,
+                    velocity = Random.onUnitSphere * Random.Range(0.2f, 0.55f),
+                    startColor = color,
+                    startSize = Random.Range(0.015f, 0.035f),
+                    startLifetime = Random.Range(0.22f, 0.4f),
+                };
+                m_ImpactParticles.Emit(emit, 1);
+            }
         }
 
         void PlaceMenu() => PlaceInFront(m_Menu);

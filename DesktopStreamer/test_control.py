@@ -1,0 +1,54 @@
+"""Tests for the newline-delimited remote mouse-control protocol."""
+
+import unittest
+
+from control import execute_control_command, parse_control_command
+
+
+class ControlProtocolTests(unittest.TestCase):
+    def test_normalized_move(self):
+        self.assertEqual(parse_control_command("MOUSE_MOVE 0.25 0.75\n"), ("MOUSE_MOVE", 0.25, 0.75))
+
+    def test_default_and_explicit_mouse_buttons(self):
+        self.assertEqual(parse_control_command("MOUSE_DOWN"), ("MOUSE_DOWN", "LEFT"))
+        self.assertEqual(parse_control_command("MOUSE_UP right"), ("MOUSE_UP", "RIGHT"))
+
+    def test_click_and_scroll_commands(self):
+        self.assertEqual(parse_control_command("CLICK_LEFT"), ("CLICK_LEFT",))
+        self.assertEqual(parse_control_command("CLICK_RIGHT"), ("CLICK_RIGHT",))
+        self.assertEqual(parse_control_command("DOUBLE_CLICK"), ("DOUBLE_CLICK",))
+        self.assertEqual(parse_control_command("SCROLL -120"), ("SCROLL", -120))
+
+    def test_invalid_coordinates_and_commands_are_rejected(self):
+        for command in ("MOUSE_MOVE -0.1 0.5", "MOUSE_MOVE 0.5 1.1", "MOUSE_MOVE nan 0", "CLICK_MIDDLE", "SCROLL 0"):
+            with self.subTest(command=command), self.assertRaises(ValueError):
+                parse_control_command(command)
+
+    def test_commands_dispatch_to_controller(self):
+        class FakeMouse:
+            def __init__(self):
+                self.calls = []
+
+            def move(self, x, y): self.calls.append(("move", x, y))
+            def button_down(self, button): self.calls.append(("down", button))
+            def button_up(self, button): self.calls.append(("up", button))
+            def click(self, button): self.calls.append(("click", button))
+            def double_click(self): self.calls.append(("double",))
+            def scroll(self, amount): self.calls.append(("scroll", amount))
+
+        mouse = FakeMouse()
+        self.assertEqual(execute_control_command("MOUSE_MOVE 0.2 0.3", mouse), "OK MOUSE_MOVE")
+        execute_control_command("MOUSE_DOWN RIGHT", mouse)
+        execute_control_command("MOUSE_UP RIGHT", mouse)
+        execute_control_command("CLICK_LEFT", mouse)
+        execute_control_command("CLICK_RIGHT", mouse)
+        execute_control_command("DOUBLE_CLICK", mouse)
+        execute_control_command("SCROLL 120", mouse)
+        self.assertEqual(mouse.calls, [
+            ("move", 0.2, 0.3), ("down", "RIGHT"), ("up", "RIGHT"),
+            ("click", "LEFT"), ("click", "RIGHT"), ("double",), ("scroll", 120),
+        ])
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

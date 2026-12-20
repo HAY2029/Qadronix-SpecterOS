@@ -1,7 +1,9 @@
 # CardboardXR Desktop Streamer
 
 Runs a small Windows server that captures one monitor and streams it to the
-CardboardXR Remote Desktop demo over the local network.
+CardboardXR Remote Desktop demo over the local network. It also offers an
+optional mouse-control channel. The headset starts in **view only** mode; a
+user must switch to **Full control** in the Remote Desktop panel to send input.
 
 ## Run from source
 
@@ -10,11 +12,32 @@ CardboardXR Remote Desktop demo over the local network.
 3. Confirm the viewer and Windows PC are on the same network.
 4. Use the shown IP address and port in the CardboardXR app.
 
-The default TCP port is `7890`.
+The default TCP ports are:
+
+- `7890/TCP` — length-prefixed JPEG screen frames.
+- `7891/TCP` — newline-delimited mouse commands and acknowledgements.
+
+Allow inbound TCP ports 7890 and 7891 through Windows Defender Firewall on the
+private network profile. The PC and headset must be on the same LAN. The
+streamer binds to all network interfaces; only enable Full control on a LAN you
+trust, because any reachable client that connects to port 7891 can move and
+click the Windows desktop.
+
+An administrator can add the private-profile firewall rule from PowerShell:
+
+```powershell
+New-NetFirewallRule -DisplayName "CardboardXR Desktop Streamer" -Direction Inbound -Protocol TCP -LocalPort 7890,7891 -Action Allow -Profile Private
+```
+
+Control commands include `MOUSE_MOVE x y` (normalized coordinates from 0 to 1),
+`MOUSE_DOWN`, `MOUSE_UP`, `CLICK_LEFT`, `CLICK_RIGHT`, `DOUBLE_CLICK`, and
+`SCROLL amount`. Coordinates map to the Windows virtual desktop, including
+multi-monitor layouts.
 
 ## Build a standalone Windows executable
 
-Run `build_windows.bat`. The executable will be created at:
+Run `build_windows.bat` from a Windows machine with Python 3. The script installs
+the pinned requirements and PyInstaller, then creates the executable at:
 
 ```text
 dist\CardboardXR-Desktop-Streamer.exe

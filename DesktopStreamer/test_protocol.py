@@ -87,9 +87,12 @@ class FramingTests(unittest.TestCase):
 class LoopbackStreamTests(unittest.TestCase):
     def setUp(self):
         self.port = free_port()
+        self.control_port = free_port()
+        while self.control_port == self.port:
+            self.control_port = free_port()
         self.streamer = DesktopStreamer(
-            port=self.port, monitor_index=1, target_fps=30,
-            quality=60, scale=0.5,
+            port=self.port, control_port=self.control_port, monitor_index=1,
+            target_fps=30, quality=60, scale=0.5,
         )
 
     def tearDown(self):

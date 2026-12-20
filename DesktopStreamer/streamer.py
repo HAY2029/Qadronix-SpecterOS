@@ -9,9 +9,11 @@ from collections import deque
 import mss
 from PIL import Image
 
+from control import WindowsMouseController, execute_control_command
 from protocol import MAX_FRAME_SIZE, encode_frame
 
 DEFAULT_PORT = 7890
+DEFAULT_CONTROL_PORT = 7891
 DEFAULT_FPS = 25
 DEFAULT_QUALITY = 65
 DEFAULT_SCALE = 0.75
@@ -55,6 +57,7 @@ class DesktopStreamer:
     def __init__(
         self,
         port=DEFAULT_PORT,
+        control_port=DEFAULT_CONTROL_PORT,
         monitor_index=1,
         target_fps=DEFAULT_FPS,
         quality=DEFAULT_QUALITY,
@@ -62,6 +65,10 @@ class DesktopStreamer:
     ):
         if not (1 <= int(port) <= 65535):
             raise ValueError("port must be 1-65535")
+        if not (1 <= int(control_port) <= 65535):
+            raise ValueError("control_port must be 1-65535")
+        if int(control_port) == int(port):
+            raise ValueError("control_port must differ from the video port")
         if not (MIN_FPS <= target_fps <= MAX_FPS):
             raise ValueError("target_fps must be %d-%d" % (MIN_FPS, MAX_FPS))
         if not (MIN_QUALITY <= quality <= MAX_QUALITY):
@@ -72,6 +79,7 @@ class DesktopStreamer:
             raise ValueError("scale must be one of %s" % (VALID_SCALES,))
 
         self.port = int(port)
+        self.control_port = int(control_port)
         self.monitor_index = int(monitor_index)
         self.target_fps = int(target_fps)
         self.quality = int(quality)
@@ -85,9 +93,14 @@ class DesktopStreamer:
         self._error = None
 
         self._thread = None
+        self._control_thread = None
         self._stop_event = threading.Event()
         self._server_sock = None
         self._client_sock = None
+        self._control_server_sock = None
+        self._control_client_sock = None
+        self._control_state = "stopped"
+        self._control_error = None
 
     # ------------------------------------------------------------------ state
 
@@ -115,6 +128,8 @@ class DesktopStreamer:
                 "fps": self._fps,
                 "frame_kb": self._frame_kb,
                 "error": self._error,
+                "control_state": self._control_state,
+                "control_error": self._control_error,
             }
 
     @property
@@ -160,6 +175,10 @@ class DesktopStreamer:
             target=self._run, name="CardboardXR-Streamer", daemon=True
         )
         self._thread.start()
+        self._control_thread = threading.Thread(
+            target=self._run_control, name="CardboardXR-Mouse-Control", daemon=True
+        )
+        self._control_thread.start()
 
     def stop(self, timeout=3.0):
         """Stop the server thread and release all resources."""
@@ -167,16 +186,22 @@ class DesktopStreamer:
         with self._lock:
             server = self._server_sock
             client = self._client_sock
-        for sock in (client, server):
+            control_server = self._control_server_sock
+            control_client = self._control_client_sock
+        for sock in (client, server, control_client, control_server):
             if sock is not None:
                 try:
                     sock.close()
                 except OSError:
                     pass
         thread = self._thread
+        control_thread = self._control_thread
         if thread is not None and thread is not threading.current_thread():
             thread.join(timeout)
+        if control_thread is not None and control_thread is not threading.current_thread():
+            control_thread.join(timeout)
         self._thread = None
+        self._control_thread = None
         with self._lock:
             self._server_sock = None
             self._client_sock = None
@@ -184,6 +209,83 @@ class DesktopStreamer:
             self._client_ip = None
             self._fps = 0.0
             self._frame_kb = 0.0
+            self._control_server_sock = None
+            self._control_client_sock = None
+            self._control_state = "stopped"
+            self._control_error = None
+
+    def _run_control(self):
+        server = None
+        try:
+            controller = WindowsMouseController()
+            server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            server.bind(("0.0.0.0", self.control_port))
+            server.listen(1)
+            server.settimeout(0.2)
+            with self._lock:
+                self._control_server_sock = server
+                self._control_state = "waiting"
+                self._control_error = None
+
+            while not self._stop_event.is_set():
+                try:
+                    client, address = server.accept()
+                except socket.timeout:
+                    continue
+                except OSError:
+                    if self._stop_event.is_set():
+                        break
+                    raise
+
+                try:
+                    with client:
+                        client.settimeout(0.5)
+                        with self._lock:
+                            self._control_client_sock = client
+                            self._control_state = "connected"
+                        pending = b""
+                        while not self._stop_event.is_set():
+                            try:
+                                data = client.recv(1024)
+                            except socket.timeout:
+                                continue
+                            if not data:
+                                break
+                            pending += data
+                            if len(pending) > 4096:
+                                client.sendall(b"ERR command too long\n")
+                                break
+                            while b"\n" in pending:
+                                raw, pending = pending.split(b"\n", 1)
+                                try:
+                                    command = raw.decode("ascii")
+                                    response = execute_control_command(command, controller)
+                                    client.sendall((response + "\n").encode("ascii"))
+                                except (UnicodeDecodeError, ValueError, OSError) as exc:
+                                    client.sendall(("ERR " + str(exc).replace("\n", " ") + "\n").encode("ascii", "replace"))
+                except OSError:
+                    pass
+                finally:
+                    with self._lock:
+                        if self._control_client_sock is client:
+                            self._control_client_sock = None
+                        if not self._stop_event.is_set():
+                            self._control_state = "waiting"
+        except Exception as exc:  # noqa: BLE001 - report control startup/runtime failures
+            if not self._stop_event.is_set():
+                with self._lock:
+                    self._control_state = "error"
+                    self._control_error = str(exc)
+        finally:
+            if server is not None:
+                try:
+                    server.close()
+                except OSError:
+                    pass
+            with self._lock:
+                if self._control_server_sock is server:
+                    self._control_server_sock = None
 
     # ------------------------------------------------------------ worker loop
 

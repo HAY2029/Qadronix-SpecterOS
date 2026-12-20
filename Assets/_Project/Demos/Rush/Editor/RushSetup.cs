@@ -14,10 +14,10 @@ namespace ProjectBootstrap
         public override DemoCatalog.Entry Entry => new()
         {
             Id = "rush",
-            Title = "Orb Rush",
-            Description = "Orbs fly toward you: hit them with your hand as they reach the rings. One hand, a minute a round, getting faster.",
-            Tagline = "Hit the incoming orbs with your hand",
-            Icon = "bolt",
+            Title = "Neon Arena",
+            Description = "Strike glowing targets as they fly toward you. Four waves get faster; build a combo in a one-minute round.",
+            Tagline = "Strike the incoming neon targets",
+            Icon = "sports_esports",
             Tint = new Color(0.12f, 0.55f, 0.62f),
             Requirements = new DemoRequirements { SixDof = Need.On, Passthrough = Need.Off, Hands = Need.On },
         };
@@ -36,6 +36,7 @@ namespace ProjectBootstrap
             serializedDemo.FindProperty("m_OrbMaterial").objectReferenceValue = orb;
             serializedDemo.FindProperty("m_HaloMaterial").objectReferenceValue = halo;
             serializedDemo.FindProperty("m_RailMaterial").objectReferenceValue = rail;
+            serializedDemo.FindProperty("m_ImpactMaterial").objectReferenceValue = halo;
             serializedDemo.ApplyModifiedPropertiesWithoutUndo();
 
             var environment = DemoAssets.Environment();

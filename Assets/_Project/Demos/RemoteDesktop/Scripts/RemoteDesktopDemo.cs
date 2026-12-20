@@ -1,27 +1,38 @@
 using System;
+using System.Globalization;
 using CardboardXR.Stereo;
 using CardboardXR.UI;
+using UnityEngine.EventSystems;
 using TMPro;
 using UnityEngine;
 
 namespace CardboardXR.Demos.RemoteDesktop
 {
     // A remote desktop screen on a floating quad, fed by a local TCP connection. Logs [RemoteDesktop].
-    public class RemoteDesktopDemo : Demo
+    public class RemoteDesktopDemo : Demo, IPointerDownHandler, IPointerUpHandler, IPointerClickHandler
     {
         const string k_DefaultHost = "192.168.1.18";
         const int k_DefaultPort = 7890;
+        const int k_DefaultControlPort = 7891;
         const float k_ScreenWidth = 1.6f;
         const float k_ScreenHeight = 0.9f;
+        const float k_MouseMoveInterval = 1f / 30f;
 
         readonly RemoteFrameClient m_Client = new();
+        readonly RemoteControlClient m_ControlClient = new();
         TMP_Text m_Status;
+        TMP_Text m_ControlStatus;
         GameObject m_Screen;
         RectTransform m_Panel;
+        M3Button m_ControlModeButton;
         Texture2D m_Texture;
         Material m_Material;
         string m_ShownStatus;
         string m_StatusOverride;
+        bool m_ControlEnabled;
+        bool m_MouseHeld;
+        float m_NextMouseMove;
+        Vector2 m_LastMousePosition = new(-1f, -1f);
 
         public override void OnDemoEnter(CoreServices core)
         {
@@ -29,6 +40,7 @@ namespace CardboardXR.Demos.RemoteDesktop
             BuildPanel(core.Head);
             var host = LaunchOptions.GetString("host", k_DefaultHost);
             var port = LaunchOptions.GetInt("port", k_DefaultPort);
+            var controlPort = LaunchOptions.GetInt("controlPort", k_DefaultControlPort);
             if (port < 1 || port > 65535)
             {
                 m_StatusOverride = $"Invalid port {port}";
@@ -36,12 +48,17 @@ namespace CardboardXR.Demos.RemoteDesktop
             }
             else
                 m_Client.Connect(host, port);
-            Debug.Log($"[RemoteDesktop] Connecting to {host}:{port}");
+            if (controlPort < 1 || controlPort > 65535 || controlPort == port)
+                m_ControlStatus.text = $"Invalid control port {controlPort}";
+            else
+                m_ControlClient.Connect(host, controlPort);
+            Debug.Log($"[RemoteDesktop] Connecting to {host}:{port}, control {controlPort}");
         }
 
         public override void OnDemoExit(CoreServices core)
         {
             m_Client.Dispose();
+            m_ControlClient.Dispose();
             if (m_Screen != null)
                 Destroy(m_Screen);
             if (m_Panel != null)
@@ -63,6 +80,19 @@ namespace CardboardXR.Demos.RemoteDesktop
                 transform.Find("Remote Screen").localScale = new Vector3(width, height, 1f);
             }
             SetStatus(m_StatusOverride ?? m_Client.Status);
+            if (m_ControlStatus != null)
+                m_ControlStatus.text = m_ControlEnabled ? $"Full control: {m_ControlClient.Status}" : "View only";
+            if (m_ControlEnabled && Time.unscaledTime >= m_NextMouseMove && IsGazingAtScreen())
+            {
+                var uv = GazeUv();
+                if (Vector2.Distance(uv, m_LastMousePosition) >= 0.001f)
+                {
+                    m_LastMousePosition = uv;
+                    m_ControlClient.Send("MOUSE_MOVE " + uv.x.ToString("F4", CultureInfo.InvariantCulture) + " " +
+                                         uv.y.ToString("F4", CultureInfo.InvariantCulture));
+                }
+                m_NextMouseMove = Time.unscaledTime + k_MouseMoveInterval;
+            }
         }
 
         void BuildScreen(Transform head)
@@ -70,6 +100,8 @@ namespace CardboardXR.Demos.RemoteDesktop
             m_Screen = GameObject.CreatePrimitive(PrimitiveType.Quad);
             m_Screen.name = "Remote Screen";
             Destroy(m_Screen.GetComponent<Collider>());
+            var collider = m_Screen.AddComponent<BoxCollider>();
+            collider.size = new Vector3(1f, 1f, 0.02f);
             m_Screen.transform.SetParent(transform, false);
             m_Screen.transform.SetPositionAndRotation(head.position + head.forward * 1.6f, head.rotation);
             m_Screen.transform.localScale = new Vector3(k_ScreenWidth, k_ScreenHeight, 1f);
@@ -85,16 +117,31 @@ namespace CardboardXR.Demos.RemoteDesktop
         void BuildPanel(Transform head)
         {
             const float distance = 1.5f;
-            m_Panel = WorldUi.Panel("RemoteDesktop Panel", transform, new Vector2(360f, 104f), distance);
-            m_Status = M3.Text("Status", m_Panel, "Connecting", M3Theme.Type.BodyMedium, new Vector2(0f, 20f), new Vector2(328f, 24f));
-            M3.Button("Reconnect", m_Panel, "Reconnect", M3Button.Variant.Tonal, new Vector2(0f, -24f), Reconnect, "refresh", 160f);
-            WorldUi.PlaceInFront(m_Panel, head, distance, -42f);
+            m_Panel = WorldUi.Panel("RemoteDesktop Panel", transform, new Vector2(480f, 220f), distance);
+            m_Status = M3.Text("Video Status", m_Panel, "Connecting", M3Theme.Type.BodyMedium, new Vector2(0f, 88f), new Vector2(440f, 24f));
+            m_ControlStatus = M3.Text("Control Status", m_Panel, "View only", M3Theme.Type.BodyMedium, new Vector2(0f, 64f), new Vector2(440f, 20f),
+                M3Theme.OnSurfaceVariant);
+            M3.Button("Reconnect", m_Panel, "Reconnect", M3Button.Variant.Tonal, new Vector2(-132f, 28f), Reconnect, "refresh", 140f);
+            m_ControlModeButton = M3.Button("Control Mode", m_Panel, "Enable control", M3Button.Variant.Filled,
+                new Vector2(122f, 28f), ToggleControlMode, "desktop_windows", 180f);
+            M3.Button("Left Click", m_Panel, "Left", M3Button.Variant.Tonal, new Vector2(-158f, -24f),
+                () => SendControl("CLICK_LEFT"), width: 96f);
+            M3.Button("Right Click", m_Panel, "Right", M3Button.Variant.Tonal, new Vector2(-52f, -24f),
+                () => SendControl("CLICK_RIGHT"), width: 96f);
+            M3.Button("Double Click", m_Panel, "Double", M3Button.Variant.Tonal, new Vector2(54f, -24f),
+                () => SendControl("DOUBLE_CLICK"), width: 104f);
+            M3.Button("Scroll Up", m_Panel, "Scroll +", M3Button.Variant.Text, new Vector2(-54f, -72f),
+                () => SendControl("SCROLL 120"), width: 112f);
+            M3.Button("Scroll Down", m_Panel, "Scroll -", M3Button.Variant.Text, new Vector2(70f, -72f),
+                () => SendControl("SCROLL -120"), width: 112f);
+            WorldUi.PlaceInFront(m_Panel, head, distance, -32f);
         }
 
         void Reconnect()
         {
             var host = LaunchOptions.GetString("host", k_DefaultHost);
             var port = LaunchOptions.GetInt("port", k_DefaultPort);
+            var controlPort = LaunchOptions.GetInt("controlPort", k_DefaultControlPort);
             if (port < 1 || port > 65535)
             {
                 m_StatusOverride = $"Invalid port {port}";
@@ -103,9 +150,66 @@ namespace CardboardXR.Demos.RemoteDesktop
             }
             m_StatusOverride = null;
             m_Client.Connect(host, port);
+            if (controlPort >= 1 && controlPort <= 65535 && controlPort != port)
+                m_ControlClient.Connect(host, controlPort);
             SetStatus(m_Client.Status);
-            Debug.Log($"[RemoteDesktop] Reconnecting to {host}:{port}");
+            Debug.Log($"[RemoteDesktop] Reconnecting to {host}:{port}, control {controlPort}");
         }
+
+        void ToggleControlMode()
+        {
+            m_ControlEnabled = !m_ControlEnabled;
+            if (!m_ControlEnabled && m_MouseHeld)
+            {
+                SendControl("MOUSE_UP");
+                m_MouseHeld = false;
+            }
+            m_ControlModeButton.Text = m_ControlEnabled ? "Full control: On" : "Enable control";
+            Debug.Log($"[RemoteDesktop] {(m_ControlEnabled ? "Full control" : "View only")} mode");
+        }
+
+        void SendControl(string command)
+        {
+            if (m_ControlEnabled && !m_ControlClient.Send(command))
+                Debug.LogWarning($"[RemoteDesktop] Could not queue control command: {command}");
+        }
+
+        bool IsGazingAtScreen()
+        {
+            var target = m_Core != null ? m_Core.Gaze.Target : null;
+            return target != null && (target == m_Screen || target.transform.IsChildOf(m_Screen.transform));
+        }
+
+        Vector2 GazeUv()
+        {
+            var gaze = m_Core.Gaze;
+            var ray = gaze.RayOverride ?? new Ray(gaze.transform.position, gaze.transform.forward);
+            var local = m_Screen.transform.InverseTransformPoint(ray.GetPoint(gaze.TargetDistance));
+            return new Vector2(Mathf.Clamp01(local.x + 0.5f), Mathf.Clamp01(0.5f - local.y));
+        }
+
+        public void OnPointerDown(PointerEventData eventData)
+        {
+            if (!m_ControlEnabled || !IsScreenTarget(eventData.pointerPressRaycast.gameObject))
+                return;
+            m_MouseHeld = m_ControlClient.Send("MOUSE_DOWN");
+        }
+
+        public void OnPointerUp(PointerEventData eventData)
+        {
+            if (!m_MouseHeld)
+                return;
+            m_ControlClient.Send("MOUSE_UP");
+            m_MouseHeld = false;
+        }
+
+        public void OnPointerClick(PointerEventData eventData)
+        {
+            // Makes the screen an interactive gaze target; down/up carry the actual click protocol.
+        }
+
+        bool IsScreenTarget(GameObject target) =>
+            target != null && m_Screen != null && (target == m_Screen || target.transform.IsChildOf(m_Screen.transform));
 
         void SetStatus(string status)
         {

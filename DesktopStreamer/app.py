@@ -6,6 +6,7 @@ from tkinter import messagebox, ttk
 
 from streamer import (
     DEFAULT_FPS,
+    DEFAULT_CONTROL_PORT,
     DEFAULT_PORT,
     DEFAULT_QUALITY,
     DEFAULT_SCALE,
@@ -188,8 +189,8 @@ class StreamerApp:
 
     def _build_ui(self):
         self.root.title("CardboardXR Desktop Streamer")
-        self.root.geometry("640x700")
-        self.root.minsize(600, 660)
+        self.root.geometry("640x750")
+        self.root.minsize(600, 700)
 
         outer = ttk.Frame(self.root, padding=18)
         outer.pack(fill="both", expand=True)
@@ -248,54 +249,66 @@ class StreamerApp:
             settings, text="TCP port (default 7890)", style="Muted.TLabel"
         ).grid(row=1, column=2, sticky="w", padx=(8, 0), pady=6)
 
+        ttk.Label(settings, text="Control port", style="Panel.TLabel").grid(
+            row=2, column=0, sticky="w", pady=6
+        )
+        self.control_port_var = tk.StringVar(value=str(DEFAULT_CONTROL_PORT))
+        self.control_port_entry = ttk.Entry(
+            settings, textvariable=self.control_port_var, width=10
+        )
+        self.control_port_entry.grid(row=2, column=1, sticky="w", padx=(12, 0), pady=6)
+        ttk.Label(
+            settings, text="TCP control channel (default 7891)", style="Muted.TLabel"
+        ).grid(row=2, column=2, sticky="w", padx=(8, 0), pady=6)
+
         # FPS
         ttk.Label(settings, text="Target FPS", style="Panel.TLabel").grid(
-            row=2, column=0, sticky="w", pady=6
+            row=3, column=0, sticky="w", pady=6
         )
         self.fps_var = tk.IntVar(value=DEFAULT_FPS)
         self.fps_scale = ttk.Scale(
             settings, from_=MIN_FPS, to=MAX_FPS, orient="horizontal",
             variable=self.fps_var, command=self._on_fps_change,
         )
-        self.fps_scale.grid(row=2, column=1, sticky="ew", padx=(12, 0), pady=6)
+        self.fps_scale.grid(row=3, column=1, sticky="ew", padx=(12, 0), pady=6)
         self.fps_value = ttk.Label(
             settings, text=str(DEFAULT_FPS), style="Value.TLabel", width=4,
             anchor="e",
         )
-        self.fps_value.grid(row=2, column=2, sticky="e", padx=(8, 0), pady=6)
+        self.fps_value.grid(row=3, column=2, sticky="e", padx=(8, 0), pady=6)
 
         # Quality
         ttk.Label(settings, text="JPEG Quality", style="Panel.TLabel").grid(
-            row=3, column=0, sticky="w", pady=6
+            row=4, column=0, sticky="w", pady=6
         )
         self.quality_var = tk.IntVar(value=DEFAULT_QUALITY)
         self.quality_scale = ttk.Scale(
             settings, from_=MIN_QUALITY, to=MAX_QUALITY, orient="horizontal",
             variable=self.quality_var, command=self._on_quality_change,
         )
-        self.quality_scale.grid(row=3, column=1, sticky="ew", padx=(12, 0),
+        self.quality_scale.grid(row=4, column=1, sticky="ew", padx=(12, 0),
                                 pady=6)
         self.quality_value = ttk.Label(
             settings, text=str(DEFAULT_QUALITY), style="Value.TLabel",
             width=4, anchor="e",
         )
-        self.quality_value.grid(row=3, column=2, sticky="e", padx=(8, 0),
+        self.quality_value.grid(row=4, column=2, sticky="e", padx=(8, 0),
                                 pady=6)
 
         # Scale
         ttk.Label(settings, text="Resolution Scale", style="Panel.TLabel").grid(
-            row=4, column=0, sticky="w", pady=6
+            row=5, column=0, sticky="w", pady=6
         )
         self.scale_var = tk.StringVar(value=DEFAULT_SCALE_LABEL)
         self.scale_box = ttk.Combobox(
             settings, textvariable=self.scale_var, state="readonly",
             values=list(SCALE_LABELS.keys()), width=8,
         )
-        self.scale_box.grid(row=4, column=1, sticky="w", padx=(12, 0), pady=6)
+        self.scale_box.grid(row=5, column=1, sticky="w", padx=(12, 0), pady=6)
         ttk.Label(
             settings, text="Lower scale = smaller frames, faster stream",
             style="Muted.TLabel",
-        ).grid(row=4, column=2, sticky="w", padx=(8, 0), pady=6)
+        ).grid(row=5, column=2, sticky="w", padx=(8, 0), pady=6)
 
         # Start / Stop button
         self.action_btn = ttk.Button(
@@ -333,6 +346,11 @@ class StreamerApp:
         )
         self.kb_label = ttk.Label(status, text="0.0", style="Status.TLabel")
         self.kb_label.grid(row=0, column=6, sticky="w")
+        ttk.Label(status, text="Mouse control", style="Muted.TLabel").grid(
+            row=1, column=1, sticky="w", pady=(8, 0)
+        )
+        self.control_state_label = ttk.Label(status, text="Stopped", style="Status.TLabel")
+        self.control_state_label.grid(row=1, column=2, columnspan=5, sticky="w", pady=(8, 0))
 
     # ------------------------------------------------------------- actions
 
@@ -364,10 +382,20 @@ class StreamerApp:
             return None
         return port
 
+    def _current_control_port(self):
+        try:
+            port = int(self.control_port_var.get().strip())
+        except ValueError:
+            return None
+        if not (1 <= port <= 65535):
+            return None
+        return port
+
     def _update_ip_label(self):
         port = self._current_port()
         port_text = str(port) if port is not None else str(DEFAULT_PORT)
-        self.ip_label.configure(text="%s : %s" % (self.local_ip, port_text))
+        control_port = self._current_control_port() or DEFAULT_CONTROL_PORT
+        self.ip_label.configure(text="%s : %s / control %s" % (self.local_ip, port_text, control_port))
 
     def _copy_args(self):
         port = self._current_port()
@@ -376,7 +404,11 @@ class StreamerApp:
                 "Invalid port", "Enter a port number from 1 to 65535."
             )
             return
-        args = "--es host %s --ei port %d" % (self.local_ip, port)
+        control_port = self._current_control_port()
+        if control_port is None or control_port == port:
+            messagebox.showwarning("Invalid control port", "Use a valid port different from the video port.")
+            return
+        args = "--es host %s --ei port %d --ei controlPort %d" % (self.local_ip, port, control_port)
         self.root.clipboard_clear()
         self.root.clipboard_append(args)
         self.root.update_idletasks()
@@ -387,6 +419,7 @@ class StreamerApp:
         box_state = "readonly" if enabled else "disabled"
         self.monitor_box.configure(state=box_state)
         self.port_entry.configure(state=state)
+        self.control_port_entry.configure(state=state)
         self.fps_scale.configure(state=state)
         self.quality_scale.configure(state=state)
         self.scale_box.configure(state=box_state)
@@ -399,10 +432,9 @@ class StreamerApp:
 
     def _start_server(self):
         port = self._current_port()
-        if port is None:
-            messagebox.showwarning(
-                "Invalid port", "Enter a port number from 1 to 65535."
-            )
+        control_port = self._current_control_port()
+        if port is None or control_port is None or port == control_port:
+            messagebox.showwarning("Invalid ports", "Enter valid, different video and control ports from 1 to 65535.")
             return
         fps = int(self.fps_var.get())
         quality = int(self.quality_var.get())
@@ -410,6 +442,7 @@ class StreamerApp:
         try:
             self.streamer = DesktopStreamer(
                 port=port,
+                control_port=control_port,
                 monitor_index=self._selected_monitor_index(),
                 target_fps=fps,
                 quality=quality,
@@ -423,7 +456,7 @@ class StreamerApp:
         self.streamer.start()
         self.action_btn.configure(text="Stop Server", style="Stop.TButton")
         self._set_controls_enabled(False)
-        self._set_status("waiting", None, 0.0, 0.0)
+        self._set_status("waiting", None, 0.0, 0.0, "starting")
 
     def _stop_server(self):
         if self.streamer is not None:
@@ -432,11 +465,11 @@ class StreamerApp:
         self._last_state = "stopped"
         self.action_btn.configure(text="Start Server", style="Start.TButton")
         self._set_controls_enabled(True)
-        self._set_status("stopped", None, 0.0, 0.0)
+        self._set_status("stopped", None, 0.0, 0.0, "stopped")
 
     # ------------------------------------------------------------- status
 
-    def _set_status(self, state, client_ip, fps, frame_kb):
+    def _set_status(self, state, client_ip, fps, frame_kb, control_state="stopped", control_error=None):
         if state == "connected":
             text = "Connected  (%s)" % client_ip
             color = OK_COLOR
@@ -453,6 +486,14 @@ class StreamerApp:
         self.state_dot.itemconfigure(self.dot_id, fill=color)
         self.fps_label.configure(text="%.1f" % fps)
         self.kb_label.configure(text="%.1f" % frame_kb)
+        control_text = control_state.capitalize()
+        if control_state == "connected":
+            control_text = "Connected"
+        elif control_state == "waiting":
+            control_text = "Waiting for controller"
+        elif control_state == "error" and control_error:
+            control_text = "Error: " + control_error
+        self.control_state_label.configure(text=control_text)
 
     def _poll_status(self):
         try:
@@ -472,7 +513,8 @@ class StreamerApp:
                 else:
                     self._set_status(
                         state, status["client_ip"], status["fps"],
-                        status["frame_kb"],
+                        status["frame_kb"], status.get("control_state", "stopped"),
+                        status.get("control_error"),
                     )
                     self._last_state = state
         finally:

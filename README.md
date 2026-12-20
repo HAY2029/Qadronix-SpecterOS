@@ -264,6 +264,23 @@ missing, and none is ever overwritten. `ProjectSetup.Apply` sets the player and 
 See [KNOWN_ISSUES.md](KNOWN_ISSUES.md) for current limitations and
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for ported code and models.
 
+### Neon Arena
+
+Open **Neon Arena** from the app library. It runs as the existing `Rush` demo in
+6DoF with hand tracking: start facing the direction you want to play, then
+strike the incoming glowing targets at their rings. The 60-second round has
+four increasingly fast waves, a score/combo/timer HUD, pause and instant
+restart controls, impact particles and sounds, and a saved high score.
+
+### Remote Desktop control
+
+The Windows streamer sends frames over TCP `7890` and accepts mouse commands on
+TCP `7891`. Remote Desktop is view only until **Enable control** is selected;
+then gaze position on the screen moves the Windows cursor and gaze taps/holds
+click or drag. The Windows Firewall must allow both inbound TCP ports on the
+private LAN. See [DesktopStreamer/README.md](DesktopStreamer/README.md) for
+launch arguments and rebuild instructions.
+
 ## Privacy and the network
 
 The app works offline. The camera images used for tracking, passthrough and QR scanning are
