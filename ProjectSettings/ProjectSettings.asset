@@ -513,9 +513,9 @@ PlayerSettings:
   enableInternalProfiler: 0
   logObjCUncaughtExceptions: 1
   enableCrashReportAPI: 0
-  cameraUsageDescription: CardboardXR uses the camera to follow your head and hands, and to show the room around you.
-  locationUsageDescription: 
-  microphoneUsageDescription: 
+  cameraUsageDescription: Used for AR and camera-based features.
+  locationUsageDescription: Used only if required by device sensors or AR features.
+  microphoneUsageDescription: Used for voice commands and AI audio input.
   bluetoothUsageDescription: 
   macOSTargetOSVersion: 12.0
   switchNMETAOverride: 
