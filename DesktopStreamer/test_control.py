@@ -19,6 +19,17 @@ class ControlProtocolTests(unittest.TestCase):
         self.assertEqual(parse_control_command("DOUBLE_CLICK"), ("DOUBLE_CLICK",))
         self.assertEqual(parse_control_command("SCROLL -120"), ("SCROLL", -120))
 
+    def test_key_and_combo_commands(self):
+        self.assertEqual(parse_control_command("KEY esc"), ("KEY", "ESC"))
+        self.assertEqual(parse_control_command("KEY_COMBO alt+tab"), ("KEY_COMBO", ("ALT",), "TAB"))
+        self.assertEqual(parse_control_command("KEY_COMBO ctrl+shift+c"),
+                         ("KEY_COMBO", ("CTRL", "SHIFT"), "C"))
+
+    def test_unsupported_key_commands_are_rejected(self):
+        for command in ("KEY aaaa", "KEY_COMBO alt+unknown", "KEY_COMBO ctrl+ctrl+c", "KEY_COMBO tab"):
+            with self.subTest(command=command), self.assertRaises(ValueError):
+                parse_control_command(command)
+
     def test_invalid_coordinates_and_commands_are_rejected(self):
         for command in ("MOUSE_MOVE -0.1 0.5", "MOUSE_MOVE 0.5 1.1", "MOUSE_MOVE nan 0", "CLICK_MIDDLE", "SCROLL 0"):
             with self.subTest(command=command), self.assertRaises(ValueError):
@@ -35,6 +46,8 @@ class ControlProtocolTests(unittest.TestCase):
             def click(self, button): self.calls.append(("click", button))
             def double_click(self): self.calls.append(("double",))
             def scroll(self, amount): self.calls.append(("scroll", amount))
+            def key(self, name): self.calls.append(("key", name))
+            def key_combo(self, modifiers, key): self.calls.append(("combo", modifiers, key))
 
         mouse = FakeMouse()
         self.assertEqual(execute_control_command("MOUSE_MOVE 0.2 0.3", mouse), "OK MOUSE_MOVE")
@@ -44,9 +57,12 @@ class ControlProtocolTests(unittest.TestCase):
         execute_control_command("CLICK_RIGHT", mouse)
         execute_control_command("DOUBLE_CLICK", mouse)
         execute_control_command("SCROLL 120", mouse)
+        execute_control_command("KEY esc", mouse)
+        execute_control_command("KEY_COMBO win+d", mouse)
         self.assertEqual(mouse.calls, [
             ("move", 0.2, 0.3), ("down", "RIGHT"), ("up", "RIGHT"),
             ("click", "LEFT"), ("click", "RIGHT"), ("double",), ("scroll", 120),
+            ("key", "ESC"), ("combo", ("WIN",), "D"),
         ])
 
 

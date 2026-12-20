@@ -26,6 +26,7 @@ namespace CardboardXR.Stereo
     // screen, at the price of the image's delay, which only matters in a viewer.
     public class PassthroughController : MonoBehaviour
     {
+        const string k_BackgroundModeKey = "BackgroundMode";
         static readonly int k_DisplayTransformId = Shader.PropertyToID("_UnityDisplayTransform");
         // The nearest the image comes, in meters.
         const float k_MinDistance = 0.2f;
@@ -126,6 +127,8 @@ namespace CardboardXR.Stereo
                 return;
 
             m_On = on;
+            PlayerPrefs.SetInt(k_BackgroundModeKey, on ? (int)BackgroundMode.Passthrough : (int)BackgroundMode.Virtual);
+            PlayerPrefs.Save();
             if (on)
             {
                 m_Fusion.SetMode(HeadPoseFusion.Mode.SixDof);

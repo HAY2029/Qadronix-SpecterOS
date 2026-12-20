@@ -18,7 +18,7 @@ namespace ProjectBootstrap
             Tagline = "View only by default; enable mouse control when ready",
             Icon = "desktop_windows",
             Tint = new Color(0.20f, 0.35f, 0.55f),
-            Requirements = new DemoRequirements { SixDof = Need.Any, Passthrough = Need.Any, Hands = Need.Any },
+            Requirements = new DemoRequirements { SixDof = Need.On, Passthrough = Need.Any, Hands = Need.On },
         };
 
         public override void BuildScene(string folder)

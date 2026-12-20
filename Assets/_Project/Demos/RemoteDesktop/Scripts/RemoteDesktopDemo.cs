@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using CardboardXR.Hands;
 using CardboardXR.Stereo;
 using CardboardXR.UI;
 using UnityEngine.EventSystems;
@@ -23,14 +24,18 @@ namespace CardboardXR.Demos.RemoteDesktop
         TMP_Text m_Status;
         TMP_Text m_ControlStatus;
         GameObject m_Screen;
+        RectTransform m_ScreenWindow;
         RectTransform m_Panel;
         M3Button m_ControlModeButton;
+        M3Button m_DragLockButton;
+        WindowManipulator m_ScreenManipulator;
         Texture2D m_Texture;
         Material m_Material;
         string m_ShownStatus;
         string m_StatusOverride;
         bool m_ControlEnabled;
         bool m_MouseHeld;
+        bool m_DragLocked;
         float m_NextMouseMove;
         Vector2 m_LastMousePosition = new(-1f, -1f);
 
@@ -59,8 +64,8 @@ namespace CardboardXR.Demos.RemoteDesktop
         {
             m_Client.Dispose();
             m_ControlClient.Dispose();
-            if (m_Screen != null)
-                Destroy(m_Screen);
+            if (m_ScreenWindow != null)
+                Destroy(m_ScreenWindow.gameObject);
             if (m_Panel != null)
                 Destroy(m_Panel.gameObject);
             if (m_Texture != null)
@@ -77,7 +82,7 @@ namespace CardboardXR.Demos.RemoteDesktop
                 var aspect = (float)m_Texture.width / m_Texture.height;
                 var height = Mathf.Min(k_ScreenHeight, k_ScreenWidth / aspect);
                 var width = height * aspect;
-                transform.Find("Remote Screen").localScale = new Vector3(width, height, 1f);
+                m_Screen.transform.localScale = new Vector3(width, height, 1f);
             }
             SetStatus(m_StatusOverride ?? m_Client.Status);
             if (m_ControlStatus != null)
@@ -97,13 +102,19 @@ namespace CardboardXR.Demos.RemoteDesktop
 
         void BuildScreen(Transform head)
         {
+            var window = new GameObject("Remote Desktop Window", typeof(RectTransform));
+            m_ScreenWindow = (RectTransform)window.transform;
+            m_ScreenWindow.sizeDelta = new Vector2(k_ScreenWidth, k_ScreenHeight);
+            m_ScreenWindow.SetParent(transform, false);
+            m_ScreenWindow.SetPositionAndRotation(head.position + head.forward * 1.6f, head.rotation);
+            m_ScreenManipulator = m_ScreenWindow.gameObject.AddComponent<WindowManipulator>();
+
             m_Screen = GameObject.CreatePrimitive(PrimitiveType.Quad);
             m_Screen.name = "Remote Screen";
             Destroy(m_Screen.GetComponent<Collider>());
             var collider = m_Screen.AddComponent<BoxCollider>();
             collider.size = new Vector3(1f, 1f, 0.02f);
-            m_Screen.transform.SetParent(transform, false);
-            m_Screen.transform.SetPositionAndRotation(head.position + head.forward * 1.6f, head.rotation);
+            m_Screen.transform.SetParent(m_ScreenWindow, false);
             m_Screen.transform.localScale = new Vector3(k_ScreenWidth, k_ScreenHeight, 1f);
             var shader = Shader.Find("Universal Render Pipeline/Unlit");
             if (shader == null)
@@ -117,23 +128,37 @@ namespace CardboardXR.Demos.RemoteDesktop
         void BuildPanel(Transform head)
         {
             const float distance = 1.5f;
-            m_Panel = WorldUi.Panel("RemoteDesktop Panel", transform, new Vector2(480f, 220f), distance);
-            m_Status = M3.Text("Video Status", m_Panel, "Connecting", M3Theme.Type.BodyMedium, new Vector2(0f, 88f), new Vector2(440f, 24f));
-            m_ControlStatus = M3.Text("Control Status", m_Panel, "View only", M3Theme.Type.BodyMedium, new Vector2(0f, 64f), new Vector2(440f, 20f),
+            m_Panel = WorldUi.Panel("RemoteDesktop Panel", transform, new Vector2(480f, 320f), distance);
+            m_Status = M3.Text("Video Status", m_Panel, "Connecting", M3Theme.Type.BodyMedium, new Vector2(0f, 136f), new Vector2(440f, 24f));
+            m_ControlStatus = M3.Text("Control Status", m_Panel, "View only", M3Theme.Type.BodyMedium, new Vector2(0f, 112f), new Vector2(440f, 20f),
                 M3Theme.OnSurfaceVariant);
-            M3.Button("Reconnect", m_Panel, "Reconnect", M3Button.Variant.Tonal, new Vector2(-132f, 28f), Reconnect, "refresh", 140f);
+            M3.Button("Reconnect", m_Panel, "Reconnect", M3Button.Variant.Tonal, new Vector2(-140f, 72f), Reconnect, "refresh", 120f);
             m_ControlModeButton = M3.Button("Control Mode", m_Panel, "Enable control", M3Button.Variant.Filled,
-                new Vector2(122f, 28f), ToggleControlMode, "desktop_windows", 180f);
-            M3.Button("Left Click", m_Panel, "Left", M3Button.Variant.Tonal, new Vector2(-158f, -24f),
+                new Vector2(0f, 72f), ToggleControlMode, "desktop_windows", 160f);
+            m_DragLockButton = M3.Button("Drag Lock", m_Panel, "Drag lock: Off", M3Button.Variant.Tonal,
+                new Vector2(140f, 72f), ToggleDragLock, width: 120f);
+            M3.Button("Left Click", m_Panel, "Left", M3Button.Variant.Tonal, new Vector2(-158f, 20f),
                 () => SendControl("CLICK_LEFT"), width: 96f);
-            M3.Button("Right Click", m_Panel, "Right", M3Button.Variant.Tonal, new Vector2(-52f, -24f),
+            M3.Button("Right Click", m_Panel, "Right", M3Button.Variant.Tonal, new Vector2(-52f, 20f),
                 () => SendControl("CLICK_RIGHT"), width: 96f);
-            M3.Button("Double Click", m_Panel, "Double", M3Button.Variant.Tonal, new Vector2(54f, -24f),
+            M3.Button("Double Click", m_Panel, "Double", M3Button.Variant.Tonal, new Vector2(54f, 20f),
                 () => SendControl("DOUBLE_CLICK"), width: 104f);
-            M3.Button("Scroll Up", m_Panel, "Scroll +", M3Button.Variant.Text, new Vector2(-54f, -72f),
+            M3.Button("Scroll Up", m_Panel, "Scroll +", M3Button.Variant.Text, new Vector2(-70f, -28f),
                 () => SendControl("SCROLL 120"), width: 112f);
-            M3.Button("Scroll Down", m_Panel, "Scroll -", M3Button.Variant.Text, new Vector2(70f, -72f),
+            M3.Button("Scroll Down", m_Panel, "Scroll -", M3Button.Variant.Text, new Vector2(70f, -28f),
                 () => SendControl("SCROLL -120"), width: 112f);
+            M3.Button("Alt Tab", m_Panel, "Alt + Tab", M3Button.Variant.Tonal, new Vector2(-153f, -80f),
+                () => SendControl("KEY_COMBO alt+tab"), width: 102f);
+            M3.Button("Win D", m_Panel, "Win + D", M3Button.Variant.Tonal, new Vector2(-51f, -80f),
+                () => SendControl("KEY_COMBO win+d"), width: 102f);
+            M3.Button("Ctrl C", m_Panel, "Ctrl + C", M3Button.Variant.Tonal, new Vector2(51f, -80f),
+                () => SendControl("KEY_COMBO ctrl+c"), width: 102f);
+            M3.Button("Ctrl V", m_Panel, "Ctrl + V", M3Button.Variant.Tonal, new Vector2(153f, -80f),
+                () => SendControl("KEY_COMBO ctrl+v"), width: 102f);
+            M3.Button("Alt F4", m_Panel, "Alt + F4", M3Button.Variant.Tonal, new Vector2(-70f, -128f),
+                () => SendControl("KEY_COMBO alt+f4"), width: 96f);
+            M3.Button("Escape", m_Panel, "Esc", M3Button.Variant.Text, new Vector2(70f, -128f),
+                () => SendControl("KEY esc"), width: 96f);
             WorldUi.PlaceInFront(m_Panel, head, distance, -32f);
         }
 
@@ -158,6 +183,8 @@ namespace CardboardXR.Demos.RemoteDesktop
 
         void ToggleControlMode()
         {
+            if (m_ControlEnabled && m_DragLocked)
+                ToggleDragLock();
             m_ControlEnabled = !m_ControlEnabled;
             if (!m_ControlEnabled && m_MouseHeld)
             {
@@ -165,7 +192,22 @@ namespace CardboardXR.Demos.RemoteDesktop
                 m_MouseHeld = false;
             }
             m_ControlModeButton.Text = m_ControlEnabled ? "Full control: On" : "Enable control";
+            if (m_ScreenManipulator != null)
+                m_ScreenManipulator.enabled = !m_ControlEnabled;
             Debug.Log($"[RemoteDesktop] {(m_ControlEnabled ? "Full control" : "View only")} mode");
+        }
+
+        void ToggleDragLock()
+        {
+            if (!m_ControlEnabled)
+            {
+                Debug.LogWarning("[RemoteDesktop] Enable control before using Drag Lock");
+                return;
+            }
+            m_DragLocked = !m_DragLocked;
+            m_DragLockButton.Text = m_DragLocked ? "Drag lock: On" : "Drag lock: Off";
+            m_ControlClient.Send(m_DragLocked ? "MOUSE_DOWN" : "MOUSE_UP");
+            Debug.Log($"[RemoteDesktop] Drag lock {(m_DragLocked ? "on" : "off")}");
         }
 
         void SendControl(string command)
@@ -190,14 +232,14 @@ namespace CardboardXR.Demos.RemoteDesktop
 
         public void OnPointerDown(PointerEventData eventData)
         {
-            if (!m_ControlEnabled || !IsScreenTarget(eventData.pointerPressRaycast.gameObject))
+            if (m_DragLocked || !m_ControlEnabled || !IsScreenTarget(eventData.pointerPressRaycast.gameObject))
                 return;
             m_MouseHeld = m_ControlClient.Send("MOUSE_DOWN");
         }
 
         public void OnPointerUp(PointerEventData eventData)
         {
-            if (!m_MouseHeld)
+            if (m_DragLocked || !m_MouseHeld)
                 return;
             m_ControlClient.Send("MOUSE_UP");
             m_MouseHeld = false;

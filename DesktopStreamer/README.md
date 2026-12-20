@@ -31,8 +31,14 @@ New-NetFirewallRule -DisplayName "CardboardXR Desktop Streamer" -Direction Inbou
 
 Control commands include `MOUSE_MOVE x y` (normalized coordinates from 0 to 1),
 `MOUSE_DOWN`, `MOUSE_UP`, `CLICK_LEFT`, `CLICK_RIGHT`, `DOUBLE_CLICK`, and
-`SCROLL amount`. Coordinates map to the Windows virtual desktop, including
+`SCROLL amount`. Keyboard input is allowlisted: `KEY esc` and `KEY_COMBO`
+supports combinations such as `alt+tab`, `win+d`, `ctrl+c`, `ctrl+v`, and
+`alt+f4`. Coordinates map to the Windows virtual desktop, including
 multi-monitor layouts.
+
+In Remote Desktop, turn on **Enable control**, then use **Drag lock** to hold
+the Windows left button while gaze moves over the streamed screen. Turn Drag
+lock off to release. Shortcut buttons are in the same panel.
 
 ## Build a standalone Windows executable
 

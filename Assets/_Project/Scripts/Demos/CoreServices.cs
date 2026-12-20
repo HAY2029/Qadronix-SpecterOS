@@ -2,6 +2,7 @@ using CardboardXR.Hands;
 using CardboardXR.Interaction;
 using CardboardXR.Stereo;
 using UnityEngine;
+using UnityEngine.XR.ARFoundation;
 
 namespace CardboardXR.Demos
 {
@@ -43,7 +44,53 @@ namespace CardboardXR.Demos
         public CoreState State => new(
             m_Fusion.CurrentMode == HeadPoseFusion.Mode.SixDof, m_Passthrough.IsOn, m_HandTracker.enabled);
 
-        void Awake() => Instance = this;
+        float m_NextWindowScan;
+
+        void Awake()
+        {
+            Instance = this;
+            ActivateRuntimeFeatures();
+        }
+
+        void Update()
+        {
+            if (Time.unscaledTime < m_NextWindowScan)
+                return;
+            m_NextWindowScan = Time.unscaledTime + 0.5f;
+            AttachWindowManipulators();
+        }
+
+        void ActivateRuntimeFeatures()
+        {
+            // The app uses a stereo-aware passthrough renderer. BackgroundModeController delegates
+            // to it when present, and falls back to ARCameraBackground for other scenes.
+            var cameraManager = m_Passthrough != null
+                ? m_Passthrough.GetComponentInChildren<ARCameraManager>(true) : null;
+            if (cameraManager != null && cameraManager.GetComponent<BackgroundModeController>() == null)
+                cameraManager.gameObject.AddComponent<BackgroundModeController>();
+
+            if (m_Fusion == null)
+                return;
+            var inputRoot = new GameObject("App Air Input");
+            inputRoot.transform.SetParent(m_Fusion.transform, false);
+            inputRoot.AddComponent<AirTouchpad>();
+            inputRoot.AddComponent<AirKeyboard>();
+            inputRoot.AddComponent<InputHub>();
+            Debug.Log("[Input] Air touchpad, keyboard and event hub activated");
+        }
+
+        void AttachWindowManipulators()
+        {
+            foreach (var canvas in FindObjectsOfType<Canvas>())
+            {
+                if (canvas == null || canvas.renderMode != RenderMode.WorldSpace ||
+                    canvas.GetComponent<WindowManipulator>() != null ||
+                    canvas.GetComponentInParent<AirTouchpad>() != null ||
+                    canvas.GetComponentInParent<AirKeyboard>() != null)
+                    continue;
+                canvas.gameObject.AddComponent<WindowManipulator>();
+            }
+        }
 
         void OnDestroy()
         {

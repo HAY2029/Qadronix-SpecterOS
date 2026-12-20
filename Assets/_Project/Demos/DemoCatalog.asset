@@ -84,3 +84,16 @@ MonoBehaviour:
       ScanSurfaces: 0
       KeepPlacedObjects: 0
       HideCorePanel: 1
+  - Id: remote-desktop
+    Title: Remote Desktop
+    Description: View a Windows desktop and control its mouse and common shortcuts over the local network.
+    Tagline: View and control a Windows desktop
+    Icon: desktop_windows
+    Tint: {r: 0.2, g: 0.35, b: 0.55, a: 1}
+    ScenePath: Assets/_Project/Demos/RemoteDesktop/RemoteDesktop.unity
+    Requirements:
+      SixDof: 2
+      Passthrough: 0
+      Hands: 2
+      ScanSurfaces: 0
+      KeepPlacedObjects: 0

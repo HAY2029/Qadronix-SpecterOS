@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 using UnityEngine.XR.ARFoundation;
 
@@ -17,6 +18,9 @@ namespace CardboardXR.Stereo
         [SerializeField] Camera m_Camera;
         [SerializeField] ARCameraManager m_CameraManager;
         [SerializeField] ARCameraBackground m_CameraBackground;
+        // The project renders passthrough with its own stereo-aware controller. When present, it
+        // owns camera frames and virtual-environment visibility instead of ARCameraBackground.
+        [SerializeField] PassthroughController m_PassthroughController;
         [Tooltip("Optional skybox used in Virtual mode. If empty, the camera uses a solid color.")]
         [SerializeField] Material m_VirtualSkybox;
         [SerializeField] Color m_VirtualBackgroundColor = new Color(0.08f, 0.1f, 0.16f, 1f);
@@ -34,6 +38,8 @@ namespace CardboardXR.Stereo
                 m_CameraManager = m_Camera.GetComponent<ARCameraManager>();
             if (m_CameraBackground == null && m_Camera != null)
                 m_CameraBackground = m_Camera.GetComponent<ARCameraBackground>();
+            if (m_PassthroughController == null)
+                m_PassthroughController = FindObjectOfType<PassthroughController>();
 
             if (m_Camera != null)
             {
@@ -44,9 +50,19 @@ namespace CardboardXR.Stereo
             m_OriginalSkyboxCaptured = true;
         }
 
-        void Start()
+        IEnumerator Start()
         {
-            var saved = PlayerPrefs.GetInt(k_PreferencesKey, (int)BackgroundMode.Passthrough);
+            // Let the app's own passthrough startup and demo requirements settle first. If the user
+            // has never chosen this mode, preserve that established startup state.
+            yield return null;
+            if (!PlayerPrefs.HasKey(k_PreferencesKey) && m_PassthroughController != null)
+            {
+                PlayerPrefs.SetInt(k_PreferencesKey,
+                    (int)(m_PassthroughController.IsOn ? BackgroundMode.Passthrough : BackgroundMode.Virtual));
+                PlayerPrefs.Save();
+                yield break;
+            }
+            var saved = PlayerPrefs.GetInt(k_PreferencesKey, (int)BackgroundMode.Virtual);
             if (!System.Enum.IsDefined(typeof(BackgroundMode), saved))
                 saved = (int)BackgroundMode.Passthrough;
             SetMode((BackgroundMode)saved);
@@ -61,6 +77,14 @@ namespace CardboardXR.Stereo
             }
 
             var passthrough = mode == BackgroundMode.Passthrough;
+            if (m_PassthroughController != null)
+            {
+                m_PassthroughController.Choose(passthrough);
+                PlayerPrefs.SetInt(k_PreferencesKey, (int)mode);
+                PlayerPrefs.Save();
+                Debug.Log($"[Stereo] Background mode: {mode}");
+                return;
+            }
             if (m_CameraManager != null)
                 m_CameraManager.enabled = passthrough;
             if (m_CameraBackground != null)

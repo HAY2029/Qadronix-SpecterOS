@@ -277,9 +277,12 @@ restart controls, impact particles and sounds, and a saved high score.
 The Windows streamer sends frames over TCP `7890` and accepts mouse commands on
 TCP `7891`. Remote Desktop is view only until **Enable control** is selected;
 then gaze position on the screen moves the Windows cursor and gaze taps/holds
-click or drag. The Windows Firewall must allow both inbound TCP ports on the
-private LAN. See [DesktopStreamer/README.md](DesktopStreamer/README.md) for
-launch arguments and rebuild instructions.
+click or drag. **Drag lock** holds the left button while gaze moves, and the
+panel includes common Windows shortcuts. World-space app panels and the remote
+screen can be pinched and moved/resized when hand tracking is active. The
+Windows Firewall must allow both inbound TCP ports on the private LAN. See
+[DesktopStreamer/README.md](DesktopStreamer/README.md) for launch arguments and
+rebuild instructions.
 
 ## Privacy and the network
 

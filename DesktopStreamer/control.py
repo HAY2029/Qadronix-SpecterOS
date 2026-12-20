@@ -6,6 +6,44 @@ import os
 import time
 
 
+_MODIFIERS = {"CTRL": 0x11, "ALT": 0x12, "SHIFT": 0x10, "WIN": 0x5B}
+_KEYS = {
+    "TAB": 0x09, "ESC": 0x1B, "ENTER": 0x0D, "SPACE": 0x20,
+    "LEFT": 0x25, "UP": 0x26, "RIGHT": 0x27, "DOWN": 0x28,
+    "F4": 0x73,
+}
+_KEYS.update({chr(code): code for code in range(ord("A"), ord("Z") + 1)})
+
+
+class _KeyInput(ctypes.Structure):
+    _fields_ = [
+        ("wVk", ctypes.c_ushort), ("wScan", ctypes.c_ushort),
+        ("dwFlags", ctypes.c_ulong), ("time", ctypes.c_ulong),
+        ("dwExtraInfo", ctypes.c_size_t),
+    ]
+
+
+class _MouseInput(ctypes.Structure):
+    _fields_ = [
+        ("dx", ctypes.c_int32), ("dy", ctypes.c_int32),
+        ("mouseData", ctypes.c_uint32), ("dwFlags", ctypes.c_uint32),
+        ("time", ctypes.c_uint32), ("dwExtraInfo", ctypes.c_size_t),
+    ]
+
+
+class _HardwareInput(ctypes.Structure):
+    _fields_ = [("uMsg", ctypes.c_uint32), ("wParamL", ctypes.c_uint16), ("wParamH", ctypes.c_uint16)]
+
+
+class _InputUnion(ctypes.Union):
+    _fields_ = [("mi", _MouseInput), ("ki", _KeyInput), ("hi", _HardwareInput)]
+
+
+class _Input(ctypes.Structure):
+    _anonymous_ = ("value",)
+    _fields_ = [("type", ctypes.c_ulong), ("value", _InputUnion)]
+
+
 def parse_control_command(line):
     """Parse one newline-delimited command into a normalized operation tuple."""
     if not isinstance(line, str):
@@ -33,6 +71,19 @@ def parse_control_command(line):
     if name in ("CLICK_LEFT", "CLICK_RIGHT", "DOUBLE_CLICK") and len(parts) == 1:
         return (name,)
 
+    if name == "KEY" and len(parts) == 2 and parts[1] in _KEYS:
+        return name, parts[1]
+
+    if name == "KEY_COMBO" and len(parts) == 2:
+        keys = tuple(parts[1].split("+"))
+        if len(keys) < 2 or any(not key for key in keys):
+            raise ValueError("KEY_COMBO expects modifiers and one key separated by +")
+        modifiers, key = keys[:-1], keys[-1]
+        if (len(set(modifiers)) != len(modifiers) or
+                any(modifier not in _MODIFIERS for modifier in modifiers) or key not in _KEYS):
+            raise ValueError("unsupported key combination")
+        return name, modifiers, key
+
     if name == "SCROLL" and len(parts) == 2:
         try:
             amount = int(parts[1])
@@ -53,11 +104,15 @@ class WindowsMouseController:
     _RIGHT_DOWN = 0x0008
     _RIGHT_UP = 0x0010
     _WHEEL = 0x0800
+    _KEYUP = 0x0002
 
     def __init__(self):
         if os.name != "nt":
             raise OSError("mouse control is only available on Windows")
         self._user32 = ctypes.windll.user32
+        self._pressed_buttons = set()
+        self._user32.SendInput.argtypes = (ctypes.c_uint, ctypes.POINTER(_Input), ctypes.c_int)
+        self._user32.SendInput.restype = ctypes.c_uint
 
     def move(self, x, y):
         left = self._user32.GetSystemMetrics(76)  # SM_XVIRTUALSCREEN
@@ -71,9 +126,15 @@ class WindowsMouseController:
 
     def button_down(self, button):
         self._user32.mouse_event(self._LEFT_DOWN if button == "LEFT" else self._RIGHT_DOWN, 0, 0, 0, 0)
+        self._pressed_buttons.add(button)
 
     def button_up(self, button):
         self._user32.mouse_event(self._LEFT_UP if button == "LEFT" else self._RIGHT_UP, 0, 0, 0, 0)
+        self._pressed_buttons.discard(button)
+
+    def release_all(self):
+        for button in tuple(self._pressed_buttons):
+            self.button_up(button)
 
     def click(self, button):
         self.button_down(button)
@@ -86,6 +147,28 @@ class WindowsMouseController:
 
     def scroll(self, amount):
         self._user32.mouse_event(self._WHEEL, 0, 0, ctypes.c_uint32(amount).value, 0)
+
+    def key(self, name):
+        self._send_keys((_KEYS[name],))
+
+    def key_combo(self, modifiers, key):
+        self._send_keys(tuple(_MODIFIERS[name] for name in modifiers) + (_KEYS[key],))
+
+    def _send_keys(self, keys):
+        inputs = (_Input * (len(keys) * 2))()
+        index = 0
+        for key in keys:
+            inputs[index].type = 1  # INPUT_KEYBOARD
+            inputs[index].ki = _KeyInput(key, 0, 0, 0, 0)
+            index += 1
+        # Release the main key first, then modifiers in reverse order.
+        for key in reversed(keys):
+            inputs[index].type = 1
+            inputs[index].ki = _KeyInput(key, 0, self._KEYUP, 0, 0)
+            index += 1
+        sent = self._user32.SendInput(len(inputs), inputs, ctypes.sizeof(_Input))
+        if sent != len(inputs):
+            raise OSError("Windows rejected keyboard input")
 
 
 def execute_control_command(line, controller):
@@ -106,4 +189,8 @@ def execute_control_command(line, controller):
         controller.double_click()
     elif name == "SCROLL":
         controller.scroll(command[1])
+    elif name == "KEY":
+        controller.key(command[1])
+    elif name == "KEY_COMBO":
+        controller.key_combo(command[1], command[2])
     return "OK " + name

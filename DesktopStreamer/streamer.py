@@ -267,6 +267,7 @@ class DesktopStreamer:
                 except OSError:
                     pass
                 finally:
+                    controller.release_all()
                     with self._lock:
                         if self._control_client_sock is client:
                             self._control_client_sock = None
