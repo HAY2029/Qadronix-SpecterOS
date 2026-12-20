@@ -21,6 +21,7 @@ namespace CardboardXR.Demos.RemoteDesktop
 
         readonly RemoteFrameClient m_Client = new();
         readonly RemoteControlClient m_ControlClient = new();
+        CoreServices m_Core;
         TMP_Text m_Status;
         TMP_Text m_ControlStatus;
         GameObject m_Screen;
@@ -43,6 +44,7 @@ namespace CardboardXR.Demos.RemoteDesktop
 
         public override void OnDemoEnter(CoreServices core)
         {
+            m_Core = core;
             InputHub.Instance?.SetPanelsVisible(false);
             BuildScreen(core.Head);
             BuildPanel(core.Head);
@@ -78,6 +80,7 @@ namespace CardboardXR.Demos.RemoteDesktop
                 Destroy(m_Texture);
             if (m_Material != null)
                 Destroy(m_Material);
+            m_Core = null;
             Debug.Log("[RemoteDesktop] Leaving");
         }
 
