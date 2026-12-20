@@ -17,7 +17,9 @@ namespace CardboardXR.Hands
         Vector3 m_StartPinchPoint;
         Vector3 m_StartPosition;
         Vector3 m_StartScale;
+        Vector3 m_ReferenceScale;
         Quaternion m_StartRotation;
+        float m_StartScaleFactor = 1f;
         float m_LastLoggedScale = 1f;
         bool m_Dragging;
 
@@ -27,6 +29,8 @@ namespace CardboardXR.Hands
                 m_Window = transform as RectTransform;
             if (m_Tracker == null)
                 m_Tracker = FindObjectOfType<HandTracker>();
+            if (m_Window != null)
+                m_ReferenceScale = m_Window.localScale;
             SessionLog.KeepTag("[Window]");
         }
 
@@ -46,8 +50,9 @@ namespace CardboardXR.Hands
             m_Window.position = m_StartPosition + right * Vector3.Dot(delta, right) + up * Vector3.Dot(delta, up);
 
             var depth = Vector3.Dot(delta, normal);
-            var scale = Mathf.Clamp(Mathf.Exp(depth * m_DepthScaleSensitivity), m_MinScale, Mathf.Max(m_MinScale, m_MaxScale));
-            m_Window.localScale = m_StartScale * scale;
+            var scale = Mathf.Clamp(m_StartScaleFactor * Mathf.Exp(depth * m_DepthScaleSensitivity), m_MinScale,
+                Mathf.Max(m_MinScale, m_MaxScale));
+            m_Window.localScale = m_ReferenceScale * scale;
             if (Mathf.Abs(scale - m_LastLoggedScale) >= 0.1f)
             {
                 m_LastLoggedScale = scale;
@@ -64,6 +69,7 @@ namespace CardboardXR.Hands
             m_StartPinchPoint = m_Tracker.PinchPoint;
             m_StartPosition = m_Window.position;
             m_StartScale = m_Window.localScale;
+            m_StartScaleFactor = m_ReferenceScale.x != 0f ? m_StartScale.x / m_ReferenceScale.x : 1f;
             m_StartRotation = m_Window.rotation;
             m_LastLoggedScale = 1f;
             m_Dragging = true;
@@ -81,5 +87,29 @@ namespace CardboardXR.Hands
             var scale = m_StartScale.x != 0f ? m_Window.localScale.x / m_StartScale.x : 1f;
             Debug.Log($"[Window] Pinch drag ended at {m_Window.position}, scale {scale:F2}x");
         }
+
+        /// <summary>Sets the window scale relative to its scale when this component initialized.</summary>
+        public void Resize(float factor)
+        {
+            if (m_Window == null || float.IsNaN(factor) || float.IsInfinity(factor))
+                return;
+            var scale = Mathf.Clamp(factor, m_MinScale, Mathf.Max(m_MinScale, m_MaxScale));
+            m_Window.localScale = m_ReferenceScale * scale;
+            Debug.Log($"[Window] Scale set to {scale:F2}x");
+        }
+
+        /// <summary>Moves the window by a world-space offset in meters.</summary>
+        public void MoveBy(Vector3 worldOffsetMeters)
+        {
+            if (m_Window == null || !IsFinite(worldOffsetMeters))
+                return;
+            m_Window.position += worldOffsetMeters;
+            Debug.Log($"[Window] Moved to {m_Window.position}");
+        }
+
+        static bool IsFinite(Vector3 value) =>
+            !float.IsNaN(value.x) && !float.IsInfinity(value.x) &&
+            !float.IsNaN(value.y) && !float.IsInfinity(value.y) &&
+            !float.IsNaN(value.z) && !float.IsInfinity(value.z);
     }
 }
