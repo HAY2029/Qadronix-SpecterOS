@@ -5,6 +5,7 @@ import struct
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 from protocol import MAX_FRAME_SIZE, decode_frame_header, encode_frame
 from streamer import DesktopStreamer
@@ -28,6 +29,15 @@ def recv_frame(sock):
     size = decode_frame_header(header)
     payload = recv_exact(sock, size)
     return header, payload
+
+
+def recv_control_line(sock):
+    line = bytearray()
+    while True:
+        value = sock.recv(1)
+        if not value or value == b"\n":
+            return bytes(line).rstrip(b"\r")
+        line.extend(value)
 
 
 def free_port():
@@ -154,6 +164,63 @@ class LoopbackStreamTests(unittest.TestCase):
         self.assertFalse(self.streamer.is_running)
         self.assertEqual(self.streamer.state, "stopped")
         self.assertIsNone(self.streamer.client_ip)
+
+
+class ControlPairingTests(unittest.TestCase):
+    def setUp(self):
+        self.port = free_port()
+        self.control_port = free_port()
+        while self.control_port == self.port:
+            self.control_port = free_port()
+        self.streamer = DesktopStreamer(
+            port=self.port, control_port=self.control_port, monitor_index=1,
+            target_fps=10, quality=30, scale=0.5, pairing_code="482731",
+        )
+
+    def tearDown(self):
+        self.streamer.stop()
+
+    def test_pairing_lockout_after_five_invalid_codes(self):
+        for _ in range(5):
+            self.streamer._record_pairing_failure("192.0.2.5")
+        self.assertTrue(self.streamer._pairing_is_locked("192.0.2.5"))
+        self.assertFalse(self.streamer._pairing_is_locked("192.0.2.6"))
+
+    def test_control_rejects_wrong_pairing_and_accepts_correct_code(self):
+        class FakeController:
+            def __init__(self):
+                self.clicks = []
+
+            def release_all(self): pass
+            def click(self, button): self.clicks.append(button)
+
+        fake = FakeController()
+        with patch("streamer.WindowsMouseController", return_value=fake):
+            self.streamer.start()
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                state = self.streamer.get_status()["control_state"]
+                if state == "waiting":
+                    break
+                if state == "error":
+                    self.fail("control server failed: " + str(self.streamer.get_status()["control_error"]))
+                time.sleep(0.02)
+            self.assertEqual(self.streamer.get_status()["control_state"], "waiting")
+
+            wrong = "000000" if self.streamer.pairing_code != "000000" else "000001"
+            with socket.create_connection(("127.0.0.1", self.control_port), timeout=2) as client:
+                client.settimeout(2)
+                client.sendall(("PAIR " + wrong + chr(10)).encode("ascii"))
+                self.assertEqual(recv_control_line(client), b"ERR pairing rejected")
+                self.assertEqual(client.recv(1), b"")
+
+            with socket.create_connection(("127.0.0.1", self.control_port), timeout=2) as client:
+                client.settimeout(2)
+                client.sendall(("PAIR " + self.streamer.pairing_code + chr(10)).encode("ascii"))
+                self.assertEqual(recv_control_line(client), b"OK PAIRED")
+                client.sendall(b"CLICK_LEFT" + bytes([10]))
+                self.assertEqual(recv_control_line(client), b"OK CLICK_LEFT")
+            self.assertEqual(fake.clicks, ["LEFT"])
 
     def test_start_stop_cycles(self):
         for _ in range(2):

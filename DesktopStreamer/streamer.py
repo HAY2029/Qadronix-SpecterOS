@@ -9,7 +9,7 @@ from collections import deque
 import mss
 from PIL import Image
 
-from control import WindowsMouseController, execute_control_command
+from control import WindowsMouseController, execute_control_command, generate_pairing_code, validate_pairing_line
 from protocol import MAX_FRAME_SIZE, encode_frame
 
 DEFAULT_PORT = 7890
@@ -24,6 +24,8 @@ VALID_SCALES = (0.5, 0.75, 1.0)
 
 SEND_TIMEOUT = 5.0  # seconds; a stalled client is treated as disconnected
 FPS_WINDOW = 0.5  # seconds between live FPS updates
+PAIRING_FAILURE_LIMIT = 5
+PAIRING_LOCKOUT_SECONDS = 60
 
 
 def list_monitors():
@@ -62,6 +64,7 @@ class DesktopStreamer:
         target_fps=DEFAULT_FPS,
         quality=DEFAULT_QUALITY,
         scale=DEFAULT_SCALE,
+        pairing_code=None,
     ):
         if not (1 <= int(port) <= 65535):
             raise ValueError("port must be 1-65535")
@@ -84,6 +87,12 @@ class DesktopStreamer:
         self.target_fps = int(target_fps)
         self.quality = int(quality)
         self.scale = float(scale)
+        if pairing_code is not None and (
+            len(pairing_code) != 6 or not pairing_code.isascii() or not pairing_code.isdigit()
+        ):
+            raise ValueError("pairing_code must contain exactly six digits")
+        self._pairing_code_override = pairing_code
+        self.pairing_code = None
 
         self._lock = threading.Lock()
         self._state = "stopped"  # stopped | waiting | connected | error
@@ -101,6 +110,7 @@ class DesktopStreamer:
         self._control_client_sock = None
         self._control_state = "stopped"
         self._control_error = None
+        self._pairing_attempts = {}
 
     # ------------------------------------------------------------------ state
 
@@ -163,6 +173,8 @@ class DesktopStreamer:
         """Start the server thread. Returns immediately. No-op if running."""
         if self.is_running:
             return
+        self.pairing_code = self._pairing_code_override or generate_pairing_code()
+        print("Remote control pairing code: %s" % self.pairing_code, flush=True)
         self._stop_event.clear()
         self._set_state("waiting", None, error=None)
         with self._lock:
@@ -240,9 +252,30 @@ class DesktopStreamer:
 
                 try:
                     with client:
-                        client.settimeout(0.5)
+                        client.settimeout(3.0)
+                        remote_ip = address[0]
+                        if self._pairing_is_locked(remote_ip):
+                            client.sendall(b"ERR pairing temporarily locked\n")
+                            continue
                         with self._lock:
                             self._control_client_sock = client
+                            self._control_state = "pairing"
+                        try:
+                            pairing_line = self._receive_control_line(client, 64).decode("ascii")
+                        except (UnicodeDecodeError, ValueError, socket.timeout):
+                            pairing_line = ""
+                        if not validate_pairing_line(pairing_line, self.pairing_code):
+                            self._record_pairing_failure(remote_ip)
+                            try:
+                                client.sendall(b"ERR pairing rejected\n")
+                            except OSError:
+                                pass
+                            continue
+                        with self._lock:
+                            self._pairing_attempts.pop(remote_ip, None)
+                        client.sendall(b"OK PAIRED\n")
+                        client.settimeout(0.5)
+                        with self._lock:
                             self._control_state = "connected"
                         pending = b""
                         while not self._stop_event.is_set():
@@ -287,6 +320,41 @@ class DesktopStreamer:
             with self._lock:
                 if self._control_server_sock is server:
                     self._control_server_sock = None
+
+    @staticmethod
+    def _receive_control_line(client, max_length):
+        """Read one bounded newline-delimited pairing line."""
+        line = bytearray()
+        while len(line) <= max_length:
+            value = client.recv(1)
+            if not value:
+                raise ValueError("pairing request ended before newline")
+            if value == b"\n":
+                return bytes(line).rstrip(b"\r")
+            line.extend(value)
+        raise ValueError("pairing request too long")
+
+    def _pairing_is_locked(self, remote_ip):
+        now = time.monotonic()
+        with self._lock:
+            attempt = self._pairing_attempts.get(remote_ip)
+            if attempt is None:
+                return False
+            failures, blocked_until = attempt
+            if blocked_until > now:
+                return True
+            if blocked_until:
+                self._pairing_attempts.pop(remote_ip, None)
+            return False
+
+    def _record_pairing_failure(self, remote_ip):
+        with self._lock:
+            failures, blocked_until = self._pairing_attempts.get(remote_ip, (0, 0.0))
+            failures += 1
+            if failures >= PAIRING_FAILURE_LIMIT:
+                blocked_until = time.monotonic() + PAIRING_LOCKOUT_SECONDS
+                failures = 0
+            self._pairing_attempts[remote_ip] = failures, blocked_until
 
     # ------------------------------------------------------------ worker loop
 

@@ -2,10 +2,24 @@
 
 import unittest
 
-from control import execute_control_command, parse_control_command
+from control import (
+    execute_control_command,
+    generate_pairing_code,
+    parse_control_command,
+    validate_pairing_line,
+)
 
 
 class ControlProtocolTests(unittest.TestCase):
+    def test_pairing_code_is_six_digits_and_pair_line_is_exact(self):
+        code = generate_pairing_code()
+        self.assertEqual(len(code), 6)
+        self.assertTrue(code.isascii() and code.isdigit())
+        self.assertTrue(validate_pairing_line("PAIR " + code + "\n", code))
+        self.assertFalse(validate_pairing_line("PAIR 000000\n", code))
+        self.assertFalse(validate_pairing_line("CLICK_LEFT\n", code))
+        self.assertFalse(validate_pairing_line("PAIR １２３４５６\n", code))
+
     def test_normalized_move(self):
         self.assertEqual(parse_control_command("MOUSE_MOVE 0.25 0.75\n"), ("MOUSE_MOVE", 0.25, 0.75))
 

@@ -51,6 +51,7 @@ namespace CardboardXR.Demos.RemoteDesktop
             var host = LaunchOptions.GetString("host", k_DefaultHost);
             var port = LaunchOptions.GetInt("port", k_DefaultPort);
             var controlPort = LaunchOptions.GetInt("controlPort", k_DefaultControlPort);
+            var pairingCode = LaunchOptions.GetString("pairingCode", "");
             if (port < 1 || port > 65535)
             {
                 m_StatusOverride = $"Invalid port {port}";
@@ -61,7 +62,7 @@ namespace CardboardXR.Demos.RemoteDesktop
             if (controlPort < 1 || controlPort > 65535 || controlPort == port)
                 m_ControlStatus.text = $"Invalid control port {controlPort}";
             else
-                m_ControlClient.Connect(host, controlPort);
+                m_ControlClient.Connect(host, controlPort, pairingCode);
             InputHub.RegisterRemoteControl(this, SendControl, SetControlEnabled, ToggleDragLock);
             Debug.Log($"[RemoteDesktop] Connecting to {host}:{port}, control {controlPort}");
         }
@@ -180,6 +181,7 @@ namespace CardboardXR.Demos.RemoteDesktop
             var host = LaunchOptions.GetString("host", k_DefaultHost);
             var port = LaunchOptions.GetInt("port", k_DefaultPort);
             var controlPort = LaunchOptions.GetInt("controlPort", k_DefaultControlPort);
+            var pairingCode = LaunchOptions.GetString("pairingCode", "");
             if (port < 1 || port > 65535)
             {
                 m_StatusOverride = $"Invalid port {port}";
@@ -189,7 +191,7 @@ namespace CardboardXR.Demos.RemoteDesktop
             m_StatusOverride = null;
             m_Client.Connect(host, port);
             if (controlPort >= 1 && controlPort <= 65535 && controlPort != port)
-                m_ControlClient.Connect(host, controlPort);
+                m_ControlClient.Connect(host, controlPort, pairingCode);
             SetStatus(m_Client.Status);
             Debug.Log($"[RemoteDesktop] Reconnecting to {host}:{port}, control {controlPort}");
         }

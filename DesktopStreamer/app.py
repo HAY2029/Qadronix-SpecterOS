@@ -398,6 +398,12 @@ class StreamerApp:
         self.ip_label.configure(text="%s : %s / control %s" % (self.local_ip, port_text, control_port))
 
     def _copy_args(self):
+        if self.streamer is None or not self.streamer.is_running or not self.streamer.pairing_code:
+            messagebox.showwarning(
+                "Start the streamer first",
+                "Start Server first to generate the six-digit control pairing code.",
+            )
+            return
         port = self._current_port()
         if port is None:
             messagebox.showwarning(
@@ -408,7 +414,9 @@ class StreamerApp:
         if control_port is None or control_port == port:
             messagebox.showwarning("Invalid control port", "Use a valid port different from the video port.")
             return
-        args = "--es host %s --ei port %d --ei controlPort %d" % (self.local_ip, port, control_port)
+        args = "--es host %s --ei port %d --ei controlPort %d --es pairingCode %s" % (
+            self.local_ip, port, control_port, self.streamer.pairing_code
+        )
         self.root.clipboard_clear()
         self.root.clipboard_append(args)
         self.root.update_idletasks()
@@ -457,6 +465,11 @@ class StreamerApp:
         self.action_btn.configure(text="Stop Server", style="Stop.TButton")
         self._set_controls_enabled(False)
         self._set_status("waiting", None, 0.0, 0.0, "starting")
+        messagebox.showinfo(
+            "Remote control pairing",
+            "Pairing code: %s\n\nUse Copy adb/launch args to pass it to the headset. "
+            "The code changes when the server is started again." % self.streamer.pairing_code,
+        )
 
     def _stop_server(self):
         if self.streamer is not None:

@@ -28,16 +28,21 @@ namespace CardboardXR.Demos.RemoteDesktop
             get { lock (m_Lock) return m_Running && m_Client != null && m_Client.Connected; }
         }
 
-        public void Connect(string host, int port)
+        public void Connect(string host, int port, string pairingCode)
         {
             Stop();
+            if (!IsValidPairingCode(pairingCode))
+            {
+                lock (m_Lock) m_Status = "Pairing code required (six digits)";
+                return;
+            }
             lock (m_Lock)
             {
                 m_Commands.Clear();
                 m_Running = true;
                 m_Status = $"Connecting to {host}:{port}";
                 var generation = ++m_Generation;
-                m_Thread = new Thread(() => Run(host, port, generation))
+                m_Thread = new Thread(() => Run(host, port, pairingCode, generation))
                 {
                     IsBackground = true,
                     Name = "RemoteDesktopControl",
@@ -79,53 +84,124 @@ namespace CardboardXR.Demos.RemoteDesktop
 
         public void Dispose() => Stop();
 
-        void Run(string host, int port, int generation)
+        void Run(string host, int port, string pairingCode, int generation)
         {
-            TcpClient client = null;
-            try
+            var reconnects = 0;
+            while (IsRunning(generation))
             {
-                client = new TcpClient { ReceiveTimeout = 3000, SendTimeout = 3000, NoDelay = true };
-                lock (m_Lock)
+                TcpClient client = null;
+                DateTime? pairedAt = null;
+                try
+                {
+                    client = new TcpClient { ReceiveTimeout = 3000, SendTimeout = 3000, NoDelay = true };
+                    lock (m_Lock)
+                    {
+                        if (!IsRunning(generation))
+                            return;
+                        m_Client = client;
+                    }
+                    client.Connect(host, port);
+                    using var stream = client.GetStream();
+                    stream.ReadTimeout = 3000;
+                    var pairing = Encoding.ASCII.GetBytes("PAIR " + pairingCode + "\n");
+                    stream.Write(pairing, 0, pairing.Length);
+                    stream.Flush();
+                    var pairingResponse = ReadLine(stream);
+                    if (!string.Equals(pairingResponse, "OK PAIRED", StringComparison.Ordinal))
+                        throw new PairingRejectedException("Pairing rejected by DesktopStreamer");
+
+                    SetStatus($"Connected to {host}:{port}", generation);
+                    pairedAt = DateTime.UtcNow;
+                    while (IsRunning(generation))
+                    {
+                        var command = TakeCommand();
+                        if (command == null)
+                        {
+                            if (IsDisconnected(client))
+                                throw new IOException("Control connection closed");
+                            Thread.Sleep(50);
+                            continue;
+                        }
+                        var bytes = Encoding.UTF8.GetBytes(command + "\n");
+                        stream.Write(bytes, 0, bytes.Length);
+                        stream.Flush();
+                        var response = ReadLine(stream);
+                        if (!response.StartsWith("OK ", StringComparison.Ordinal))
+                            SetStatus("Control command rejected: " + response, generation);
+                    }
+                }
+                catch (PairingRejectedException e)
+                {
+                    SetStatus(e.Message, generation);
+                    return;
+                }
+                catch (Exception e) when (e is IOException || e is SocketException || e is ObjectDisposedException ||
+                                          e is ArgumentException || e is InvalidOperationException)
                 {
                     if (!IsRunning(generation))
                         return;
-                    m_Client = client;
-                }
-                client.Connect(host, port);
-                SetStatus($"Connected to {host}:{port}", generation);
-                using var stream = client.GetStream();
-                stream.ReadTimeout = 3000;
-                while (IsRunning(generation))
-                {
-                    var command = TakeCommand();
-                    if (command == null)
+                    if (pairedAt.HasValue && DateTime.UtcNow - pairedAt.Value >= TimeSpan.FromSeconds(30))
+                        reconnects = 0;
+                    if (reconnects >= 5)
                     {
-                        Thread.Sleep(8);
-                        continue;
+                        SetStatus("Control reconnect failed after 5 attempts", generation);
+                        return;
                     }
-                    var bytes = Encoding.UTF8.GetBytes(command + "\n");
-                    stream.Write(bytes, 0, bytes.Length);
-                    stream.Flush();
-                    var response = ReadLine(stream);
-                    if (!response.StartsWith("OK ", StringComparison.Ordinal))
-                        SetStatus("Control command rejected: " + response, generation);
+                    reconnects++;
+                    var delayMs = Math.Min(8000, 500 << (reconnects - 1));
+                    SetStatus($"Control disconnected; retry {reconnects}/5 in {delayMs / 1000f:F1}s", generation);
+                    if (!WaitForReconnectDelay(delayMs, generation))
+                        return;
                 }
-            }
-            catch (Exception e) when (e is IOException || e is SocketException || e is ObjectDisposedException ||
-                                      e is ArgumentException || e is InvalidOperationException)
-            {
-                if (IsRunning(generation))
-                    SetStatus("Control disconnected: " + e.Message, generation);
-            }
-            finally
-            {
-                client?.Close();
-                lock (m_Lock)
+                finally
                 {
-                    if (m_Client == client)
-                        m_Client = null;
+                    client?.Close();
+                    lock (m_Lock)
+                    {
+                        if (m_Client == client)
+                            m_Client = null;
+                    }
                 }
             }
+        }
+
+        bool WaitForReconnectDelay(int milliseconds, int generation)
+        {
+            var elapsed = 0;
+            while (elapsed < milliseconds && IsRunning(generation))
+            {
+                var slice = Math.Min(100, milliseconds - elapsed);
+                Thread.Sleep(slice);
+                elapsed += slice;
+            }
+            return IsRunning(generation);
+        }
+
+        static bool IsValidPairingCode(string code)
+        {
+            if (code == null || code.Length != 6)
+                return false;
+            foreach (var character in code)
+                if (character < '0' || character > '9')
+                    return false;
+            return true;
+        }
+
+        static bool IsDisconnected(TcpClient client)
+        {
+            try
+            {
+                return client.Client.Poll(0, SelectMode.SelectRead) && client.Client.Available == 0;
+            }
+            catch (SocketException)
+            {
+                return true;
+            }
+        }
+
+        sealed class PairingRejectedException : Exception
+        {
+            public PairingRejectedException(string message) : base(message) { }
         }
 
         string TakeCommand()

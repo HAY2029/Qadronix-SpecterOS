@@ -58,5 +58,27 @@ GitHub Actions can also build it automatically. Open **Actions** >
 From this directory:
 
 ```bat
-py -m unittest -v test_protocol.py
+py -m unittest -v
 ```
+
+## Install, launch and pair the control channel
+
+Run `install.bat` on Windows. It creates `.venv`, installs `requirements.txt`,
+and launches the app. If startup reports that a port is in use, close the
+other application or choose different ports in the DesktopStreamer window.
+
+Each time **Start Server** is pressed, DesktopStreamer creates a fresh
+six-digit pairing code and displays it once. The control server on `7891`
+requires the first line on every connection to be `PAIR 123456` followed by a
+newline, using the displayed code. It answers `OK PAIRED` before accepting
+mouse or keyboard commands. A missing or incorrect code is rejected and the
+connection is closed. Five invalid codes from one IP trigger a 60-second
+lockout. The video stream on `7890` remains unchanged and is not authenticated;
+use this pairing flow on a trusted private LAN.
+
+In the app, start the server and press **Copy adb/launch args**. The copied
+arguments include `--es pairingCode 123456`; pass them when launching the
+Android app. `RemoteDesktopDemo` passes this value to `RemoteControlClient`,
+which pairs before sending commands and retries a dropped control connection
+up to five times with increasing delays. If the server is restarted, copy the
+new arguments and relaunch RemoteDesktop with the new code.

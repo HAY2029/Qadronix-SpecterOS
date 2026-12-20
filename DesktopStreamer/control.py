@@ -3,6 +3,7 @@
 import ctypes
 import math
 import os
+import secrets
 import time
 
 
@@ -13,6 +14,25 @@ _KEYS = {
     "F4": 0x73,
 }
 _KEYS.update({chr(code): code for code in range(ord("A"), ord("Z") + 1)})
+
+
+def generate_pairing_code():
+    """Create a zero-padded, cryptographically random six-digit code."""
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+def validate_pairing_line(line, expected_code):
+    """Validate the first control-channel line without accepting malformed codes."""
+    if not isinstance(line, str) or not isinstance(expected_code, str):
+        return False
+    line = line.rstrip("\r\n")
+    prefix = "PAIR "
+    if not line.startswith(prefix):
+        return False
+    supplied = line[len(prefix):]
+    if len(supplied) != 6 or not supplied.isascii() or not supplied.isdigit():
+        return False
+    return secrets.compare_digest(supplied, expected_code)
 
 
 class _KeyInput(ctypes.Structure):
