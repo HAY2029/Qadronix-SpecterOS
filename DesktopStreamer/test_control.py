@@ -45,6 +45,10 @@ class ControlProtocolTests(unittest.TestCase):
         self.assertEqual(parse_control_command("KEY_COMBO alt+tab"), ("KEY_COMBO", ("ALT",), "TAB"))
         self.assertEqual(parse_control_command("KEY_COMBO ctrl+shift+c"),
                          ("KEY_COMBO", ("CTRL", "SHIFT"), "C"))
+        for key in ("F1", "F5", "F12", "DELETE", "HOME", "END", "PGUP", "PGDN",
+                    ":", ";", ",", ".", "/", "!", "?", "-", "_", "=", "+"):
+            with self.subTest(key=key):
+                self.assertEqual(parse_control_command("KEY " + key), ("KEY", key))
 
     def test_unsupported_key_commands_are_rejected(self):
         for command in ("KEY aaaa", "KEY_COMBO alt+unknown", "KEY_COMBO ctrl+ctrl+c", "KEY_COMBO tab",

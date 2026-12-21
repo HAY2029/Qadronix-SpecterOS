@@ -7,7 +7,11 @@ using UnityEngine;
 
 namespace CardboardXR.Hands
 {
-    /// <summary>World-space QWERTY keyboard. Buttons are created once and commands are emitted on clicks.</summary>
+    /// <summary>
+    /// World-space keyboard with an English QWERTY layout and an Arabic layout, switched by the
+    /// AR/EN button. Arabic keys send TYPE_TEXT with UTF-8 so Windows receives the right letters;
+    /// local input fields receive the same characters through OnKeyPressed.
+    /// </summary>
     public class AirKeyboard : MonoBehaviour
     {
         const float Gap = 5f;
@@ -25,13 +29,19 @@ namespace CardboardXR.Hands
         RectTransform m_Surface;
         WindowManipulator m_Window;
         readonly Dictionary<string, M3Button> m_ModifierButtons = new();
-        readonly List<PrintableKey> m_PrintableKeys = new();
+        readonly List<PrintableKey> m_EnglishKeys = new();
+        readonly List<PrintableKey> m_ArabicKeys = new();
+        RectTransform m_EnglishLayout;
+        RectTransform m_ArabicLayout;
         M3Button m_ShiftButton;
+        M3Button m_LanguageButton;
         bool m_Shift, m_CapsLock, m_Ctrl, m_Alt, m_Win;
+        bool m_Arabic;
         float m_LastShiftTap = -10f;
         bool m_IsVisible = true;
 
         public bool IsVisible => m_IsVisible;
+        public bool IsArabic => m_Arabic;
         public bool ShiftActive => m_Shift;
         public bool CapsLockActive => m_CapsLock;
 
@@ -93,14 +103,17 @@ namespace CardboardXR.Hands
             AddModifier(top, "Ctrl", "CTRL", -262f);
             AddModifier(top, "Alt", "ALT", -176f);
             AddModifier(top, "Win", "WIN", -90f);
+            m_LanguageButton = AddKey(top, "Language", "AR", 60f, 0f, 84f, ToggleLanguage);
             AddKey(top, "Minimize", "Hide", 274f, 0f, 84f, () => SetVisible(false));
 
-            BuildRow("1234567890", 122f, m_KeyWidth);
-            BuildRow("QWERTYUIOP", 60f, m_KeyWidth);
-            BuildRow("ASDFGHJKL", -2f, m_KeyWidth, 24f);
+            BuildRow(m_Surface, "1234567890", 122f, m_KeyWidth);
+            m_EnglishLayout = M3.Group("English Layout", m_Surface, Vector2.zero, new Vector2(760f, 452f));
+            BuildRow(m_EnglishLayout, "QWERTYUIOP", 60f, m_KeyWidth);
+            BuildRow(m_EnglishLayout, "ASDFGHJKL", -2f, m_KeyWidth, 24f);
             AddSpecial("Tab", "TAB", -306f, -64f, 68f);
-            BuildRow("ZXCVBNM", -64f, m_KeyWidth, 12f);
+            BuildRow(m_EnglishLayout, "ZXCVBNM", -64f, m_KeyWidth, 12f);
             AddSpecial("Esc", "ESC", 306f, -64f, 68f);
+            BuildArabicLayout();
             m_ShiftButton = AddKey(m_Surface, "Shift", "Shift", -298f, -126f, 96f, ToggleShift);
             AddSpecial("Space", "SPACE", -98f, -126f, 280f);
             AddSpecial("Backspace", "BACKSPACE", 132f, -126f, 156f);
@@ -112,16 +125,82 @@ namespace CardboardXR.Hands
             RefreshKeyLabels();
         }
 
-        void BuildRow(string keys, float y, float width, float offset = 0f)
+        void BuildRow(RectTransform parent, string keys, float y, float width, float offset = 0f)
         {
             var total = keys.Length * width + (keys.Length - 1) * Gap;
             var x = -total * 0.5f + width * 0.5f + offset;
             for (var i = 0; i < keys.Length; i++)
             {
                 var key = keys[i].ToString();
-                var button = AddKey(m_Surface, key, key, x + i * (width + Gap), y, width, () => SendKey(key));
-                m_PrintableKeys.Add(new PrintableKey { Button = button, Face = keys[i] });
+                var entry = new PrintableKey { Face = keys[i] };
+                entry.Button = AddKey(parent, key, key, x + i * (width + Gap), y, width, () => SendPrintable(entry));
+                m_EnglishKeys.Add(entry);
             }
+        }
+
+        void BuildArabicLayout()
+        {
+            m_ArabicLayout = M3.Group("Arabic Layout", m_Surface, Vector2.zero, new Vector2(760f, 452f));
+            BuildArabicRow(m_ArabicLayout, new[] { "ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج", "د" }, 60f, 44f);
+            BuildArabicRow(m_ArabicLayout, new[] { "ش", "س", "ي", "ب", "ل", "ا", "ت", "ن", "م", "ك", "ط" }, -2f, 44f);
+            BuildArabicRow(m_ArabicLayout, new[] { "ئ", "ء", "ؤ", "ر", "لا", "ى", "ة", "و", "ز", "ظ" }, -64f, 44f);
+            m_ArabicLayout.gameObject.SetActive(false);
+        }
+
+        void BuildArabicRow(RectTransform parent, string[] keys, float y, float width)
+        {
+            const float gap = 4f;
+            var total = keys.Length * width + (keys.Length - 1) * gap;
+            var x = -total * 0.5f + width * 0.5f;
+            for (var i = 0; i < keys.Length; i++)
+            {
+                var entry = new PrintableKey { Text = keys[i] };
+                entry.Button = AddKey(parent, "Arabic " + keys[i], keys[i], x + i * (width + gap), y, width,
+                    () => SendPrintable(entry));
+                m_ArabicKeys.Add(entry);
+            }
+        }
+
+        void SendPrintable(PrintableKey entry)
+        {
+            if (m_Arabic && !string.IsNullOrEmpty(entry.Text))
+            {
+                SendArabicText(entry.Text);
+                return;
+            }
+            SendKey(entry.Face.ToString());
+        }
+
+        // Arabic has no Windows virtual keys: TYPE_TEXT carries UTF-8 to DesktopStreamer, which
+        // sends it as Unicode SendInput packets, so the letters arrive correctly on Windows.
+        void SendArabicText(string text)
+        {
+            OnCommand?.Invoke("TYPE_TEXT " + text);
+            foreach (var character in text)
+                OnKeyPressed?.Invoke(character);
+            if (m_Shift) m_Shift = false;
+            if (m_Ctrl) ToggleModifier("CTRL");
+            if (m_Alt) ToggleModifier("ALT");
+            if (m_Win) ToggleModifier("WIN");
+            RefreshKeyLabels();
+        }
+
+        public void ToggleLanguage()
+        {
+            m_Arabic = !m_Arabic;
+            if (m_EnglishLayout != null)
+                m_EnglishLayout.gameObject.SetActive(!m_Arabic);
+            if (m_ArabicLayout != null)
+                m_ArabicLayout.gameObject.SetActive(m_Arabic);
+            if (m_LanguageButton != null)
+                m_LanguageButton.Text = m_Arabic ? "EN" : "AR";
+            RefreshKeyLabels();
+        }
+
+        public void SetArabic(bool arabic)
+        {
+            if (m_Arabic != arabic)
+                ToggleLanguage();
         }
 
         void AddModifier(RectTransform parent, string label, string id, float x)
@@ -195,9 +274,9 @@ namespace CardboardXR.Hands
 
         void RefreshKeyLabels()
         {
-            for (var i = 0; i < m_PrintableKeys.Count; i++)
+            for (var i = 0; i < m_EnglishKeys.Count; i++)
             {
-                var entry = m_PrintableKeys[i];
+                var entry = m_EnglishKeys[i];
                 if (entry.Button != null)
                     entry.Button.Text = ResolveKeyChar(entry.Face, m_Shift, m_CapsLock).ToString();
             }
@@ -270,10 +349,11 @@ namespace CardboardXR.Hands
             m_Surface.SetPositionAndRotation(position, rotation);
         }
 
-        struct PrintableKey
+        sealed class PrintableKey
         {
             public M3Button Button;
             public char Face;
+            public string Text;
         }
     }
 }

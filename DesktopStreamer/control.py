@@ -11,10 +11,20 @@ _MODIFIERS = {"CTRL": 0x11, "ALT": 0x12, "SHIFT": 0x10, "WIN": 0x5B}
 _KEYS = {
     "TAB": 0x09, "ESC": 0x1B, "ENTER": 0x0D, "BACKSPACE": 0x08, "SPACE": 0x20,
     "LEFT": 0x25, "UP": 0x26, "RIGHT": 0x27, "DOWN": 0x28,
-    "F4": 0x73,
+    "DELETE": 0x2E, "HOME": 0x24, "END": 0x23, "PGUP": 0x21, "PGDN": 0x22,
+    ";": 0xBA, "=": 0xBB, ",": 0xBC, "-": 0xBD, ".": 0xBE, "/": 0xBF,
+    "`": 0xC0, "[": 0xDB, "\\": 0xDC, "]": 0xDD, "'": 0xDE,
 }
+_KEYS.update({"F%d" % number: 0x6F + number for number in range(1, 13)})
 _KEYS.update({chr(code): code for code in range(ord("A"), ord("Z") + 1)})
 _KEYS.update({str(digit): 0x30 + digit for digit in range(10)})
+# Symbols that need Shift held while the base key is pressed.
+_SHIFTED_KEYS = {
+    "!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7", "*": "8", "(": "9", ")": "0",
+    ":": ";", "+": "=", "<": ",", "_": "-", ">": ".", "?": "/", "~": "`",
+    "{": "[", "|": "\\", "}": "]", '"': "'",
+}
+_KEY_NAMES = set(_KEYS) | set(_SHIFTED_KEYS)
 
 
 def generate_pairing_code():
@@ -145,7 +155,7 @@ def parse_control_command(line):
             raise ValueError("MONITOR index must be 1 or higher")
         return name, index
 
-    if name == "KEY" and len(parts) == 2 and parts[1] in _KEYS:
+    if name == "KEY" and len(parts) == 2 and parts[1] in _KEY_NAMES:
         return name, parts[1]
 
     if name == "TYPE_TEXT" and separator and payload and len(payload) <= 256:
@@ -159,7 +169,7 @@ def parse_control_command(line):
             raise ValueError("KEY_COMBO expects modifiers and one key separated by +")
         modifiers, key = keys[:-1], keys[-1]
         if (len(set(modifiers)) != len(modifiers) or
-                any(modifier not in _MODIFIERS for modifier in modifiers) or key not in _KEYS):
+                any(modifier not in _MODIFIERS for modifier in modifiers) or key not in _KEY_NAMES):
             raise ValueError("unsupported key combination")
         return name, modifiers, key
 
@@ -250,10 +260,18 @@ class WindowsMouseController:
         self._user32.mouse_event(self._WHEEL, 0, 0, ctypes.c_uint32(amount).value, 0)
 
     def key(self, name):
-        self._send_keys((_KEYS[name],))
+        if name in _SHIFTED_KEYS:
+            self._send_keys((0x10, _KEYS[_SHIFTED_KEYS[name]]))
+        else:
+            self._send_keys((_KEYS[name],))
 
     def key_combo(self, modifiers, key):
-        self._send_keys(tuple(_MODIFIERS[name] for name in modifiers) + (_KEYS[key],))
+        keys = tuple(_MODIFIERS[name] for name in modifiers)
+        if key in _SHIFTED_KEYS:
+            keys = keys + (0x10, _KEYS[_SHIFTED_KEYS[key]])
+        else:
+            keys = keys + (_KEYS[key],)
+        self._send_keys(keys)
 
     def type_text(self, text):
         # Win32 Unicode packets use UTF-16 code units and preserve letter case.
