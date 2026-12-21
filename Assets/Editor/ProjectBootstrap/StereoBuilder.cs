@@ -93,6 +93,7 @@ namespace ProjectBootstrap
                 EditorApplication.Exit(1);
                 return;
             }
+            var keyInjected = InjectBuildKey();
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
                 scenes = scenePaths,
@@ -100,6 +101,7 @@ namespace ProjectBootstrap
                 target = target,
                 options = development ? BuildOptions.Development : BuildOptions.None,
             });
+            RemoveInjectedKey(keyInjected);
             // Not left in ProjectSettings, so local builds go back to Unity's debug key.
             PlayerSettings.bundleVersion = version;
             PlayerSettings.Android.bundleVersionCode = versionCode;
@@ -111,6 +113,38 @@ namespace ProjectBootstrap
             Debug.Log($"[Build] {(development ? "Development build" : "Build")} {summary.result}: {outputPath} " +
                       $"({summary.totalSize / 1e6:F1} MB, {summary.totalTime}, {summary.totalErrors} errors)");
             EditorApplication.Exit(summary.result == BuildResult.Succeeded ? 0 : 1);
+        }
+
+        const string BuildKeyFolder = "Assets/Resources";
+
+        // Writes GROQ_API_KEY into Assets/Resources/GroqBuildKey.txt for this build only (the folder is
+        // in .gitignore). Missing secret is fine: the app falls back to PlayerPrefs or the Inspector.
+        // The key in Resources is extractable from the built APK; use only a limited or personal key.
+        static bool InjectBuildKey()
+        {
+            var key = System.Environment.GetEnvironmentVariable("GROQ_API_KEY");
+            if (string.IsNullOrWhiteSpace(key))
+            {
+                Debug.Log("[Build] GROQ_API_KEY not set; no key injected");
+                return false;
+            }
+            System.IO.Directory.CreateDirectory(BuildKeyFolder);
+            System.IO.File.WriteAllText(System.IO.Path.Combine(BuildKeyFolder, CardboardXR.Hands.GroqKeyStore.BuildKeyResource + ".txt"), key.Trim());
+            Debug.Log("[Build] Groq API key injected into the build resources");
+            return true;
+        }
+
+        static void RemoveInjectedKey(bool injected)
+        {
+            if (!injected)
+                return;
+            var path = System.IO.Path.Combine(BuildKeyFolder, CardboardXR.Hands.GroqKeyStore.BuildKeyResource + ".txt");
+            if (System.IO.File.Exists(path))
+                System.IO.File.Delete(path);
+            if (System.IO.File.Exists(path + ".meta"))
+                System.IO.File.Delete(path + ".meta");
+            if (System.IO.File.Exists(BuildKeyFolder + ".meta"))
+                System.IO.File.Delete(BuildKeyFolder + ".meta");
         }
 
         // For published builds (Tools/release_android.sh). CARDBOARDXR_VERSION (1.2.3) sets the version

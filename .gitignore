@@ -82,3 +82,7 @@ __pycache__/
 /DesktopStreamer/dist/
 /DesktopStreamer/*.spec
 
+# Groq key written into the build by StereoBuilder from GROQ_API_KEY (never commit it)
+/[Aa]ssets/Resources/
+/[Aa]ssets/Resources.meta
+

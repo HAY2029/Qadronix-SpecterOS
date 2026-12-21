@@ -5,7 +5,8 @@ namespace CardboardXR.Hands
 {
     /// <summary>
     /// Finds and stores the Groq API key. The order is: the GROQ_API_KEY environment variable, then the
-    /// key saved on the device, then the serialized field on AICommandController.
+    /// key saved on the device, then the serialized field on AICommandController, then the key a build
+    /// wrote into Resources/GroqBuildKey.txt (when GROQ_API_KEY was set during the build).
     /// SECURITY: PlayerPrefs is NOT secure storage on Android. It is a plain-text SharedPreferences XML
     /// file inside the app's private data (and the registry on Windows desktop). Anyone with device or
     /// backup access can read it. Use it only for a personal or development key, clear it on shared
@@ -15,13 +16,19 @@ namespace CardboardXR.Hands
     {
         public const string PrefsKey = "CardboardXR.GroqApiKey";
         public const string EnvironmentVariable = "GROQ_API_KEY";
+        /// <summary>Resources asset name the build writes the key into; see StereoBuilder.InjectBuildKey.</summary>
+        public const string BuildKeyResource = "GroqBuildKey";
 
         /// <summary>Resolves the key to use. Returns an empty string when no key is available.</summary>
         public static string ResolveKey(string serializedKey) =>
-            ResolveKey(SafeEnvironmentValue(), PlayerPrefs.GetString(PrefsKey, string.Empty), serializedKey);
+            ResolveKey(SafeEnvironmentValue(), PlayerPrefs.GetString(PrefsKey, string.Empty), serializedKey, LoadBuildKey());
 
         /// <summary>Pure resolution order, kept separate so EditMode tests need no PlayerPrefs or environment.</summary>
-        public static string ResolveKey(string environmentKey, string savedKey, string serializedKey)
+        public static string ResolveKey(string environmentKey, string savedKey, string serializedKey) =>
+            ResolveKey(environmentKey, savedKey, serializedKey, string.Empty);
+
+        /// <summary>Pure resolution order with the build-time key as the last fallback.</summary>
+        public static string ResolveKey(string environmentKey, string savedKey, string serializedKey, string buildKey)
         {
             if (!string.IsNullOrWhiteSpace(environmentKey))
                 return environmentKey.Trim();
@@ -29,7 +36,16 @@ namespace CardboardXR.Hands
                 return savedKey.Trim();
             if (!string.IsNullOrWhiteSpace(serializedKey))
                 return serializedKey.Trim();
+            if (!string.IsNullOrWhiteSpace(buildKey))
+                return buildKey.Trim();
             return string.Empty;
+        }
+
+        // The key written into Resources at build time is readable by anyone who unpacks the APK.
+        static string LoadBuildKey()
+        {
+            var asset = Resources.Load<TextAsset>(BuildKeyResource);
+            return asset != null ? asset.text : string.Empty;
         }
 
         /// <summary>True when the environment, the saved key or the serialized field gives a key.</summary>
