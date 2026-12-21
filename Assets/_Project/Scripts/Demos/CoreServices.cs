@@ -25,8 +25,7 @@ namespace CardboardXR.Demos
         [Tooltip("The app's settings panel, summoned by looking at a palm and pinching.")]
         [SerializeField] SettingsSummoner m_Settings;
         AICommandController m_AICommands;
-        M3Button m_AIButton;
-        TMPro.TMP_Text m_AIStatus;
+        SpecterWindowHud m_Hud;
 
         public static CoreServices Instance { get; private set; }
 
@@ -79,33 +78,12 @@ namespace CardboardXR.Demos
             var inputRoot = new GameObject("App Air Input");
             inputRoot.transform.SetParent(m_Fusion.transform, false);
             inputRoot.AddComponent<AirTouchpad>();
-            inputRoot.AddComponent<AirKeyboard>();
+            var keyboard = inputRoot.AddComponent<AirKeyboard>();
             inputRoot.AddComponent<InputHub>();
             m_AICommands = inputRoot.AddComponent<AICommandController>();
-            BuildVoiceButton();
-            Debug.Log("[Input] Air touchpad, keyboard and event hub activated");
-        }
-
-        void BuildVoiceButton()
-        {
-            var panel = M3.Canvas("Groq Voice Control", m_Fusion.transform, new Vector2(260f, 92f), 0.8f,
-                M3Theme.SurfaceContainerHigh);
-            panel.localPosition = new Vector3(0.38f, 0.28f, 0.8f);
-            panel.localRotation = Quaternion.identity;
-            panel.gameObject.AddComponent<GazeCanvas>();
-            m_AIButton = M3.Button("Listen Groq", panel, "Listen / Groq", M3Button.Variant.Filled,
-                new Vector2(0f, 20f), m_AICommands.ToggleListening, "mic", 214f);
-            m_AIStatus = M3.Text("Groq Status", panel, "Ready", M3Theme.Type.BodyMedium,
-                new Vector2(0f, -24f), new Vector2(236f, 24f), M3Theme.OnSurfaceVariant);
-            m_AICommands.StatusChanged += OnAIStatusChanged;
-        }
-
-        void OnAIStatusChanged(string status)
-        {
-            if (m_AIStatus != null)
-                m_AIStatus.text = status.Length > 32 ? status.Substring(0, 32) + "..." : status;
-            if (m_AIButton != null)
-                m_AIButton.Text = status == "Listening..." ? "Stop listening" : "Listen / Groq";
+            m_Hud = inputRoot.AddComponent<SpecterWindowHud>();
+            m_Hud.Bind(keyboard, m_AICommands);
+            Debug.Log("[Input] Air touchpad, keyboard, event hub and Specter HUD activated");
         }
 
         bool OpenRemoteDesktop()
@@ -140,8 +118,6 @@ namespace CardboardXR.Demos
                 Instance = null;
                 AICommandController.OpenRemoteDesktop = null;
             }
-            if (m_AICommands != null)
-                m_AICommands.StatusChanged -= OnAIStatusChanged;
         }
 
         // Switches to the state, in an order that holds: hands first, since they need nothing else;

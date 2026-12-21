@@ -39,6 +39,7 @@ namespace CardboardXR.Hands
         AudioClip m_Recording;
         bool m_IsRecording;
         bool m_RequestingMicrophonePermission;
+        public bool IsListening => m_IsRecording;
         public string Status { get; private set; } = "Ready";
         public event Action<string> StatusChanged;
         public static Func<bool> OpenRemoteDesktop;
