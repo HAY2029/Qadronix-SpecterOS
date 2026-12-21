@@ -41,6 +41,21 @@ namespace CardboardXR.Hands
         bool m_RequestingMicrophonePermission;
         int m_VoiceSequence;
         public bool IsListening => m_IsRecording;
+        /// <summary>True when a Groq key is available (environment, saved on device, or Inspector). The key itself is never exposed.</summary>
+        public bool HasApiKey => GroqKeyStore.HasKey(m_ApiKey);
+
+        /// <summary>Saves the Groq API key on the device in PlayerPrefs. Not encrypted; see GroqKeyStore. Never logs the key.</summary>
+        public void SetApiKey(string key)
+        {
+            GroqKeyStore.Save(key);
+            Debug.Log(string.IsNullOrWhiteSpace(key) ? "[AI] Groq API key cleared" : "[AI] Groq API key saved");
+        }
+
+        public void ClearApiKey()
+        {
+            GroqKeyStore.Clear();
+            Debug.Log("[AI] Groq API key cleared");
+        }
         public string Status { get; private set; } = "Ready";
         public event Action<string> StatusChanged;
         public static Func<bool> OpenRemoteDesktop;
@@ -63,11 +78,11 @@ namespace CardboardXR.Hands
 
             try
             {
-                var apiKey = Environment.GetEnvironmentVariable("GROQ_API_KEY");
+                var apiKey = GroqKeyStore.ResolveKey(m_ApiKey);
                 if (string.IsNullOrWhiteSpace(apiKey))
                     apiKey = m_ApiKey;
                 if (string.IsNullOrWhiteSpace(apiKey))
-                    return Result("Cannot process command: Groq API key is missing");
+                    return Result("Cannot process command: Groq API key is missing. Open Dock > Quick > AI Key to enter it.");
 
                 var payload = new ChatRequest
                 {
@@ -304,9 +319,9 @@ namespace CardboardXR.Hands
                 var wav = EncodeWav(samples, frames, clip.channels, clip.frequency);
                 Destroy(clip);
                 SetStatus("Thinking...");
-                var key = Environment.GetEnvironmentVariable("GROQ_API_KEY");
+                var key = GroqKeyStore.ResolveKey(m_ApiKey);
                 if (string.IsNullOrWhiteSpace(key)) key = m_ApiKey;
-                if (string.IsNullOrWhiteSpace(key)) return SetStatus("Groq key missing");
+                if (string.IsNullOrWhiteSpace(key)) return SetStatus("Groq key missing. Open Dock > Quick > AI Key to enter it.");
 
                 var form = new WWWForm();
                 form.AddField("model", string.IsNullOrWhiteSpace(m_TranscriptionModel) ? "whisper-large-v3-turbo" : m_TranscriptionModel);

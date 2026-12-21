@@ -115,6 +115,8 @@ namespace CardboardXR.Hands
                 return true;
 
             return status.StartsWith("Command not understood:", StringComparison.OrdinalIgnoreCase) ||
+                   status.StartsWith("Cannot process command: Groq API key is missing", StringComparison.OrdinalIgnoreCase) ||
+                   status.StartsWith("Groq key missing", StringComparison.OrdinalIgnoreCase) ||
                    status.StartsWith("Resize requested,", StringComparison.OrdinalIgnoreCase) ||
                    status.StartsWith("Resize requested with", StringComparison.OrdinalIgnoreCase) ||
                    status.StartsWith("Move requested,", StringComparison.OrdinalIgnoreCase) ||

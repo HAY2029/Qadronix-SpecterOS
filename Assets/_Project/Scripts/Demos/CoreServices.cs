@@ -29,6 +29,7 @@ namespace CardboardXR.Demos
         SpecterWindowHud m_Hud;
         SpatialBrowserWindow m_Browser;
         SpecterDockBar m_Dock;
+        GroqKeyPanel m_KeyPanel;
 
         public static CoreServices Instance { get; private set; }
 
@@ -95,6 +96,9 @@ namespace CardboardXR.Demos
             m_Hud.InputFocusRequested += OnHudInputFocusRequested;
             m_Browser.InputFocusChanged += OnBrowserInputFocusChanged;
             m_Browser.VisibilityChanged += OnBrowserVisibilityChanged;
+            m_KeyPanel = m_InputRoot.AddComponent<GroqKeyPanel>();
+            m_KeyPanel.Bind(keyboard, m_AICommands);
+            m_KeyPanel.VisibilityChanged += OnKeyPanelVisibilityChanged;
             m_Dock = m_InputRoot.AddComponent<SpecterDockBar>();
             m_Dock.Bind(m_AICommands, m_Passthrough, m_Rig, m_Hud, m_Browser, keyboard, OpenAppHub);
             Debug.Log("[Input] World-space air touchpad, keyboard, event hub, Specter HUD, spatial browser and dock activated");
@@ -125,14 +129,27 @@ namespace CardboardXR.Demos
 
         void OnBrowserInputFocusChanged(bool browserFocused)
         {
+            if (browserFocused && m_KeyPanel != null)
+                m_KeyPanel.SetVisible(false);
             if (m_Hud != null)
                 m_Hud.SetAcceptKeyboardInput(!browserFocused);
         }
 
         void OnHudInputFocusRequested()
         {
+            if (m_KeyPanel != null)
+                m_KeyPanel.SetVisible(false);
             if (m_Browser != null)
                 m_Browser.SetInputFocus(false);
+        }
+
+        // The key panel owns AirKeyboard while it is open; the HUD and the browser give up typing.
+        void OnKeyPanelVisibilityChanged(bool visible)
+        {
+            if (visible && m_Browser != null)
+                m_Browser.SetInputFocus(false);
+            if (m_Hud != null)
+                m_Hud.SetAcceptKeyboardInput(!visible);
         }
 
         void OpenAppHub()
@@ -181,6 +198,8 @@ namespace CardboardXR.Demos
                 m_Browser.InputFocusChanged -= OnBrowserInputFocusChanged;
                 m_Browser.VisibilityChanged -= OnBrowserVisibilityChanged;
             }
+            if (m_KeyPanel != null)
+                m_KeyPanel.VisibilityChanged -= OnKeyPanelVisibilityChanged;
             if (m_InputRoot != null)
             {
                 Destroy(m_InputRoot);

@@ -1,0 +1,353 @@
+using System;
+using CardboardXR.Interaction;
+using CardboardXR.Stereo;
+using CardboardXR.UI;
+using TMPro;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace CardboardXR.Hands
+{
+    /// <summary>
+    /// Small M3 panel that saves the Groq API key on the device (PlayerPrefs) while the user types it
+    /// with AirKeyboard. The field is masked (ContentType.Password). The key is never logged.
+    /// </summary>
+    public class GroqKeyPanel : MonoBehaviour
+    {
+        static readonly Vector2 k_CanvasSize = new(660f, 312f);
+        static readonly Color k_BorderColor = new(0.82f, 0.74f, 1f, 0.26f);
+        static readonly Color k_BodyColor = new(0.06f, 0.07f, 0.10f, 0.93f);
+        static readonly Color k_FieldBorderColor = new(1f, 1f, 1f, 0.20f);
+        static readonly Color k_FieldFillColor = new(0.14f, 0.15f, 0.20f, 0.97f);
+        static readonly Color k_OkColor = new(0.43f, 0.84f, 0.55f, 1f);
+
+        [SerializeField] Transform m_Head;
+        [SerializeField] HeadPoseFusion m_Fusion;
+        [SerializeField] AirKeyboard m_Keyboard;
+        [SerializeField] AICommandController m_AICommands;
+        [SerializeField] Vector2 m_HeadOffset = new(0f, 0.02f);
+        [SerializeField, Min(0.4f)] float m_Distance = 1f;
+
+        RectTransform m_Surface;
+        TMP_InputField m_Input;
+        TMP_Text m_StatusText;
+        bool m_IsVisible;
+        bool m_Subscribed;
+
+        public bool IsVisible => m_IsVisible;
+        public TMP_InputField KeyInput => m_Input;
+
+        /// <summary>Raised when the panel opens or closes, so the shell can hand keyboard focus over.</summary>
+        public event Action<bool> VisibilityChanged;
+
+        /// <summary>Wires the shared keyboard and AI controller. Called by CoreServices.</summary>
+        public void Bind(AirKeyboard keyboard, AICommandController aiCommands)
+        {
+            Unsubscribe();
+            m_Keyboard = keyboard;
+            m_AICommands = aiCommands;
+            RefreshStatus();
+            if (isActiveAndEnabled)
+                Subscribe();
+        }
+
+        void Awake()
+        {
+            SessionLog.KeepTag("[Key]");
+            ResolveReferences();
+            BuildPanel();
+            PositionRelativeToHead();
+            SetVisible(false);
+        }
+
+        void OnEnable()
+        {
+            ResolveReferences();
+            Subscribe();
+        }
+
+        void OnDisable()
+        {
+            Unsubscribe();
+        }
+
+        void ResolveReferences()
+        {
+            if (m_Fusion == null)
+                m_Fusion = FindAnyObjectByType<HeadPoseFusion>();
+            if (m_Head == null && m_Fusion != null)
+                m_Head = m_Fusion.transform;
+            if (m_Keyboard == null)
+                m_Keyboard = GetComponent<AirKeyboard>();
+            if (m_Keyboard == null)
+                m_Keyboard = FindAnyObjectByType<AirKeyboard>();
+            if (m_AICommands == null)
+                m_AICommands = GetComponent<AICommandController>();
+            if (m_AICommands == null)
+                m_AICommands = FindAnyObjectByType<AICommandController>();
+        }
+
+        void Subscribe()
+        {
+            if (m_Subscribed)
+                return;
+            if (m_Keyboard != null)
+            {
+                m_Keyboard.OnCommand += HandleKeyboardCommand;
+                m_Keyboard.OnKeyPressed += HandleKeyPressed;
+            }
+            m_Subscribed = true;
+        }
+
+        void Unsubscribe()
+        {
+            if (!m_Subscribed)
+                return;
+            if (m_Keyboard != null)
+            {
+                m_Keyboard.OnCommand -= HandleKeyboardCommand;
+                m_Keyboard.OnKeyPressed -= HandleKeyPressed;
+            }
+            m_Subscribed = false;
+        }
+
+        void BuildPanel()
+        {
+            m_Surface = M3.Canvas("Groq Key Panel", transform, k_CanvasSize, m_Distance);
+            m_Surface.gameObject.AddComponent<GazeCanvas>();
+
+            var border = M3.Surface("Panel Border", m_Surface, Vector2.zero, k_CanvasSize,
+                k_BorderColor, M3Theme.k_ShapePanel);
+            var body = M3.Surface("Panel Body", border.rectTransform, Vector2.zero,
+                new Vector2(k_CanvasSize.x - 4f, k_CanvasSize.y - 4f), k_BodyColor, M3Theme.k_ShapePanel - 1f).rectTransform;
+
+            var title = M3.Text("Title", body, "Groq API Key", M3Theme.Type.TitleMedium,
+                new Vector2(0f, 118f), new Vector2(580f, 30f), M3Theme.OnSurface, TextAlignmentOptions.Left);
+            title.textWrappingMode = TextWrappingModes.NoWrap;
+
+            m_StatusText = M3.Text("Key Status", body, "Key: Not set", M3Theme.Type.LabelLarge,
+                new Vector2(0f, 80f), new Vector2(580f, 24f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Left);
+            m_StatusText.textWrappingMode = TextWrappingModes.NoWrap;
+
+            var fieldBorder = M3.Surface("Key Field Border", body, new Vector2(-22f, 26f),
+                new Vector2(536f, 52f), k_FieldBorderColor, M3Theme.k_ShapeFull);
+            var fieldFill = M3.Surface("Key Field Fill", fieldBorder.rectTransform, Vector2.zero,
+                new Vector2(532f, 48f), k_FieldFillColor, M3Theme.k_ShapeFull).rectTransform;
+            m_Input = CreateKeyInput(fieldFill, Vector2.zero, new Vector2(496f, 40f));
+
+            // AirKeyboard has no underscore key; Groq keys start with one.
+            M3.Button("Insert Underscore", body, "_", M3Button.Variant.Tonal,
+                new Vector2(276f, 26f), InsertUnderscore, width: 64f);
+
+            M3.Button("Save Key", body, "Save", M3Button.Variant.Filled,
+                new Vector2(-180f, -50f), SaveCurrentKey, "check", width: 156f);
+            M3.Button("Clear Key", body, "Clear", M3Button.Variant.Outlined,
+                new Vector2(0f, -50f), ClearSavedKey, width: 156f);
+            M3.Button("Close Key Panel", body, "Close", M3Button.Variant.Text,
+                new Vector2(180f, -50f), Close, width: 156f);
+
+            var hint = M3.Text("Hint", body, "Type the key with AirKeyboard. Enter saves, Esc closes.", M3Theme.Type.BodyMedium,
+                new Vector2(0f, -106f), new Vector2(580f, 24f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Left);
+            hint.textWrappingMode = TextWrappingModes.NoWrap;
+        }
+
+        TMP_InputField CreateKeyInput(RectTransform parent, Vector2 position, Vector2 size)
+        {
+            var root = new GameObject("Key Input", typeof(RectTransform));
+            root.transform.SetParent(parent, false);
+            var rootRect = (RectTransform)root.transform;
+            rootRect.anchoredPosition = position;
+            rootRect.sizeDelta = size;
+            var hitTarget = root.AddComponent<Image>();
+            hitTarget.color = Color.clear;
+            hitTarget.raycastTarget = true;
+
+            var viewportGo = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D));
+            viewportGo.transform.SetParent(rootRect, false);
+            var viewport = (RectTransform)viewportGo.transform;
+            viewport.anchorMin = Vector2.zero;
+            viewport.anchorMax = Vector2.one;
+            viewport.offsetMin = new Vector2(10f, 0f);
+            viewport.offsetMax = new Vector2(-10f, 0f);
+
+            var assets = M3Assets.Instance;
+            var font = assets != null ? assets.Regular : null;
+            var placeholder = NewInputText("Placeholder", viewport, font, "Type the key here",
+                M3Theme.WithAlpha(M3Theme.OnSurfaceVariant, 0.78f), FontStyles.Italic);
+            var text = NewInputText("Text", viewport, font, string.Empty, M3Theme.OnSurface, FontStyles.Normal);
+
+            var input = root.AddComponent<TMP_InputField>();
+            input.targetGraphic = hitTarget;
+            input.textViewport = viewport;
+            input.textComponent = text;
+            input.placeholder = placeholder;
+            if (font != null)
+                input.fontAsset = font;
+            input.contentType = TMP_InputField.ContentType.Password;
+            input.lineType = TMP_InputField.LineType.SingleLine;
+            input.richText = false;
+            input.shouldHideSoftKeyboard = true;
+            input.characterLimit = 200;
+            input.customCaretColor = true;
+            input.caretColor = M3Theme.Primary;
+            input.selectionColor = M3Theme.WithAlpha(M3Theme.Primary, 0.35f);
+            input.transition = Selectable.Transition.None;
+            input.onSubmit.AddListener(_ => SaveCurrentKey());
+            return input;
+        }
+
+        static TextMeshProUGUI NewInputText(string name, RectTransform parent, TMP_FontAsset font, string content,
+            Color color, FontStyles style)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            var rect = (RectTransform)go.transform;
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = Vector2.zero;
+            rect.offsetMax = Vector2.zero;
+
+            var tmp = go.AddComponent<TextMeshProUGUI>();
+            if (font != null)
+                tmp.font = font;
+            tmp.fontSize = 16f;
+            tmp.fontStyle = style;
+            tmp.color = color;
+            tmp.alignment = TextAlignmentOptions.Left;
+            tmp.textWrappingMode = TextWrappingModes.NoWrap;
+            tmp.overflowMode = TextOverflowModes.Overflow;
+            tmp.raycastTarget = false;
+            tmp.text = content;
+            return tmp;
+        }
+
+        public void SetVisible(bool visible)
+        {
+            var changed = m_IsVisible != visible;
+            m_IsVisible = visible;
+            if (m_Surface != null)
+            {
+                if (visible)
+                {
+                    if (m_Head == null)
+                        ResolveReferences();
+                    PositionRelativeToHead();
+                }
+                M3Fade.SetShown(m_Surface.gameObject, visible);
+            }
+            if (changed)
+                VisibilityChanged?.Invoke(visible);
+        }
+
+        public void ToggleVisible() => SetVisible(!m_IsVisible);
+
+        public void Close() => SetVisible(false);
+
+        /// <summary>Saves the typed key in PlayerPrefs (not encrypted; see GroqKeyStore) and clears the field.</summary>
+        public void SaveCurrentKey()
+        {
+            if (m_Input == null)
+                return;
+            var key = (m_Input.text ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(key))
+            {
+                SetStatusMessage("Enter a key first", isError: true);
+                return;
+            }
+            GroqKeyStore.Save(key);
+            m_Input.text = string.Empty;
+            // Never log the key value, not even a part of it.
+            Debug.Log("[Key] Groq API key saved");
+            RefreshStatus();
+        }
+
+        public void ClearSavedKey()
+        {
+            GroqKeyStore.Clear();
+            if (m_Input != null)
+                m_Input.text = string.Empty;
+            Debug.Log("[Key] Groq API key cleared");
+            RefreshStatus();
+        }
+
+        void RefreshStatus()
+        {
+            var hasKey = m_AICommands != null ? m_AICommands.HasApiKey : GroqKeyStore.HasKey(string.Empty);
+            SetStatusMessage(hasKey ? "Key: Set" : "Key: Not set", isError: false, isSet: hasKey);
+        }
+
+        void SetStatusMessage(string message, bool isError, bool isSet = false)
+        {
+            if (m_StatusText == null)
+                return;
+            m_StatusText.text = message;
+            m_StatusText.color = isError ? M3Theme.Error : (isSet ? k_OkColor : M3Theme.OnSurfaceVariant);
+        }
+
+        void HandleKeyboardCommand(string command)
+        {
+            if (!m_IsVisible || string.IsNullOrEmpty(command))
+                return;
+            if (command.StartsWith("KEY_COMBO ", StringComparison.Ordinal))
+                return;
+            switch (command)
+            {
+                case "KEY SPACE":
+                    InsertCharacter(' ');
+                    break;
+                case "KEY BACKSPACE":
+                    DeleteLastCharacter();
+                    break;
+                case "KEY ENTER":
+                    SaveCurrentKey();
+                    break;
+                case "KEY ESC":
+                    SetVisible(false);
+                    break;
+            }
+        }
+
+        void HandleKeyPressed(char character)
+        {
+            if (!m_IsVisible)
+                return;
+            if (!char.IsControl(character))
+                InsertCharacter(character);
+        }
+
+        void InsertUnderscore() => InsertCharacter('_');
+
+        void InsertCharacter(char character)
+        {
+            if (m_Input == null)
+                return;
+            var current = m_Input.text ?? string.Empty;
+            if (m_Input.characterLimit > 0 && current.Length >= m_Input.characterLimit)
+                return;
+            m_Input.text = current + character;
+        }
+
+        void DeleteLastCharacter()
+        {
+            if (m_Input == null)
+                return;
+            var current = m_Input.text ?? string.Empty;
+            if (current.Length == 0)
+                return;
+            m_Input.text = current.Substring(0, current.Length - 1);
+        }
+
+        void PositionRelativeToHead()
+        {
+            if (m_Head == null || m_Surface == null)
+                return;
+            var flatForward = Vector3.ProjectOnPlane(m_Head.forward, Vector3.up);
+            if (flatForward.sqrMagnitude < 1e-4f)
+                flatForward = Vector3.forward;
+            flatForward.Normalize();
+            var yawRotation = Quaternion.LookRotation(flatForward, Vector3.up);
+            var position = m_Head.position + yawRotation * new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance);
+            m_Surface.SetPositionAndRotation(position, yawRotation);
+        }
+    }
+}

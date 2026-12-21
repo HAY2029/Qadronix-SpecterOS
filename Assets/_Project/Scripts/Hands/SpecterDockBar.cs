@@ -64,6 +64,8 @@ namespace CardboardXR.Hands
         M3Button m_BrowserButton;
         M3Button m_HudButton;
         M3Button m_KeyboardButton;
+        M3Button m_AiKeyButton;
+        GroqKeyPanel m_KeyPanel;
 
         bool m_DockVisible = true;
         bool m_QuickMenuOpen;
@@ -87,6 +89,7 @@ namespace CardboardXR.Hands
         bool m_LastHudVisible;
         bool m_LastKeyboardVisible;
         bool m_LastCanCancel;
+        bool m_LastHasApiKey;
         SpatialTrackingFallback m_LastTracking;
         VoicePipelineStage m_LastVoiceStage;
 
@@ -116,6 +119,8 @@ namespace CardboardXR.Hands
                 m_Fusion = FindAnyObjectByType<HeadPoseFusion>();
             if (m_Head == null && m_Fusion != null)
                 m_Head = m_Fusion.transform;
+            if (m_KeyPanel == null)
+                m_KeyPanel = FindAnyObjectByType<GroqKeyPanel>();
             if (m_Hud != null)
                 m_Hud.SetMicMuted(m_MicMuted);
             RefreshStates(force: true);
@@ -306,28 +311,30 @@ namespace CardboardXR.Hands
             m_Surface.gameObject.AddComponent<GazeCanvas>();
 
             // Floating Quick Menu popover raised slightly toward the viewer above the dock bar.
-            var popBorder = M3.Surface("Quick Menu Border", m_Surface, new Vector2(0f, 86f),
-                new Vector2(628f, 212f), k_DockBorder, M3Theme.k_ShapeDialog);
-            popBorder.rectTransform.localPosition = new Vector3(0f, 86f, -M3Theme.k_ElevationPopup);
+            var popBorder = M3.Surface("Quick Menu Border", m_Surface, new Vector2(0f, 116f),
+                new Vector2(628f, 272f), k_DockBorder, M3Theme.k_ShapeDialog);
+            popBorder.rectTransform.localPosition = new Vector3(0f, 116f, -M3Theme.k_ElevationPopup);
             var popFill = M3.Surface("Quick Menu", popBorder.rectTransform, Vector2.zero,
-                new Vector2(624f, 208f), k_PopoverFill, M3Theme.k_ShapeDialog - 1f).rectTransform;
+                new Vector2(624f, 268f), k_PopoverFill, M3Theme.k_ShapeDialog - 1f).rectTransform;
             m_QuickMenuPanel = popBorder.gameObject;
 
             BuildQuickMenuHeader(popFill);
 
             m_BrowserButton = M3.Button("Quick Browser", popFill, "Browser", M3Button.Variant.Tonal,
-                new Vector2(-196f, 10f), () => { m_Browser?.ToggleVisible(); RefreshStates(force: true); }, "open_with", 184f);
+                new Vector2(-196f, 40f), () => { m_Browser?.ToggleVisible(); RefreshStates(force: true); }, "open_with", 184f);
             m_HudButton = M3.Button("Quick HUD", popFill, "Command HUD", M3Button.Variant.Tonal,
-                new Vector2(0f, 10f), () => { m_Hud?.ToggleVisible(); RefreshStates(force: true); }, "auto_awesome", 184f);
+                new Vector2(0f, 40f), () => { m_Hud?.ToggleVisible(); RefreshStates(force: true); }, "auto_awesome", 184f);
             m_KeyboardButton = M3.Button("Quick Keyboard", popFill, "Keyboard", M3Button.Variant.Tonal,
-                new Vector2(196f, 10f), ToggleKeyboard, "edit", 184f);
+                new Vector2(196f, 40f), ToggleKeyboard, "edit", 184f);
 
             m_StereoButton = M3.Button("Quick Stereo", popFill, "Stereo View", M3Button.Variant.Outlined,
-                new Vector2(-196f, -60f), ToggleStereoPresentation, "aspect_ratio", 184f);
+                new Vector2(-196f, -30f), ToggleStereoPresentation, "aspect_ratio", 184f);
             M3.Button("Quick Recenter", popFill, "Recenter", M3Button.Variant.Outlined,
-                new Vector2(0f, -60f), RecenterAllWindows, "my_location", 184f);
+                new Vector2(0f, -30f), RecenterAllWindows, "my_location", 184f);
             m_MuteButton = M3.Button("Quick Mute", popFill, "Mute Mic", M3Button.Variant.Outlined,
-                new Vector2(196f, -60f), ToggleMicMute, "stop", 184f);
+                new Vector2(196f, -30f), ToggleMicMute, "stop", 184f);
+            m_AiKeyButton = M3.Button("Quick AI Key", popFill, "AI Key", M3Button.Variant.Tonal,
+                new Vector2(-196f, -100f), ToggleAiKeyPanel, "edit", 184f);
             m_QuickMenuPanel.SetActive(false);
 
             // Main floating dock pill.
@@ -352,7 +359,7 @@ namespace CardboardXR.Hands
 
         void BuildQuickMenuHeader(RectTransform popFill)
         {
-            var header = M3.Group("Quick Menu Header", popFill, new Vector2(0f, 72f), new Vector2(588f, 44f));
+            var header = M3.Group("Quick Menu Header", popFill, new Vector2(0f, 102f), new Vector2(588f, 44f));
             m_QuickTrackingText = M3.Text("Tracking Summary", header, "Tracking: HUD Fallback",
                 M3Theme.Type.LabelLarge, new Vector2(-150f, 0f), new Vector2(260f, 28f),
                 M3Theme.OnSurfaceVariant, TextAlignmentOptions.Left);
@@ -387,6 +394,15 @@ namespace CardboardXR.Hands
                 m_OpenAppHub();
             else
                 SettingsPanelHub.Open();
+        }
+
+        void ToggleAiKeyPanel()
+        {
+            if (m_KeyPanel == null)
+                m_KeyPanel = FindAnyObjectByType<GroqKeyPanel>();
+            if (m_KeyPanel != null)
+                m_KeyPanel.ToggleVisible();
+            RefreshStates(force: true);
         }
 
         void ToggleKeyboard()
@@ -490,6 +506,14 @@ namespace CardboardXR.Hands
                         : M3Theme.WithAlpha(M3Theme.OnSurface, M3Theme.k_DisabledContent);
             }
 
+            var hasApiKey = m_AICommands != null && m_AICommands.HasApiKey;
+            if (m_AiKeyButton != null && m_AICommands != null &&
+                (force || !m_StatesInitialized || m_LastHasApiKey != hasApiKey))
+            {
+                m_AiKeyButton.Selected = hasApiKey;
+                m_AiKeyButton.Text = hasApiKey ? "AI Key Set" : "AI Key";
+            }
+
             m_LastListening = isListening;
             m_LastProcessing = isProcessing;
             m_LastMuted = m_MicMuted;
@@ -499,6 +523,7 @@ namespace CardboardXR.Hands
             m_LastHudVisible = hudVisible;
             m_LastKeyboardVisible = keyboardVisible;
             m_LastCanCancel = canCancel;
+            m_LastHasApiKey = hasApiKey;
             m_LastTracking = tracking;
             m_LastVoiceStage = voiceStage;
             m_StatesInitialized = true;
