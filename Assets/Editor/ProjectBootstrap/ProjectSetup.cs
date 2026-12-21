@@ -66,6 +66,9 @@ namespace ProjectBootstrap
             // iOS kills the app the moment ARKit opens the camera unless it can say why.
             PlayerSettings.iOS.cameraUsageDescription =
                 "CardboardXR uses the camera to follow your head and hands, and to show the room around you.";
+            // AI voice commands record a short clip, so iOS needs a reason for the microphone too.
+            PlayerSettings.iOS.microphoneUsageDescription =
+                "CardboardXR uses the microphone to record your voice commands for the assistant.";
             // Xcode signs with whichever Apple ID is signed into it.
             PlayerSettings.iOS.appleEnableAutomaticSigning = true;
 
