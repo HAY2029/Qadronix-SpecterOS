@@ -10,14 +10,14 @@ namespace CardboardXR.Hands
     /// <summary>World-space QWERTY keyboard. Buttons are created once and commands are emitted on clicks.</summary>
     public class AirKeyboard : MonoBehaviour
     {
-        const float KeyHeight = 48f;
         const float Gap = 5f;
         [SerializeField] Transform m_Head;
-        [SerializeField] Vector2 m_HeadOffset = new(0f, -0.2f);
-        [SerializeField, Min(0.25f)] float m_Distance = 0.85f;
+        [SerializeField] Vector2 m_HeadOffset = new(0f, -0.34f);
+        [SerializeField, Min(0.25f)] float m_Distance = 0.88f;
         [SerializeField, Min(1f)] float m_KeyWidth = 48f;
 
         RectTransform m_Surface;
+        WindowManipulator m_Window;
         readonly Dictionary<string, M3Button> m_ModifierButtons = new();
         bool m_Shift, m_Ctrl, m_Alt, m_Win;
         bool m_IsVisible = true;
@@ -32,39 +32,40 @@ namespace CardboardXR.Hands
         {
             if (m_Head == null && FindAnyObjectByType<HeadPoseFusion>() is { } head)
                 m_Head = head.transform;
-            m_Surface = M3.Canvas("Air Keyboard", transform, new Vector2(760f, 382f), m_Distance,
+            m_Surface = M3.Canvas("Air Keyboard", transform, new Vector2(760f, 452f), m_Distance,
                 M3Theme.SurfaceContainerHigh);
             m_Surface.gameObject.AddComponent<GazeCanvas>();
-            m_Surface.gameObject.AddComponent<WindowManipulator>();
+            m_Window = m_Surface.gameObject.AddComponent<WindowManipulator>();
+            m_Window.SetReferenceScale(Vector3.one * M3Theme.DpToMeters(1f, m_Distance));
             Build();
             PositionSurface();
         }
 
         void Build()
         {
-            var top = M3.Group("Keyboard Controls", m_Surface, new Vector2(0, 153), new Vector2(720, 48));
-            AddModifier(top, "Ctrl", "CTRL", -252);
-            AddModifier(top, "Alt", "ALT", -168);
-            AddModifier(top, "Win", "WIN", -84);
-            AddKey(top, "Minimize", "Hide", 220, 0, 74, () => SetVisible(false));
+            var top = M3.Group("Keyboard Controls", m_Surface, new Vector2(0f, 184f), new Vector2(720f, 56f));
+            AddModifier(top, "Ctrl", "CTRL", -262f);
+            AddModifier(top, "Alt", "ALT", -176f);
+            AddModifier(top, "Win", "WIN", -90f);
+            AddKey(top, "Minimize", "Hide", 274f, 0f, 84f, () => SetVisible(false));
 
-            BuildRow("1234567890", 96, m_KeyWidth);
-            BuildRow("QWERTYUIOP", 42, m_KeyWidth);
-            BuildRow("ASDFGHJKL", -12, m_KeyWidth, 24);
-            AddSpecial("Tab", "TAB", -306, -66, 60);
-            BuildRow("ZXCVBNM", -66, m_KeyWidth, 12);
-            AddSpecial("Esc", "ESC", 306, -66, 60);
-            AddKey(m_Surface, "Shift", "Shift", -270, -120, 82, () => ToggleModifier("SHIFT"));
-            AddSpecial("Space", "SPACE", -90, -120, 260);
-            AddSpecial("Backspace", "BACKSPACE", 168, -120, 116, true);
-            AddSpecial("Enter", "ENTER", 294, -120, 92);
-            AddSpecial("←", "LEFT", -70, -174, 52);
-            AddSpecial("↑", "UP", 0, -174, 52);
-            AddSpecial("↓", "DOWN", 56, -174, 52);
-            AddSpecial("→", "RIGHT", 112, -174, 52);
+            BuildRow("1234567890", 122f, m_KeyWidth);
+            BuildRow("QWERTYUIOP", 60f, m_KeyWidth);
+            BuildRow("ASDFGHJKL", -2f, m_KeyWidth, 24f);
+            AddSpecial("Tab", "TAB", -306f, -64f, 68f);
+            BuildRow("ZXCVBNM", -64f, m_KeyWidth, 12f);
+            AddSpecial("Esc", "ESC", 306f, -64f, 68f);
+            AddKey(m_Surface, "Shift", "Shift", -298f, -126f, 96f, () => ToggleModifier("SHIFT"));
+            AddSpecial("Space", "SPACE", -98f, -126f, 280f);
+            AddSpecial("Backspace", "BACKSPACE", 132f, -126f, 156f, true);
+            AddSpecial("Enter", "ENTER", 282f, -126f, 120f);
+            AddSpecial("<", "LEFT", -96f, -188f, 58f);
+            AddSpecial("^", "UP", -32f, -188f, 58f);
+            AddSpecial("v", "DOWN", 32f, -188f, 58f);
+            AddSpecial(">", "RIGHT", 96f, -188f, 58f);
         }
 
-        void BuildRow(string keys, float y, float width, float offset = 0)
+        void BuildRow(string keys, float y, float width, float offset = 0f)
         {
             var total = keys.Length * width + (keys.Length - 1) * Gap;
             var x = -total * 0.5f + width * 0.5f + offset;
@@ -77,13 +78,13 @@ namespace CardboardXR.Hands
 
         void AddModifier(RectTransform parent, string label, string id, float x)
         {
-            var button = AddKey(parent, label, label, x, 0, 74, () => ToggleModifier(id));
+            var button = AddKey(parent, label, label, x, 0f, 78f, () => ToggleModifier(id));
             m_ModifierButtons[id] = button;
         }
 
         void AddSpecial(string label, string command, float x, float y, float width, bool repeatable = false)
         {
-            AddKey(m_Surface, label, command, x, y, width,
+            AddKey(m_Surface, label, label, x, y, width,
                 command == "SHIFT" ? () => ToggleModifier("SHIFT") : () => SendKey(command));
         }
 
@@ -124,15 +125,40 @@ namespace CardboardXR.Hands
 
         public void SetVisible(bool visible)
         {
+            var wasVisible = m_IsVisible;
             m_IsVisible = visible;
-            if (m_Surface != null) m_Surface.gameObject.SetActive(visible);
+            if (m_Surface != null)
+            {
+                if (visible && !wasVisible)
+                    PositionSurface();
+                m_Surface.gameObject.SetActive(visible);
+            }
+        }
+
+        public void RecenterInFrontOfUser()
+        {
+            m_Window?.StopActiveTransition();
+            PositionSurface();
         }
 
         void PositionSurface()
         {
-            if (m_Head == null || m_Surface == null) return;
-            var position = m_Head.TransformPoint(new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance));
-            m_Surface.SetPositionAndRotation(position, m_Head.rotation);
+            if (m_Head == null && FindAnyObjectByType<HeadPoseFusion>() is { } head)
+                m_Head = head.transform;
+            if (m_Head == null || m_Surface == null)
+                return;
+
+            var flatForward = Vector3.ProjectOnPlane(m_Head.forward, Vector3.up);
+            if (flatForward.sqrMagnitude < 1e-4f)
+                flatForward = Vector3.forward;
+            flatForward.Normalize();
+            var yawRotation = Quaternion.LookRotation(flatForward, Vector3.up);
+            var position = m_Head.position + yawRotation * new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance);
+            var lookDirection = position - m_Head.position;
+            var rotation = lookDirection.sqrMagnitude > 1e-4f
+                ? Quaternion.LookRotation(lookDirection.normalized, Vector3.up)
+                : yawRotation;
+            m_Surface.SetPositionAndRotation(position, rotation);
         }
     }
 }

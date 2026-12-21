@@ -37,8 +37,18 @@ namespace CardboardXR.Stereo.Tests
                 SpatialPipelineState.ResolveVoiceStage("Opening RemoteDesktop", false, false));
             Assert.AreEqual(VoicePipelineStage.Cancelled,
                 SpatialPipelineState.ResolveVoiceStage("Thinking...", false, true));
+            Assert.AreEqual(VoicePipelineStage.Cancelled,
+                SpatialPipelineState.ResolveVoiceStage("Cancelled", false, false));
             Assert.AreEqual(VoicePipelineStage.Error,
                 SpatialPipelineState.ResolveVoiceStage("Groq key missing", false, false));
+            Assert.AreEqual(VoicePipelineStage.Error,
+                SpatialPipelineState.ResolveVoiceStage("Cannot process command: Groq API key is missing", false, false));
+            Assert.AreEqual(VoicePipelineStage.Error,
+                SpatialPipelineState.ResolveVoiceStage("Groq request failed; check the network and API configuration", false, false));
+            Assert.AreEqual(VoicePipelineStage.Error,
+                SpatialPipelineState.ResolveVoiceStage("Command not understood: dance", false, false));
+            Assert.AreEqual(VoicePipelineStage.Error,
+                SpatialPipelineState.ResolveVoiceStage("Microphone muted", false, false));
             Assert.AreEqual(VoicePipelineStage.Completed,
                 SpatialPipelineState.ResolveVoiceStage("Window resize applied for factor 1.50", false, false));
         }
@@ -50,22 +60,40 @@ namespace CardboardXR.Stereo.Tests
             Assert.AreEqual(SpatialPipelineState.DefaultHomeUrl, empty.url);
             Assert.IsFalse(empty.isSearch);
 
+            var specterHome = SpatialPipelineState.NormalizeUrl("specter://home");
+            Assert.AreEqual(SpatialPipelineState.DefaultHomeUrl, specterHome.url);
+            Assert.IsFalse(specterHome.isSearch);
+
             var full = SpatialPipelineState.NormalizeUrl("https://example.com/test");
             Assert.AreEqual("https://example.com/test", full.url);
             Assert.IsFalse(full.isSearch);
+            Assert.IsTrue(SpatialPipelineState.IsHttpUrl(full.url));
 
             var host = SpatialPipelineState.NormalizeUrl("openai.com");
             Assert.AreEqual("https://openai.com", host.url);
             Assert.IsFalse(host.isSearch);
 
+            var local = SpatialPipelineState.NormalizeUrl("localhost:8080/status");
+            Assert.AreEqual("http://localhost:8080/status", local.url);
+            Assert.IsFalse(local.isSearch);
+
+            var unsupported = SpatialPipelineState.NormalizeUrl("ftp://example.com/file");
+            Assert.AreEqual("ftp://example.com/file", unsupported.url);
+            Assert.IsFalse(SpatialPipelineState.IsHttpUrl(unsupported.url));
+
+            var dotted = SpatialPipelineState.NormalizeUrl("a..b");
+            Assert.IsTrue(dotted.isSearch);
+
             var query = SpatialPipelineState.NormalizeUrl("orion ar glasses");
             Assert.IsTrue(query.isSearch);
             Assert.AreEqual("orion ar glasses", query.query);
             Assert.IsTrue(query.url.StartsWith("https://www.google.com/search?q="));
+            Assert.IsTrue(SpatialPipelineState.TryExtractSearchQuery(query.url, out var extracted));
+            Assert.AreEqual("orion ar glasses", extracted);
         }
 
         [Test]
-        public void BrowserNavigationHistorySupportsBackForwardAndBranching()
+        public void BrowserNavigationHistorySupportsBackForwardBranchingAndBound()
         {
             var history = new SpatialBrowserWindow.NavigationHistory(SpatialPipelineState.DefaultHomeUrl);
             Assert.IsFalse(history.CanGoBack);
@@ -89,6 +117,14 @@ namespace CardboardXR.Stereo.Tests
             Assert.AreEqual("https://a.example", prev);
             Assert.IsTrue(history.TryGoForward(out var next));
             Assert.AreEqual("https://c.example", next);
+
+            var bounded = new SpatialBrowserWindow.NavigationHistory(SpatialPipelineState.DefaultHomeUrl, maxEntries: 4);
+            for (var i = 1; i <= 6; i++)
+                bounded.Push($"https://site-{i}.example");
+            Assert.AreEqual(4, bounded.Count);
+            Assert.AreEqual("https://site-6.example", bounded.Current);
+            Assert.IsTrue(bounded.TryGoBack(out prev));
+            Assert.AreEqual("https://site-5.example", prev);
         }
 
         [Test]
@@ -115,6 +151,10 @@ namespace CardboardXR.Stereo.Tests
                 Assert.IsFalse(hud.AcceptsKeyboardInput);
                 hud.CancelActiveCommand();
                 Assert.AreEqual(VoicePipelineStage.Cancelled, hud.CurrentVoiceStage);
+                hud.SetStatusText("Failed", isProcessing: false, isResponse: false, isError: true);
+                Assert.IsTrue(hud.IsError);
+                hud.SetMicMuted(true);
+                Assert.IsTrue(hud.IsMicMuted);
 
                 var dock = go.AddComponent<SpecterDockBar>();
                 dock.SetDockVisible(false);
@@ -125,6 +165,18 @@ namespace CardboardXR.Stereo.Tests
                 Assert.IsTrue(dock.IsQuickMenuOpen);
                 dock.SetMicMuted(true);
                 Assert.IsTrue(dock.IsMicMuted);
+                dock.ToggleMicOrVoice();
+                Assert.IsFalse(dock.IsMicMuted);
+                dock.ToggleMicMute();
+                Assert.IsTrue(dock.IsMicMuted);
+
+                var browser = go.AddComponent<SpatialBrowserWindow>();
+                browser.SetInputFocus(true);
+                Assert.IsTrue(browser.IsInputFocused);
+                browser.SetVisible(false);
+                Assert.IsFalse(browser.IsInputFocused);
+                browser.SetNightMode(false);
+                Assert.IsFalse(browser.IsNightMode);
             }
             finally
             {

@@ -39,6 +39,7 @@ namespace CardboardXR.Hands
         AudioClip m_Recording;
         bool m_IsRecording;
         bool m_RequestingMicrophonePermission;
+        int m_VoiceSequence;
         public bool IsListening => m_IsRecording;
         public string Status { get; private set; } = "Ready";
         public event Action<string> StatusChanged;
@@ -218,6 +219,7 @@ namespace CardboardXR.Hands
         {
             if (m_IsRecording)
                 return;
+            m_VoiceSequence++;
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (!Application.HasUserAuthorization(UserAuthorization.Microphone))
             {
@@ -263,10 +265,27 @@ namespace CardboardXR.Hands
         }
 #endif
 
+        /// <summary>Stops an active recording or ignores an in-flight voice transcription without executing it.</summary>
+        public void CancelListening()
+        {
+            m_VoiceSequence++;
+            if (m_IsRecording)
+            {
+                var clip = m_Recording;
+                Microphone.End(null);
+                m_IsRecording = false;
+                m_Recording = null;
+                if (clip != null)
+                    Destroy(clip);
+            }
+            SetStatus("Cancelled");
+        }
+
         public async Task<string> StopAndTranscribe()
         {
             if (!m_IsRecording || m_Recording == null)
                 return SetStatus("Not listening");
+            var sequence = m_VoiceSequence;
             var clip = m_Recording;
             var frames = Mathf.Clamp(Microphone.GetPosition(null), 0, clip.samples);
             Microphone.End(null);
@@ -297,6 +316,8 @@ namespace CardboardXR.Hands
                 request.timeout = k_TimeoutSeconds;
                 request.SetRequestHeader("Authorization", $"Bearer {key}");
                 await request.SendWebRequest();
+                if (this == null || sequence != m_VoiceSequence)
+                    return "Cancelled";
                 if (request.result != UnityWebRequest.Result.Success)
                 {
                     Debug.LogWarning($"[AI] Transcription failed ({request.responseCode}): {request.error}");
@@ -307,10 +328,14 @@ namespace CardboardXR.Hands
                     return SetStatus("No speech recognized");
                 SetStatus(transcription.text);
                 var result = await ProcessCommand(transcription.text);
+                if (this == null || sequence != m_VoiceSequence)
+                    return "Cancelled";
                 return SetStatus(result);
             }
             catch (Exception e)
             {
+                if (this == null || sequence != m_VoiceSequence)
+                    return "Cancelled";
                 Debug.LogWarning("[AI] Voice command failed: " + e.Message);
                 return SetStatus("Voice command failed");
             }

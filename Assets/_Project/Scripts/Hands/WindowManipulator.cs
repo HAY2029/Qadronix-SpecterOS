@@ -33,6 +33,9 @@ namespace CardboardXR.Hands
         bool m_Dragging;
         Coroutine m_SnapTransition;
 
+        public bool IsDragging => m_Dragging;
+        public event System.Action DragStarted;
+
         void Awake()
         {
             if (m_Window == null)
@@ -90,6 +93,7 @@ namespace CardboardXR.Hands
             m_StartRotation = m_Window.rotation;
             m_LastLoggedScale = 1f;
             m_Dragging = true;
+            DragStarted?.Invoke();
             Debug.Log("[Window] Pinch drag started");
             return true;
         }
@@ -103,6 +107,21 @@ namespace CardboardXR.Hands
                 return;
             var scale = m_StartScale.x != 0f ? m_Window.localScale.x / m_StartScale.x : 1f;
             Debug.Log($"[Window] Pinch drag ended at {m_Window.position}, scale {scale:F2}x");
+        }
+
+        /// <summary>Overrides the baseline scale used by resize and pinch-zoom calculations (e.g., before M3Fade animates).</summary>
+        public void SetReferenceScale(Vector3 referenceScale)
+        {
+            if (!IsFinite(referenceScale) || referenceScale.x <= 0f || referenceScale.y <= 0f || referenceScale.z <= 0f)
+                return;
+            m_ReferenceScale = referenceScale;
+        }
+
+        /// <summary>Stops any active smooth snap animation and clears dragging state.</summary>
+        public void StopActiveTransition()
+        {
+            StopSnapTransition();
+            m_Dragging = false;
         }
 
         /// <summary>Sets the window scale relative to its scale when this component initialized.</summary>
@@ -152,7 +171,11 @@ namespace CardboardXR.Hands
         {
             position = default;
             rotation = default;
-            if (m_Window == null || m_Head == null)
+            if (m_Window == null)
+                return false;
+            if (m_Head == null && FindAnyObjectByType<HeadPoseFusion>() is { } head)
+                m_Head = head.transform;
+            if (m_Head == null)
                 return false;
 
             var distance = snapPosition switch

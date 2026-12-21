@@ -14,54 +14,71 @@ using UnityEngine.XR.ARFoundation;
 namespace CardboardXR.Hands
 {
     /// <summary>
-    /// Floating dark spatial browser window with navigation history, URL input fed by AirKeyboard,
-    /// visual text selection/highlighting, pinch/grab via WindowManipulator, and optional ARCore
+    /// Floating dark spatial browser window with bounded navigation history, URL input fed by
+    /// AirKeyboard (with persistent focus across gaze clicks), quick URL token chips, working card
+    /// actions, visual selection/highlighting, pinch/grab via WindowManipulator, and ARCore/ARKit
     /// Spatial Anchor pinning with safe HUD fallback.
     /// </summary>
     public class SpatialBrowserWindow : MonoBehaviour
     {
-        const string k_SearchingPrefix = "جاري البحث عن: ";
-        const string k_LoadingPrefix = "جاري التحميل: ";
+        const string k_SearchingPrefix = "Searching: ";
+        const string k_LoadingPrefix = "Loading: ";
         const int k_RequestTimeoutSeconds = 12;
-        const int k_MaxSnippetChars = 140;
+        const int k_MaxSnippetChars = 160;
+        const int k_MaxHistoryEntries = 50;
+        const float k_PulseSpeed = 6f;
 
-        static readonly Vector2 k_CanvasSize = new(840f, 520f);
-        static readonly Color k_DarkBorder = new(0.82f, 0.74f, 1f, 0.24f);
-        static readonly Color k_DarkBody = new(0.06f, 0.07f, 0.10f, 0.90f);
-        static readonly Color k_DarkCard = new(0.11f, 0.12f, 0.16f, 0.92f);
-        static readonly Color k_DarkFooter = new(0.04f, 0.05f, 0.07f, 0.72f);
+        static readonly Vector2 k_CanvasSize = new(880f, 520f);
+        static readonly Color k_DarkBorder = new(0.82f, 0.74f, 1f, 0.28f);
+        static readonly Color k_DarkBody = new(0.06f, 0.07f, 0.10f, 0.92f);
+        static readonly Color k_DarkCard = new(0.11f, 0.12f, 0.17f, 0.94f);
+        static readonly Color k_DarkUrlFill = new(0.15f, 0.16f, 0.22f, 0.96f);
+        static readonly Color k_DarkChipFill = new(0.14f, 0.15f, 0.21f, 0.95f);
+        static readonly Color k_DarkFooter = new(0.04f, 0.05f, 0.08f, 0.86f);
 
-        static readonly Color k_NightBorder = new(0.45f, 0.80f, 1f, 0.28f);
-        static readonly Color k_NightBody = new(0.01f, 0.01f, 0.02f, 0.96f);
-        static readonly Color k_NightCard = new(0.05f, 0.06f, 0.09f, 0.96f);
-        static readonly Color k_NightFooter = new(0.01f, 0.01f, 0.02f, 0.94f);
+        static readonly Color k_NightBorder = new(0.45f, 0.80f, 1f, 0.30f);
+        static readonly Color k_NightBody = new(0.01f, 0.01f, 0.02f, 0.97f);
+        static readonly Color k_NightCard = new(0.05f, 0.06f, 0.09f, 0.97f);
+        static readonly Color k_NightUrlFill = new(0.08f, 0.09f, 0.14f, 0.98f);
+        static readonly Color k_NightChipFill = new(0.08f, 0.10f, 0.15f, 0.96f);
+        static readonly Color k_NightFooter = new(0.01f, 0.01f, 0.02f, 0.95f);
 
-        static readonly Color k_SelectedCardTint = new(0.28f, 0.22f, 0.48f, 0.92f);
+        static readonly Color k_SelectedCardTint = new(0.28f, 0.22f, 0.48f, 0.94f);
+        static readonly Color k_FocusBorderColor = new(0.82f, 0.74f, 1f, 0.95f);
+        static readonly Color k_UnfocusedUrlBorder = new(1f, 1f, 1f, 0.18f);
         static readonly Color k_AccentBar = new(0.82f, 0.74f, 1f, 1f);
         static readonly Color k_AnchorActive = new(0.43f, 0.84f, 0.55f, 1f);
-        static readonly Color k_DividerColor = new(1f, 1f, 1f, 0.12f);
+        static readonly Color k_AnchorActiveFill = new(0.14f, 0.30f, 0.20f, 0.94f);
+        static readonly Color k_AnchorWarning = new(0.98f, 0.78f, 0.35f, 1f);
+        static readonly Color k_AnchorWarningFill = new(0.28f, 0.22f, 0.09f, 0.94f);
+        static readonly Color k_AnchorNeutralFill = new(0.18f, 0.20f, 0.26f, 0.92f);
+        static readonly Color k_DividerColor = new(1f, 1f, 1f, 0.14f);
 
         [SerializeField] Transform m_Head;
         [SerializeField] AirKeyboard m_Keyboard;
         [SerializeField] HeadPoseFusion m_Fusion;
         [SerializeField] ARAnchorManager m_AnchorManager;
-        [SerializeField] Vector2 m_HeadOffset = new(-0.08f, 0.02f);
-        [SerializeField, Min(0.4f)] float m_Distance = 1.05f;
+        [SerializeField] Vector2 m_HeadOffset = new(0f, 0.02f);
+        [SerializeField, Min(0.4f)] float m_Distance = 1.32f;
         [SerializeField] bool m_StartVisible;
         [SerializeField] bool m_NightMode = true;
 
-        readonly NavigationHistory m_History = new(SpatialPipelineState.DefaultHomeUrl);
+        readonly NavigationHistory m_History = new(SpatialPipelineState.DefaultHomeUrl, k_MaxHistoryEntries);
         readonly List<CardView> m_Cards = new();
+        readonly List<Image> m_ChipFills = new();
 
         RectTransform m_Surface;
         WindowManipulator m_Window;
         SpatialAnchorWindow m_Anchor;
         Image m_BodyBorder;
         Image m_BodyFill;
+        Image m_UrlBarBorder;
+        Image m_UrlBarFill;
         Image m_FooterFill;
         TMP_InputField m_UrlInput;
         M3Button m_BackButton;
         M3Button m_ForwardButton;
+        M3Button m_RefreshButton;
         M3Button m_PinButton;
         M3Button m_ThemeButton;
         TMP_Text m_PageTitle;
@@ -73,13 +90,18 @@ namespace CardboardXR.Hands
 
         bool m_IsVisible;
         bool m_IsInputFocused;
-        bool m_IsLoading;
+        BrowserLoadState m_LoadState = BrowserLoadState.Idle;
         bool m_SkipNextKeyChar;
         bool m_Subscribed;
+        bool m_WindowSubscribed;
         bool m_SuppressCaretSync;
+        bool m_LastRefreshShownAsStop;
         int m_CaretIndex;
         int m_SelectedSnippetIndex = -1;
         int m_RequestSequence;
+
+        enum BrowserLoadState { Idle, Loading, Loaded, Error }
+        enum CardAction { None, Navigate, TogglePin, OpenExternal }
 
         public RectTransform Surface => m_Surface;
         public TMP_InputField UrlInput => m_UrlInput;
@@ -88,11 +110,13 @@ namespace CardboardXR.Hands
         public bool IsVisible => m_IsVisible;
         public bool IsNightMode => m_NightMode;
         public bool IsInputFocused => m_IsInputFocused;
-        public bool IsLoading => m_IsLoading;
+        public bool IsLoading => m_LoadState == BrowserLoadState.Loading;
+        public bool HasError => m_LoadState == BrowserLoadState.Error;
         public string CurrentUrl => m_History.Current;
         public int SelectedSnippetIndex => m_SelectedSnippetIndex;
 
         public event Action<bool> InputFocusChanged;
+        public event Action<bool> VisibilityChanged;
 
         /// <summary>Explicitly wires shared scene dependencies without modifying their core logic.</summary>
         public void Bind(AirKeyboard keyboard, HeadPoseFusion fusion, ARAnchorManager anchorManager)
@@ -109,16 +133,29 @@ namespace CardboardXR.Hands
 
         public void SetVisible(bool visible)
         {
+            SetVisible(visible, reposition: true, instant: false);
+        }
+
+        void SetVisible(bool visible, bool reposition, bool instant)
+        {
+            var changed = m_IsVisible != visible;
             m_IsVisible = visible;
             if (m_Surface != null)
             {
-                m_Surface.gameObject.SetActive(visible);
-                if (visible)
-                    PositionIfUnanchored();
+                if (visible && reposition)
+                    PositionIfUnanchored(yawOffsetDegrees: 0f);
+                if (instant)
+                    m_Surface.gameObject.SetActive(visible);
+                else
+                    M3Fade.SetShown(m_Surface.gameObject, visible);
             }
             if (!visible)
                 SetInputFocus(false);
-            Debug.Log($"[Browser] {(visible ? "Shown" : "Hidden")}");
+            if (changed)
+            {
+                Debug.Log($"[Browser] {(visible ? "Shown" : "Hidden")}");
+                VisibilityChanged?.Invoke(visible);
+            }
         }
 
         public void ToggleVisible() => SetVisible(!m_IsVisible);
@@ -128,6 +165,7 @@ namespace CardboardXR.Hands
             if (m_IsInputFocused == focused)
                 return;
             m_IsInputFocused = focused;
+            UpdateUrlFocusVisual();
             InputFocusChanged?.Invoke(focused);
         }
 
@@ -135,6 +173,7 @@ namespace CardboardXR.Hands
         {
             m_NightMode = nightMode;
             ApplyTheme();
+            SetStatus(nightMode ? "Night mode enabled" : "Dark mode enabled", m_LoadState);
         }
 
         public void ToggleNightMode() => SetNightMode(!m_NightMode);
@@ -148,45 +187,96 @@ namespace CardboardXR.Hands
                 var snippet = m_Cards[m_SelectedSnippetIndex].TitleText != null
                     ? m_Cards[m_SelectedSnippetIndex].TitleText.text
                     : "item";
-                SetStatus($"تم تحديد: {snippet}", false);
+                SetStatus($"Selected: {snippet}", m_LoadState);
             }
         }
 
-        public void RecenterWindow()
+        public void RecenterWindow() => RecenterWindow(0f);
+
+        public void RecenterWindow(float yawOffsetDegrees)
         {
             if (m_Anchor != null && m_Anchor.IsAnchored)
-                m_Anchor.Unpin("Floating");
-            if (m_Window != null)
-                m_Window.RecenterInFrontOfUser();
+                m_Anchor.Unpin(SpatialAnchorWindow.StatusFloating);
+            m_Window?.StopActiveTransition();
+            PositionRelativeToHead(yawOffsetDegrees);
         }
 
-        public void NavigateHome() => NavigateTo(SpatialPipelineState.DefaultHomeUrl);
+        public void NavigateHome()
+        {
+            SetInputFocus(false);
+            NavigateTo(SpatialPipelineState.DefaultHomeUrl);
+        }
 
         public void GoBack()
         {
             if (!m_History.TryGoBack(out var url))
                 return;
-            _ = LoadPageAsync(url, false, string.Empty);
+            UpdateUrlBar(url);
             UpdateNavigationButtons();
+            var isSearch = SpatialPipelineState.TryExtractSearchQuery(url, out var query);
+            _ = LoadPageAsync(url, isSearch, query);
         }
 
         public void GoForward()
         {
             if (!m_History.TryGoForward(out var url))
                 return;
-            _ = LoadPageAsync(url, false, string.Empty);
+            UpdateUrlBar(url);
             UpdateNavigationButtons();
+            var isSearch = SpatialPipelineState.TryExtractSearchQuery(url, out var query);
+            _ = LoadPageAsync(url, isSearch, query);
         }
 
         public void Refresh()
         {
-            _ = LoadPageAsync(m_History.Current, false, string.Empty);
+            if (m_LoadState == BrowserLoadState.Loading)
+            {
+                // Cancel the active request cleanly when tapping the stop/refresh control mid-load.
+                m_RequestSequence++;
+                SetStatus("Load cancelled", BrowserLoadState.Idle);
+                UpdateRefreshButton();
+                return;
+            }
+            var url = m_History.Current;
+            UpdateUrlBar(url);
+            var isSearch = SpatialPipelineState.TryExtractSearchQuery(url, out var query);
+            _ = LoadPageAsync(url, isSearch, query);
+        }
+
+        public void ClearUrlBar()
+        {
+            if (m_UrlInput == null)
+                return;
+            m_SuppressCaretSync = true;
+            m_UrlInput.text = string.Empty;
+            m_SuppressCaretSync = false;
+            m_CaretIndex = 0;
+            SyncCaret();
+            SetInputFocus(true);
+        }
+
+        public void AppendUrlToken(string token)
+        {
+            if (m_UrlInput == null || string.IsNullOrEmpty(token))
+                return;
+            SetInputFocus(true);
+            var current = m_UrlInput.text ?? string.Empty;
+            var maxLen = m_UrlInput.characterLimit;
+            if (maxLen > 0 && current.Length + token.Length > maxLen)
+                return;
+            m_CaretIndex = Mathf.Clamp(m_CaretIndex, 0, current.Length);
+            m_SuppressCaretSync = true;
+            m_UrlInput.text = current.Insert(m_CaretIndex, token);
+            m_SuppressCaretSync = false;
+            m_CaretIndex += token.Length;
+            SyncCaret();
         }
 
         public void SubmitUrlBar()
         {
             if (m_UrlInput == null)
                 return;
+            SetInputFocus(false);
             NavigateTo(m_UrlInput.text);
         }
 
@@ -209,15 +299,18 @@ namespace CardboardXR.Hands
         public void OpenExternally()
         {
 #if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
-            if (!string.IsNullOrWhiteSpace(m_History.Current) &&
-                (m_History.Current.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ||
-                 m_History.Current.StartsWith("http://", StringComparison.OrdinalIgnoreCase)))
+            if (SpatialPipelineState.IsHttpUrl(m_History.Current) &&
+                !string.Equals(m_History.Current, SpatialPipelineState.DefaultHomeUrl, StringComparison.OrdinalIgnoreCase))
             {
                 Application.OpenURL(m_History.Current);
-                SetStatus("Opened externally", false);
+                SetStatus("Opened in system browser", BrowserLoadState.Loaded);
+            }
+            else
+            {
+                SetStatus("No external web page loaded", BrowserLoadState.Idle);
             }
 #else
-            SetStatus("External browser unavailable on this platform", false);
+            SetStatus("External browser unavailable on this platform", BrowserLoadState.Error);
 #endif
         }
 
@@ -226,13 +319,15 @@ namespace CardboardXR.Hands
             SessionLog.KeepTag("[Browser]");
             ResolveReferences();
             BuildWindow();
-            PositionIfUnanchored();
+            PositionIfUnanchored(yawOffsetDegrees: 0f);
             ApplyTheme();
+            UpdateUrlFocusVisual();
             PopulateHomeCards();
             UpdateUrlBar(m_History.Current);
             UpdateNavigationButtons();
-            SetStatus("Ready", false);
-            SetVisible(m_StartVisible);
+            UpdateRefreshButton();
+            SetStatus("Ready", BrowserLoadState.Idle);
+            SetVisible(m_StartVisible, reposition: false, instant: true);
         }
 
         void OnEnable()
@@ -244,6 +339,15 @@ namespace CardboardXR.Hands
         void OnDisable()
         {
             Unsubscribe();
+        }
+
+        void Update()
+        {
+            if (m_LoadState == BrowserLoadState.Loading && m_StatusDot != null)
+            {
+                var pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * k_PulseSpeed);
+                m_StatusDot.color = M3Theme.WithAlpha(M3Theme.Primary, Mathf.Lerp(0.35f, 1f, pulse));
+            }
         }
 
         void ResolveReferences()
@@ -262,30 +366,49 @@ namespace CardboardXR.Hands
 
         void Subscribe()
         {
-            if (m_Subscribed)
-                return;
-            if (m_Keyboard != null)
+            if (!m_Subscribed)
             {
-                m_Keyboard.OnCommand += HandleKeyboardCommand;
-                m_Keyboard.OnKeyPressed += HandleKeyPressed;
+                if (m_Keyboard != null)
+                {
+                    m_Keyboard.OnCommand += HandleKeyboardCommand;
+                    m_Keyboard.OnKeyPressed += HandleKeyPressed;
+                }
+                if (m_Anchor != null)
+                    m_Anchor.AnchorStateChanged += HandleAnchorStateChanged;
+                m_Subscribed = true;
             }
-            if (m_Anchor != null)
-                m_Anchor.AnchorStateChanged += HandleAnchorStateChanged;
-            m_Subscribed = true;
+            if (!m_WindowSubscribed && m_Window != null)
+            {
+                m_Window.DragStarted += HandleWindowDragStarted;
+                m_WindowSubscribed = true;
+            }
         }
 
         void Unsubscribe()
         {
-            if (!m_Subscribed)
-                return;
-            if (m_Keyboard != null)
+            if (m_Subscribed)
             {
-                m_Keyboard.OnCommand -= HandleKeyboardCommand;
-                m_Keyboard.OnKeyPressed -= HandleKeyPressed;
+                if (m_Keyboard != null)
+                {
+                    m_Keyboard.OnCommand -= HandleKeyboardCommand;
+                    m_Keyboard.OnKeyPressed -= HandleKeyPressed;
+                }
+                if (m_Anchor != null)
+                    m_Anchor.AnchorStateChanged -= HandleAnchorStateChanged;
+                m_Subscribed = false;
             }
-            if (m_Anchor != null)
-                m_Anchor.AnchorStateChanged -= HandleAnchorStateChanged;
-            m_Subscribed = false;
+            if (m_WindowSubscribed && m_Window != null)
+            {
+                m_Window.DragStarted -= HandleWindowDragStarted;
+                m_WindowSubscribed = false;
+            }
+        }
+
+        void HandleWindowDragStarted()
+        {
+            // Grabbing an anchored browser unpins it cleanly so ARCore never fights the user's hand.
+            if (m_Anchor != null && m_Anchor.IsAnchored)
+                m_Anchor.Unpin(SpatialAnchorWindow.StatusFloating);
         }
 
         void BuildWindow()
@@ -293,6 +416,7 @@ namespace CardboardXR.Hands
             m_Surface = M3.Canvas("Spatial Browser Window", transform, k_CanvasSize, m_Distance);
             m_Surface.gameObject.AddComponent<GazeCanvas>();
             m_Window = m_Surface.gameObject.AddComponent<WindowManipulator>();
+            m_Window.SetReferenceScale(Vector3.one * M3Theme.DpToMeters(1f, m_Distance));
             m_Anchor = m_Surface.gameObject.AddComponent<SpatialAnchorWindow>();
             m_Anchor.Configure(m_Surface, m_Fusion, m_AnchorManager);
 
@@ -302,39 +426,78 @@ namespace CardboardXR.Hands
             var body = m_BodyFill.rectTransform;
 
             BuildToolbar(body);
-            M3.Surface("Top Divider", body, new Vector2(0f, 180f), new Vector2(792f, 1.5f), k_DividerColor, 0f);
+            M3.Surface("Top Divider", body, new Vector2(0f, 183f), new Vector2(836f, 1.5f), k_DividerColor, 0f);
+            BuildChipRow(body);
             BuildContentArea(body);
-            M3.Surface("Bottom Divider", body, new Vector2(0f, -170f), new Vector2(792f, 1.5f), k_DividerColor, 0f);
+            M3.Surface("Bottom Divider", body, new Vector2(0f, -179f), new Vector2(836f, 1.5f), k_DividerColor, 0f);
             BuildFooter(body);
         }
 
         void BuildToolbar(RectTransform body)
         {
-            var bar = M3.Group("Browser Toolbar", body, new Vector2(0f, 216f), new Vector2(812f, 52f));
+            var bar = M3.Group("Browser Toolbar", body, new Vector2(0f, 216f), new Vector2(836f, 48f));
 
             m_BackButton = M3.IconButton("Back", bar, "chevron_left", M3Button.Variant.Text,
-                new Vector2(-384f, 0f), GoBack, 40f);
+                new Vector2(-396f, 0f), GoBack, 44f);
             m_ForwardButton = M3.IconButton("Forward", bar, "chevron_right", M3Button.Variant.Text,
-                new Vector2(-340f, 0f), GoForward, 40f);
-            M3.IconButton("Refresh", bar, "refresh", M3Button.Variant.Text,
-                new Vector2(-296f, 0f), Refresh, 40f);
+                new Vector2(-346f, 0f), GoForward, 44f);
+            m_RefreshButton = M3.IconButton("Refresh", bar, "refresh", M3Button.Variant.Text,
+                new Vector2(-296f, 0f), Refresh, 44f);
             M3.IconButton("Home", bar, "home", M3Button.Variant.Text,
-                new Vector2(-252f, 0f), NavigateHome, 40f);
+                new Vector2(-246f, 0f), NavigateHome, 44f);
 
-            var urlPill = M3.Surface("URL Bar", bar, new Vector2(-4f, 0f), new Vector2(428f, 44f),
-                new Color(0.14f, 0.15f, 0.20f, 0.96f), M3Theme.k_ShapeFull).rectTransform;
-            m_UrlInput = CreateUrlInput(urlPill, new Vector2(-20f, 0f), new Vector2(356f, 38f));
+            m_UrlBarBorder = M3.Surface("URL Bar Border", bar, new Vector2(-2f, 0f), new Vector2(424f, 44f),
+                k_UnfocusedUrlBorder, M3Theme.k_ShapeFull);
+            m_UrlBarFill = M3.Surface("URL Bar Fill", m_UrlBarBorder.rectTransform, Vector2.zero,
+                new Vector2(420f, 40f), k_NightUrlFill, M3Theme.k_ShapeFull);
+            var urlPill = m_UrlBarFill.rectTransform;
+
+            M3.Icon("URL Icon", urlPill, "auto_awesome", 18f, new Vector2(-188f, 0f), M3Theme.OnSurfaceVariant);
+            m_UrlInput = CreateUrlInput(urlPill, new Vector2(-26f, 0f), new Vector2(288f, 36f));
+            M3.IconButton("Clear URL", urlPill, "close", M3Button.Variant.Text,
+                new Vector2(142f, 0f), ClearUrlBar, 34f);
             M3.IconButton("Go URL", urlPill, "chevron_right", M3Button.Variant.Filled,
-                new Vector2(184f, 0f), SubmitUrlBar, 36f);
+                new Vector2(186f, 0f), SubmitUrlBar, 34f);
 
             m_PinButton = M3.IconButton("Spatial Pin", bar, "my_location", M3Button.Variant.Tonal,
-                new Vector2(242f, 0f), ToggleSpatialPin, 40f);
+                new Vector2(242f, 0f), ToggleSpatialPin, 44f);
             m_ThemeButton = M3.IconButton("Night Mode", bar, "visibility", M3Button.Variant.Tonal,
-                new Vector2(286f, 0f), ToggleNightMode, 40f);
+                new Vector2(292f, 0f), ToggleNightMode, 44f);
             M3.IconButton("Recenter Browser", bar, "open_with", M3Button.Variant.Text,
-                new Vector2(330f, 0f), RecenterWindow, 40f);
+                new Vector2(342f, 0f), RecenterWindow, 44f);
             M3.IconButton("Close Browser", bar, "close", M3Button.Variant.Text,
-                new Vector2(384f, 0f), () => SetVisible(false), 40f);
+                new Vector2(396f, 0f), () => SetVisible(false), 44f);
+        }
+
+        void BuildChipRow(RectTransform body)
+        {
+            var row = M3.Group("URL Quick Chips", body, new Vector2(0f, 159f), new Vector2(828f, 32f));
+            BuildChip(row, ".", ".", -358f, 72f, () => AppendUrlToken("."));
+            BuildChip(row, "/", "/", -278f, 72f, () => AppendUrlToken("/"));
+            BuildChip(row, ".com", ".com", -188f, 92f, () => AppendUrlToken(".com"));
+            BuildChip(row, "-", "-", -98f, 72f, () => AppendUrlToken("-"));
+            BuildChip(row, ":", ":", -18f, 72f, () => AppendUrlToken(":"));
+            BuildChip(row, "www.", "www.", 74f, 96f, () => AppendUrlToken("www."));
+            BuildChip(row, "Open External", "Open in Browser", 316f, 176f, OpenExternally);
+        }
+
+        void BuildChip(RectTransform parent, string name, string label, float x, float width, Action onClick)
+        {
+            var fill = M3.Surface("Chip " + name, parent, new Vector2(x, 0f), new Vector2(width, 30f),
+                k_NightChipFill, M3Theme.k_ShapeFull, raycastTarget: true);
+            m_ChipFills.Add(fill);
+            var button = fill.gameObject.AddComponent<Button>();
+            button.transition = Selectable.Transition.None;
+            button.targetGraphic = fill;
+            button.onClick.AddListener(() => onClick?.Invoke());
+
+            var stateLayer = M3.Surface("State Layer", fill.rectTransform, Vector2.zero, new Vector2(width, 30f),
+                Color.clear, M3Theme.k_ShapeFull);
+            fill.gameObject.AddComponent<M3StateLayer>().Initialize(stateLayer, button, M3Theme.OnSurface);
+
+            var text = M3.Text("Label", fill.rectTransform, label, M3Theme.Type.LabelLarge, Vector2.zero,
+                new Vector2(width - 16f, 24f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Center);
+            text.textWrappingMode = TextWrappingModes.NoWrap;
         }
 
         TMP_InputField CreateUrlInput(RectTransform parent, Vector2 position, Vector2 size)
@@ -354,13 +517,13 @@ namespace CardboardXR.Hands
             var viewport = (RectTransform)viewportGo.transform;
             viewport.anchorMin = Vector2.zero;
             viewport.anchorMax = Vector2.one;
-            viewport.offsetMin = new Vector2(8f, 0f);
+            viewport.offsetMin = new Vector2(4f, 0f);
             viewport.offsetMax = new Vector2(-4f, 0f);
 
             var assets = M3Assets.Instance;
             var font = assets != null ? assets.Regular : null;
             var placeholder = NewInputText("Placeholder", viewport, font, "Enter URL or search...",
-                M3Theme.WithAlpha(M3Theme.OnSurfaceVariant, 0.65f), FontStyles.Italic);
+                M3Theme.WithAlpha(M3Theme.OnSurfaceVariant, 0.78f), FontStyles.Italic);
             var text = NewInputText("Text", viewport, font, string.Empty, M3Theme.OnSurface, FontStyles.Normal);
 
             var input = root.AddComponent<TMP_InputField>();
@@ -374,9 +537,13 @@ namespace CardboardXR.Hands
             input.richText = false;
             input.shouldHideSoftKeyboard = true;
             input.characterLimit = 300;
+            input.customCaretColor = true;
+            input.caretColor = M3Theme.Primary;
+            input.selectionColor = M3Theme.WithAlpha(M3Theme.Primary, 0.35f);
             input.transition = Selectable.Transition.None;
+            // Focus stays active across gaze clicks on AirKeyboard (GazePointer clears EventSystem
+            // selection on press/release); exit focus explicitly via Esc, Go, Close, or HUD input.
             input.onSelect.AddListener(_ => SetInputFocus(true));
-            input.onDeselect.AddListener(_ => SetInputFocus(false));
             input.onValueChanged.AddListener(HandleUrlChanged);
             input.onSubmit.AddListener(_ => SubmitUrlBar());
             return input;
@@ -409,35 +576,42 @@ namespace CardboardXR.Hands
 
         void BuildContentArea(RectTransform body)
         {
-            var content = M3.Group("Spatial Content", body, new Vector2(0f, 4f), new Vector2(792f, 332f));
+            var content = M3.Group("Spatial Content", body, new Vector2(0f, -18f), new Vector2(836f, 304f));
             m_PageTitle = M3.Text("Page Title", content, "Specter Spatial Browser", M3Theme.Type.TitleLarge,
-                new Vector2(0f, 134f), new Vector2(760f, 32f), M3Theme.OnSurface, TextAlignmentOptions.Left);
+                new Vector2(0f, 132f), new Vector2(800f, 30f), M3Theme.OnSurface, TextAlignmentOptions.Left);
             m_PageTitle.textWrappingMode = TextWrappingModes.NoWrap;
             m_PageSubtitle = M3.Text("Page Subtitle", content, SpatialPipelineState.DefaultHomeUrl, M3Theme.Type.BodyMedium,
-                new Vector2(0f, 104f), new Vector2(760f, 22f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Left);
+                new Vector2(0f, 104f), new Vector2(800f, 20f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Left);
             m_PageSubtitle.textWrappingMode = TextWrappingModes.NoWrap;
 
-            float[] rowYs = { 44f, -36f, -116f };
+            float[] rowYs = { 52f, -28f, -108f };
             for (var i = 0; i < rowYs.Length; i++)
             {
                 var index = i;
                 var card = M3.Surface($"Content Card {i + 1}", content, new Vector2(0f, rowYs[i]),
-                    new Vector2(760f, 68f), k_NightCard, 14f, raycastTarget: true);
+                    new Vector2(808f, 70f), k_NightCard, 14f, raycastTarget: true);
                 var button = card.gameObject.AddComponent<Button>();
                 button.transition = Selectable.Transition.None;
                 button.targetGraphic = card;
                 button.onClick.AddListener(() => OnCardClicked(index));
 
-                var accent = M3.Surface("Highlight Bar", card.rectTransform, new Vector2(-374f, 0f),
-                    new Vector2(5f, 48f), k_AccentBar, 3f);
+                var stateLayer = M3.Surface("State Layer", card.rectTransform, Vector2.zero,
+                    new Vector2(808f, 70f), Color.clear, 14f);
+                card.gameObject.AddComponent<M3StateLayer>().Initialize(stateLayer, button, M3Theme.OnSurface);
+
+                var accent = M3.Surface("Highlight Bar", card.rectTransform, new Vector2(-390f, 0f),
+                    new Vector2(4f, 42f), k_AccentBar, 2f);
                 accent.gameObject.SetActive(false);
 
                 var title = M3.Text("Title", card.rectTransform, string.Empty, M3Theme.Type.TitleMedium,
-                    new Vector2(8f, 14f), new Vector2(716f, 24f), M3Theme.OnSurface, TextAlignmentOptions.Left);
+                    new Vector2(-10f, 17f), new Vector2(732f, 22f), M3Theme.OnSurface, TextAlignmentOptions.Left);
                 title.textWrappingMode = TextWrappingModes.NoWrap;
                 var snippet = M3.Text("Snippet", card.rectTransform, string.Empty, M3Theme.Type.BodyMedium,
-                    new Vector2(8f, -14f), new Vector2(716f, 28f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Left);
-                snippet.maxVisibleLines = 1;
+                    new Vector2(-10f, -13f), new Vector2(732f, 36f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Left);
+                snippet.maxVisibleLines = 2;
+
+                var actionIcon = M3.Icon("Action Icon", card.rectTransform, "chevron_right", 20f,
+                    new Vector2(378f, 0f), M3Theme.OnSurfaceVariant);
 
                 m_Cards.Add(new CardView
                 {
@@ -445,40 +619,60 @@ namespace CardboardXR.Hands
                     AccentBar = accent,
                     TitleText = title,
                     SnippetText = snippet,
+                    ActionIcon = actionIcon,
                 });
             }
         }
 
         void BuildFooter(RectTransform body)
         {
-            m_FooterFill = M3.Surface("Browser Footer", body, new Vector2(0f, -212f),
-                new Vector2(792f, 54f), k_NightFooter, 16f);
+            m_FooterFill = M3.Surface("Browser Footer", body, new Vector2(0f, -216f),
+                new Vector2(836f, 52f), k_NightFooter, 16f);
             var footer = m_FooterFill.rectTransform;
-            m_StatusDot = M3.Surface("Status Dot", footer, new Vector2(-370f, 0f),
+            m_StatusDot = M3.Surface("Status Dot", footer, new Vector2(-394f, 0f),
                 new Vector2(10f, 10f), M3Theme.Outline, M3Theme.k_ShapeFull);
             m_StatusText = M3.Text("Browser Status", footer, "Ready", M3Theme.Type.BodyMedium,
-                new Vector2(-56f, 0f), new Vector2(600f, 40f), M3Theme.OnSurface, TextAlignmentOptions.Left);
+                new Vector2(-86f, 0f), new Vector2(588f, 36f), M3Theme.OnSurface, TextAlignmentOptions.Left);
             m_StatusText.textWrappingMode = TextWrappingModes.NoWrap;
 
-            m_AnchorBadgeFill = M3.Surface("Anchor Badge", footer, new Vector2(312f, 0f),
-                new Vector2(142f, 30f), new Color(0.18f, 0.20f, 0.26f, 0.90f), M3Theme.k_ShapeFull);
-            m_AnchorBadgeText = M3.Text("Anchor Label", m_AnchorBadgeFill.rectTransform, "Floating", M3Theme.Type.LabelLarge,
-                Vector2.zero, new Vector2(130f, 24f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Center);
+            m_AnchorBadgeFill = M3.Surface("Anchor Badge", footer, new Vector2(314f, 0f),
+                new Vector2(184f, 32f), k_AnchorNeutralFill, M3Theme.k_ShapeFull);
+            m_AnchorBadgeText = M3.Text("Anchor Label", m_AnchorBadgeFill.rectTransform,
+                SpatialAnchorWindow.StatusFloating, M3Theme.Type.LabelLarge,
+                Vector2.zero, new Vector2(168f, 24f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Center);
             m_AnchorBadgeText.textWrappingMode = TextWrappingModes.NoWrap;
         }
 
         void OnCardClicked(int index)
         {
+            if (index < 0 || index >= m_Cards.Count)
+                return;
             SelectSnippet(index);
-            if (index >= 0 && index < m_Cards.Count && !string.IsNullOrEmpty(m_Cards[index].TargetUrl))
-                NavigateTo(m_Cards[index].TargetUrl);
+            var card = m_Cards[index];
+            switch (card.Action)
+            {
+                case CardAction.Navigate:
+                    if (!string.IsNullOrEmpty(card.TargetUrl))
+                        NavigateTo(card.TargetUrl);
+                    break;
+                case CardAction.TogglePin:
+                    ToggleSpatialPin();
+                    break;
+                case CardAction.OpenExternal:
+                    OpenExternally();
+                    break;
+            }
         }
 
         void PopulateHomeCards()
         {
-            SetCard(0, "Qadronix SpecterOS Docs", "Spatial window guide & ARCore anchoring controls.", "https://github.com/HAY2029/Qadronix-SpecterOS");
-            SetCard(1, "Search Web", "Type a query with AirKeyboard and press Enter to browse.", "https://www.google.com");
-            SetCard(2, "AR Foundation Spatial Anchors", "Pin this window in 6DoF space or fall back safely to HUD mode.", "https://docs.unity3d.com/Packages/com.unity.xr.arfoundation@6.0/manual/index.html");
+            SetCard(0, "Qadronix SpecterOS Docs", "Spatial window guide & ARCore anchoring controls.",
+                "https://github.com/HAY2029/Qadronix-SpecterOS", CardAction.Navigate, "chevron_right");
+            SetCard(1, "Search Web", "Focus the URL bar, type a query with AirKeyboard, and press Enter.",
+                "https://www.google.com", CardAction.Navigate, "chevron_right");
+            SetCard(2, "AR Foundation Spatial Anchors", "Pin this window in 6DoF space or fall back safely to HUD mode.",
+                "https://docs.unity3d.com/Packages/com.unity.xr.arfoundation@6.0/manual/index.html",
+                CardAction.Navigate, "chevron_right");
             m_SelectedSnippetIndex = -1;
             ApplyCardHighlights();
         }
@@ -486,7 +680,6 @@ namespace CardboardXR.Hands
         async Task LoadPageAsync(string url, bool isSearch, string query)
         {
             var sequence = ++m_RequestSequence;
-            m_IsLoading = true;
             m_SelectedSnippetIndex = -1;
             ApplyCardHighlights();
 
@@ -498,15 +691,34 @@ namespace CardboardXR.Hands
             if (string.Equals(url, SpatialPipelineState.DefaultHomeUrl, StringComparison.OrdinalIgnoreCase))
             {
                 PopulateHomeCards();
-                m_IsLoading = false;
-                SetStatus("Home", false);
+                SetStatus("Home", BrowserLoadState.Idle);
+                UpdateRefreshButton();
                 return;
             }
 
-            SetStatus(isSearch ? k_SearchingPrefix + query : k_LoadingPrefix + SpatialPipelineState.FormatDisplayHost(url), true);
-            SetCard(0, isSearch ? $"Query: {query}" : SpatialPipelineState.FormatDisplayHost(url), "Connecting over HTTPS...", url);
-            SetCard(1, "Tip: Spatial Pin", "Tap the pin button to anchor this window in 6DoF AR space.", string.Empty);
-            SetCard(2, "Open Full Browser", "Tap here to hand off this URL to the device browser.", url);
+            if (!SpatialPipelineState.IsHttpUrl(url))
+            {
+                SetCard(0, "Unsupported URL scheme",
+                    $"Cannot load '{url}' inside the spatial browser. Enter an http:// or https:// address or a search query.",
+                    string.Empty, CardAction.None, string.Empty);
+                SetCard(1, "Return Home", "Tap to go back to the Specter start page.",
+                    SpatialPipelineState.DefaultHomeUrl, CardAction.Navigate, "home");
+                SetCard(2, "Pin Window", "Toggle AR Foundation 6DoF anchoring for this window.",
+                    string.Empty, CardAction.TogglePin, "my_location");
+                SetStatus("Unsupported URL scheme", BrowserLoadState.Error);
+                UpdateRefreshButton();
+                return;
+            }
+
+            SetStatus(isSearch ? k_SearchingPrefix + query : k_LoadingPrefix + SpatialPipelineState.FormatDisplayHost(url),
+                BrowserLoadState.Loading);
+            UpdateRefreshButton();
+            SetCard(0, isSearch ? $"Query: {query}" : SpatialPipelineState.FormatDisplayHost(url),
+                "Connecting over the network...", url, CardAction.None, string.Empty);
+            SetCard(1, "Spatial Pin", "Tap here to anchor this window in 6DoF AR space.",
+                string.Empty, CardAction.TogglePin, "my_location");
+            SetCard(2, "Open in System Browser", "Tap here to hand off this URL to the device browser.",
+                url, CardAction.OpenExternal, "open_with");
 
             try
             {
@@ -516,12 +728,16 @@ namespace CardboardXR.Hands
                 if (this == null || sequence != m_RequestSequence)
                     return;
 
-                m_IsLoading = false;
                 if (request.result != UnityWebRequest.Result.Success)
                 {
+                    var detail = request.responseCode > 0
+                        ? $"HTTP {request.responseCode}"
+                        : (string.IsNullOrWhiteSpace(request.error) ? "Offline or unreachable" : request.error);
                     SetCard(0, isSearch ? query : SpatialPipelineState.FormatDisplayHost(url),
-                        $"Offline or unreachable ({request.responseCode}). You can still open externally.", url);
-                    SetStatus($"تعذر التحميل ({request.responseCode})", false);
+                        $"Could not load page ({detail}). You can still open it in the system browser.",
+                        url, CardAction.Navigate, "refresh");
+                    SetStatus($"Load failed ({detail})", BrowserLoadState.Error);
+                    UpdateRefreshButton();
                     return;
                 }
 
@@ -531,19 +747,25 @@ namespace CardboardXR.Hands
                 if (m_PageTitle != null && !string.IsNullOrEmpty(title))
                     m_PageTitle.text = title;
                 SetCard(0, string.IsNullOrEmpty(title) ? SpatialPipelineState.FormatDisplayHost(url) : title,
-                    string.IsNullOrEmpty(snippet) ? "Loaded successfully." : snippet, url);
-                SetCard(1, "Highlight Ready", "Tap any card to highlight and inspect its content.", string.Empty);
-                SetCard(2, "Open Externally", "Launch this URL in the native system browser.", string.Empty);
-                SetStatus("Loaded • " + SpatialPipelineState.FormatDisplayHost(url), false);
+                    string.IsNullOrEmpty(snippet) ? "Loaded successfully." : snippet,
+                    string.Empty, CardAction.None, string.Empty);
+                SetCard(1, "Spatial Pin", "Tap here to toggle 6DoF spatial anchoring for this window.",
+                    string.Empty, CardAction.TogglePin, "my_location");
+                SetCard(2, "Open Externally", "Launch this URL in the native system browser.",
+                    url, CardAction.OpenExternal, "open_with");
+                SetStatus("Loaded - " + SpatialPipelineState.FormatDisplayHost(url), BrowserLoadState.Loaded);
+                UpdateRefreshButton();
             }
             catch (Exception e)
             {
                 if (this == null || sequence != m_RequestSequence)
                     return;
-                m_IsLoading = false;
                 Debug.LogWarning($"[Browser] Load failed: {e.Message}");
-                SetCard(0, SpatialPipelineState.FormatDisplayHost(url), "Request failed. Check connectivity.", url);
-                SetStatus("Request failed", false);
+                SetCard(0, SpatialPipelineState.FormatDisplayHost(url),
+                    "Request failed. Check connectivity or open in the system browser.",
+                    url, CardAction.Navigate, "refresh");
+                SetStatus("Request failed", BrowserLoadState.Error);
+                UpdateRefreshButton();
             }
         }
 
@@ -674,19 +896,39 @@ namespace CardboardXR.Hands
                 m_ForwardButton.Interactable = m_History.CanGoForward;
         }
 
+        void UpdateRefreshButton()
+        {
+            var loading = m_LoadState == BrowserLoadState.Loading;
+            if (m_RefreshButton == null || loading == m_LastRefreshShownAsStop)
+                return;
+            m_LastRefreshShownAsStop = loading;
+            m_RefreshButton.Icon = loading ? "close" : "refresh";
+        }
+
+        void UpdateUrlFocusVisual()
+        {
+            if (m_UrlBarBorder != null)
+                m_UrlBarBorder.color = m_IsInputFocused ? k_FocusBorderColor : k_UnfocusedUrlBorder;
+        }
+
         void HandleAnchorStateChanged(bool anchored, string status)
         {
             if (m_PinButton != null)
                 m_PinButton.Selected = anchored;
+
+            var isWarning = status == SpatialAnchorWindow.StatusLimited || status == SpatialAnchorWindow.StatusAnchoring;
+            var isActive = anchored && !isWarning;
             if (m_AnchorBadgeText != null)
             {
                 m_AnchorBadgeText.text = status;
-                m_AnchorBadgeText.color = anchored ? k_AnchorActive : M3Theme.OnSurfaceVariant;
+                m_AnchorBadgeText.color = isWarning
+                    ? k_AnchorWarning
+                    : (isActive ? k_AnchorActive : M3Theme.OnSurfaceVariant);
             }
             if (m_AnchorBadgeFill != null)
-                m_AnchorBadgeFill.color = anchored
-                    ? new Color(0.14f, 0.30f, 0.20f, 0.90f)
-                    : new Color(0.18f, 0.20f, 0.26f, 0.90f);
+                m_AnchorBadgeFill.color = isWarning
+                    ? k_AnchorWarningFill
+                    : (isActive ? k_AnchorActiveFill : k_AnchorNeutralFill);
         }
 
         void ApplyTheme()
@@ -695,8 +937,16 @@ namespace CardboardXR.Hands
                 m_BodyBorder.color = m_NightMode ? k_NightBorder : k_DarkBorder;
             if (m_BodyFill != null)
                 m_BodyFill.color = m_NightMode ? k_NightBody : k_DarkBody;
+            if (m_UrlBarFill != null)
+                m_UrlBarFill.color = m_NightMode ? k_NightUrlFill : k_DarkUrlFill;
             if (m_FooterFill != null)
                 m_FooterFill.color = m_NightMode ? k_NightFooter : k_DarkFooter;
+            var chipColor = m_NightMode ? k_NightChipFill : k_DarkChipFill;
+            for (var i = 0; i < m_ChipFills.Count; i++)
+            {
+                if (m_ChipFills[i] != null)
+                    m_ChipFills[i].color = chipColor;
+            }
             if (m_ThemeButton != null)
                 m_ThemeButton.Selected = m_NightMode;
             ApplyCardHighlights();
@@ -715,33 +965,64 @@ namespace CardboardXR.Hands
             }
         }
 
-        void SetCard(int index, string title, string snippet, string targetUrl)
+        void SetCard(int index, string title, string snippet, string targetUrl, CardAction action, string iconName)
         {
             if (index < 0 || index >= m_Cards.Count)
                 return;
             var card = m_Cards[index];
             card.TargetUrl = targetUrl ?? string.Empty;
+            card.Action = action;
             if (card.TitleText != null)
                 card.TitleText.text = title ?? string.Empty;
             if (card.SnippetText != null)
                 card.SnippetText.text = snippet ?? string.Empty;
+            if (card.ActionIcon != null)
+            {
+                var hasIcon = !string.IsNullOrEmpty(iconName);
+                card.ActionIcon.gameObject.SetActive(hasIcon);
+                if (hasIcon)
+                    card.ActionIcon.text = M3Icons.Glyph(iconName);
+            }
         }
 
-        void SetStatus(string text, bool loading)
+        void SetStatus(string text, BrowserLoadState state)
         {
-            m_IsLoading = loading;
+            m_LoadState = state;
             if (m_StatusText != null)
                 m_StatusText.text = string.IsNullOrEmpty(text) ? "Ready" : text;
             if (m_StatusDot != null)
-                m_StatusDot.color = loading ? M3Theme.Primary : k_AnchorActive;
+            {
+                m_StatusDot.color = state switch
+                {
+                    BrowserLoadState.Loading => M3Theme.Primary,
+                    BrowserLoadState.Loaded => k_AnchorActive,
+                    BrowserLoadState.Error => M3Theme.Error,
+                    _ => M3Theme.Outline,
+                };
+            }
         }
 
-        void PositionIfUnanchored()
+        void PositionIfUnanchored(float yawOffsetDegrees)
         {
-            if (m_Head == null || m_Surface == null || (m_Anchor != null && m_Anchor.IsAnchored))
+            if (m_Anchor != null && m_Anchor.IsAnchored)
                 return;
-            var pos = m_Head.TransformPoint(new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance));
-            m_Surface.SetPositionAndRotation(pos, m_Head.rotation);
+            PositionRelativeToHead(yawOffsetDegrees);
+        }
+
+        void PositionRelativeToHead(float yawOffsetDegrees)
+        {
+            if (m_Head == null && FindAnyObjectByType<HeadPoseFusion>() is { } head)
+                m_Head = head.transform;
+            if (m_Head == null || m_Surface == null)
+                return;
+
+            var flatForward = Vector3.ProjectOnPlane(m_Head.forward, Vector3.up);
+            if (flatForward.sqrMagnitude < 1e-4f)
+                flatForward = Vector3.forward;
+            flatForward.Normalize();
+            var yawRotation = Quaternion.LookRotation(flatForward, Vector3.up) * Quaternion.Euler(0f, yawOffsetDegrees, 0f);
+            var pos = m_Head.position + yawRotation * new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance);
+            m_Surface.SetPositionAndRotation(pos, yawRotation);
         }
 
         static string ExtractHtmlTitle(string html)
@@ -783,13 +1064,16 @@ namespace CardboardXR.Hands
             public Image AccentBar;
             public TMP_Text TitleText;
             public TMP_Text SnippetText;
+            public TMP_Text ActionIcon;
             public string TargetUrl;
+            public CardAction Action;
         }
 
         /// <summary>Bounded back/forward navigation stack for the spatial browser.</summary>
         public sealed class NavigationHistory
         {
             readonly List<string> m_Entries = new();
+            readonly int m_MaxEntries;
             int m_Index;
 
             public string Current => m_Entries.Count > 0 ? m_Entries[m_Index] : string.Empty;
@@ -797,8 +1081,9 @@ namespace CardboardXR.Hands
             public bool CanGoForward => m_Index < m_Entries.Count - 1;
             public int Count => m_Entries.Count;
 
-            public NavigationHistory(string homeUrl)
+            public NavigationHistory(string homeUrl, int maxEntries = k_MaxHistoryEntries)
             {
+                m_MaxEntries = Math.Max(2, maxEntries);
                 m_Entries.Add(string.IsNullOrWhiteSpace(homeUrl) ? SpatialPipelineState.DefaultHomeUrl : homeUrl);
                 m_Index = 0;
             }
@@ -812,6 +1097,11 @@ namespace CardboardXR.Hands
                 if (m_Index < m_Entries.Count - 1)
                     m_Entries.RemoveRange(m_Index + 1, m_Entries.Count - m_Index - 1);
                 m_Entries.Add(url);
+                if (m_Entries.Count > m_MaxEntries)
+                {
+                    var overflow = m_Entries.Count - m_MaxEntries;
+                    m_Entries.RemoveRange(0, overflow);
+                }
                 m_Index = m_Entries.Count - 1;
             }
 

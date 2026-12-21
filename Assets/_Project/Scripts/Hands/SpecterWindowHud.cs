@@ -21,48 +21,65 @@ namespace CardboardXR.Hands
         const float k_NetworkRefreshSeconds = 2f;
         const float k_PulseSpeed = 6f;
 
-        static readonly Vector2 k_CanvasSize = new(760f, 296f);
-        static readonly Color k_WindowBorderColor = new(0.82f, 0.74f, 1f, 0.22f);
-        static readonly Color k_WindowBodyColor = new(0.07f, 0.07f, 0.10f, 0.88f);
-        static readonly Color k_BadgeFillColor = new(0.31f, 0.22f, 0.55f, 0.74f);
-        static readonly Color k_SearchBorderColor = new(1f, 1f, 1f, 0.18f);
-        static readonly Color k_SearchFillColor = new(0.14f, 0.14f, 0.18f, 0.96f);
-        static readonly Color k_DividerColor = new(1f, 1f, 1f, 0.10f);
-        static readonly Color k_FooterFillColor = new(0.04f, 0.04f, 0.06f, 0.58f);
-        static readonly Color k_RecordingColor = new(1f, 0.33f, 0.29f, 1f);
-        static readonly Color k_RecordingPillColor = new(1f, 0.33f, 0.29f, 0.20f);
+        static readonly Vector2 k_CanvasSize = new(760f, 312f);
+        static readonly Color k_StatusBarColor = new(0.05f, 0.06f, 0.09f, 0.92f);
+        static readonly Color k_StatusBarBorderColor = new(0.82f, 0.74f, 1f, 0.24f);
+        static readonly Color k_WindowBorderColor = new(0.82f, 0.74f, 1f, 0.26f);
+        static readonly Color k_WindowBodyColor = new(0.06f, 0.07f, 0.10f, 0.92f);
+        static readonly Color k_BadgeFillColor = new(0.24f, 0.18f, 0.44f, 0.94f);
+        static readonly Color k_TrackingPillColor = new(0.14f, 0.16f, 0.22f, 0.94f);
+        static readonly Color k_TrackingArFillColor = new(0.13f, 0.28f, 0.19f, 0.94f);
+        static readonly Color k_TrackingWarnFillColor = new(0.28f, 0.22f, 0.09f, 0.94f);
+        static readonly Color k_SearchBorderColor = new(1f, 1f, 1f, 0.20f);
+        static readonly Color k_SearchFocusBorderColor = new(0.82f, 0.74f, 1f, 0.95f);
+        static readonly Color k_SearchFillColor = new(0.14f, 0.15f, 0.20f, 0.97f);
+        static readonly Color k_DividerColor = new(1f, 1f, 1f, 0.12f);
+        static readonly Color k_FooterFillColor = new(0.04f, 0.04f, 0.07f, 0.80f);
+        static readonly Color k_RecordingColor = new(1f, 0.45f, 0.42f, 1f);
+        static readonly Color k_RecordingPillColor = new(0.28f, 0.08f, 0.08f, 0.94f);
         static readonly Color k_ConnectedColor = new(0.43f, 0.84f, 0.55f, 1f);
+        static readonly Color k_WarningColor = new(0.98f, 0.78f, 0.35f, 1f);
 
         [SerializeField] Transform m_Head;
+        [SerializeField] HeadPoseFusion m_Fusion;
         [SerializeField] AirKeyboard m_Keyboard;
         [SerializeField] AICommandController m_AICommands;
         [SerializeField] WindowManipulator m_Window;
-        [SerializeField] Vector2 m_HeadOffset = new(0f, 0.23f);
-        [SerializeField, Min(0.35f)] float m_Distance = 0.85f;
+        [SerializeField] Vector2 m_HeadOffset = new(0f, 0.16f);
+        [SerializeField, Min(0.35f)] float m_Distance = 1.05f;
         [SerializeField] string m_DefaultPipelineStage = k_DefaultPipelineStage;
         [SerializeField] string m_ProcessingText = k_DefaultProcessingText;
 
         RectTransform m_Surface;
         TMP_Text m_ClockText;
+        Image m_TrackingPillFill;
+        TMP_Text m_TrackingText;
         TMP_Text m_NetworkText;
         Image m_NetworkDot;
+        Image m_AddButtonFill;
+        TMP_Text m_AddButtonLabel;
         GameObject m_RecordingIndicator;
         Image m_RecordingDot;
         TMP_Text m_RecordingLabel;
         TMP_Text m_PipelineBadgeText;
+        Image m_SearchBorder;
         TMP_InputField m_SearchInput;
         M3Button m_VoiceButton;
+        M3Button m_CancelButton;
         M3Button m_KeyboardButton;
         Image m_FooterDot;
         TMP_Text m_FooterStatusText;
+        Func<bool> m_IsBrowserVisible;
 
         string m_PipelineStage = k_DefaultPipelineStage;
         float m_NextClockRefresh;
         float m_NextNetworkRefresh;
         bool m_IsProcessing;
         bool m_HasResponse;
+        bool m_IsError;
         bool m_IsVisible = true;
         bool m_AcceptKeyboardInput = true;
+        bool m_MicMuted;
         bool m_SkipNextKeyChar;
         bool m_Subscribed;
         bool m_SuppressCaretSync;
@@ -71,16 +88,33 @@ namespace CardboardXR.Hands
         int m_CommandSequence;
         VoicePipelineStage m_VoiceStage = VoicePipelineStage.Idle;
 
+        // Cached visual state to avoid per-frame M3Button.Apply() calls and GC allocations.
+        bool m_ControlsInitialized;
+        bool m_LastVoiceSelected;
+        bool m_LastVoiceMuted;
+        string m_LastVoiceText;
+        string m_LastVoiceIcon;
+        bool m_LastCanCancel;
+        bool m_LastKeyboardSelected;
+        bool m_LastBrowserOpen;
+        SpatialTrackingFallback m_LastTrackingFallback;
+        bool m_TrackingInitialized;
+
         public RectTransform Surface => m_Surface;
         public TMP_InputField SearchInput => m_SearchInput;
         public string PipelineStage => m_PipelineStage;
         public bool IsProcessing => m_IsProcessing;
+        public bool IsError => m_IsError;
         public bool IsVisible => m_IsVisible;
+        public bool IsMicMuted => m_MicMuted;
         public bool AcceptsKeyboardInput => m_AcceptKeyboardInput;
         public VoicePipelineStage CurrentVoiceStage => m_VoiceStage;
 
-        /// <summary>Raised when the user presses the compact (+) button in the top status bar.</summary>
+        /// <summary>Raised when the user presses the (+ Web) button in the top status bar.</summary>
         public event Action AddWindowRequested;
+
+        /// <summary>Raised when the user selects this HUD's search input to reclaim keyboard focus.</summary>
+        public event Action InputFocusRequested;
 
         /// <summary>Explicitly wires existing input and AI components without replacing their logic.</summary>
         public void Bind(AirKeyboard keyboard, AICommandController aiCommands)
@@ -90,6 +124,14 @@ namespace CardboardXR.Hands
             m_AICommands = aiCommands;
             if (isActiveAndEnabled)
                 Subscribe();
+            UpdateControlStates(force: true);
+        }
+
+        /// <summary>Supplies live browser visibility so the top bar (+ Web) pill reflects open state.</summary>
+        public void BindBrowserState(Func<bool> isBrowserVisible)
+        {
+            m_IsBrowserVisible = isBrowserVisible;
+            UpdateBrowserButtonState(force: true);
         }
 
         /// <summary>Updates the top pipeline badge text programmatically.</summary>
@@ -107,7 +149,7 @@ namespace CardboardXR.Hands
         {
             m_IsVisible = visible;
             if (m_Surface != null)
-                m_Surface.gameObject.SetActive(visible);
+                M3Fade.SetShown(m_Surface.gameObject, visible);
         }
 
         public void ToggleVisible() => SetVisible(!m_IsVisible);
@@ -116,28 +158,42 @@ namespace CardboardXR.Hands
         public void SetAcceptKeyboardInput(bool accept)
         {
             m_AcceptKeyboardInput = accept;
+            UpdateSearchFocusVisual();
         }
 
-        /// <summary>Cancels any in-flight command response or recording state without hanging the HUD.</summary>
+        /// <summary>Syncs microphone mute state with SpecterDockBar so HUD voice actions never bypass mute.</summary>
+        public void SetMicMuted(bool muted)
+        {
+            m_MicMuted = muted;
+            if (muted && m_AICommands != null && m_AICommands.IsListening)
+                CancelActiveCommand();
+            UpdateControlStates(force: true);
+        }
+
+        /// <summary>Cancels any in-flight command response or recording state without uploading or executing stale audio.</summary>
         public void CancelActiveCommand()
         {
             m_CommandSequence++;
             var wasListening = m_AICommands != null && m_AICommands.IsListening;
-            m_CancelPending = wasListening;
-            if (wasListening)
-                _ = m_AICommands.StopAndTranscribe();
+            var wasBusy = wasListening || m_IsProcessing ||
+                          m_VoiceStage == VoicePipelineStage.Listening ||
+                          m_VoiceStage == VoicePipelineStage.Processing;
+            m_CancelPending = wasBusy;
+            if (m_AICommands != null && (wasListening || m_VoiceStage == VoicePipelineStage.Processing))
+                m_AICommands.CancelListening();
             m_VoiceStage = VoicePipelineStage.Cancelled;
             SetPipelineStage(SpatialPipelineState.FormatVoiceStageLabel(m_VoiceStage));
-            SetStatusText("Cancelled", isProcessing: false, isResponse: false);
+            SetStatusText("Cancelled", isProcessing: false, isResponse: false, isError: false);
             UpdateRecordingIndicator();
-            UpdateControlStates();
+            UpdateControlStates(force: true);
         }
 
         /// <summary>Updates the bottom status bar text explicitly.</summary>
-        public void SetStatusText(string text, bool isProcessing = false, bool isResponse = false)
+        public void SetStatusText(string text, bool isProcessing = false, bool isResponse = false, bool isError = false)
         {
             m_IsProcessing = isProcessing;
             m_HasResponse = isResponse;
+            m_IsError = isError;
             if (m_FooterStatusText != null)
                 m_FooterStatusText.text = string.IsNullOrEmpty(text) ? k_DefaultReadyText : text;
             UpdateFooterDot();
@@ -175,11 +231,13 @@ namespace CardboardXR.Hands
                 ? k_DefaultPipelineStage
                 : m_DefaultPipelineStage.Trim();
             BuildHud();
-            PositionSurface();
+            PositionRelativeToHead(yawOffsetDegrees: 0f);
             RefreshClock();
             RefreshNetworkStatus();
+            RefreshTrackingStatus(force: true);
+            UpdateSearchFocusVisual();
             UpdateRecordingIndicator();
-            UpdateControlStates();
+            UpdateControlStates(force: true);
         }
 
         void OnEnable()
@@ -188,8 +246,9 @@ namespace CardboardXR.Hands
             Subscribe();
             RefreshClock();
             RefreshNetworkStatus();
+            RefreshTrackingStatus(force: true);
             UpdateRecordingIndicator();
-            UpdateControlStates();
+            UpdateControlStates(force: true);
         }
 
         void OnDisable()
@@ -208,16 +267,20 @@ namespace CardboardXR.Hands
             {
                 m_NextNetworkRefresh = Time.unscaledTime + k_NetworkRefreshSeconds;
                 RefreshNetworkStatus();
+                RefreshTrackingStatus(force: false);
             }
             UpdateRecordingIndicator();
-            UpdateFooterDot();
-            UpdateControlStates();
+            if (m_IsProcessing || (m_AICommands != null && m_AICommands.IsListening))
+                UpdateFooterDot();
+            UpdateControlStates(force: false);
         }
 
         void ResolveReferences()
         {
-            if (m_Head == null && FindAnyObjectByType<HeadPoseFusion>() is { } head)
-                m_Head = head.transform;
+            if (m_Fusion == null)
+                m_Fusion = FindAnyObjectByType<HeadPoseFusion>();
+            if (m_Head == null && m_Fusion != null)
+                m_Head = m_Fusion.transform;
             if (m_Keyboard == null)
                 m_Keyboard = GetComponent<AirKeyboard>();
             if (m_Keyboard == null)
@@ -262,6 +325,7 @@ namespace CardboardXR.Hands
             m_Surface.gameObject.AddComponent<GazeCanvas>();
             if (m_Window == null)
                 m_Window = m_Surface.gameObject.AddComponent<WindowManipulator>();
+            m_Window.SetReferenceScale(Vector3.one * M3Theme.DpToMeters(1f, m_Distance));
 
             BuildStatusBar();
             BuildWindowBody();
@@ -269,54 +333,70 @@ namespace CardboardXR.Hands
 
         void BuildStatusBar()
         {
-            var bar = M3.Group("Top Status Bar", m_Surface, new Vector2(0f, 128f), new Vector2(728f, 32f));
+            var barBorder = M3.Surface("Top Status Bar Border", m_Surface, new Vector2(0f, 136f),
+                new Vector2(760f, 40f), k_StatusBarBorderColor, M3Theme.k_ShapeFull);
+            var bar = M3.Surface("Top Status Bar", barBorder.rectTransform, Vector2.zero,
+                new Vector2(756f, 36f), k_StatusBarColor, M3Theme.k_ShapeFull).rectTransform;
 
             m_ClockText = M3.Text("Clock", bar, "--:--", M3Theme.Type.TitleMedium,
-                new Vector2(-304f, 0f), new Vector2(96f, 28f), M3Theme.OnSurface, TextAlignmentOptions.Left);
+                new Vector2(-324f, 0f), new Vector2(76f, 28f), M3Theme.OnSurface, TextAlignmentOptions.Left);
             m_ClockText.textWrappingMode = TextWrappingModes.NoWrap;
 
-            var recPill = M3.Surface("Recording Indicator", bar, new Vector2(-96f, 0f), new Vector2(96f, 26f),
+            m_TrackingPillFill = M3.Surface("Tracking Pill", bar, new Vector2(-184f, 0f),
+                new Vector2(148f, 26f), k_TrackingPillColor, M3Theme.k_ShapeFull);
+            m_TrackingText = M3.Text("Tracking Label", m_TrackingPillFill.rectTransform, "HUD Fallback",
+                M3Theme.Type.LabelLarge, Vector2.zero, new Vector2(132f, 22f),
+                M3Theme.OnSurfaceVariant, TextAlignmentOptions.Center);
+            m_TrackingText.textWrappingMode = TextWrappingModes.NoWrap;
+
+            var recPill = M3.Surface("Recording Indicator", bar, new Vector2(-42f, 0f), new Vector2(92f, 26f),
                 k_RecordingPillColor, M3Theme.k_ShapeFull);
             m_RecordingIndicator = recPill.gameObject;
             m_RecordingDot = M3.Surface("Rec Dot", recPill.rectTransform, new Vector2(-24f, 0f),
                 new Vector2(10f, 10f), k_RecordingColor, M3Theme.k_ShapeFull);
             m_RecordingLabel = M3.Text("Rec Label", recPill.rectTransform, "REC", M3Theme.Type.LabelLarge,
-                new Vector2(10f, 0f), new Vector2(48f, 24f), k_RecordingColor, TextAlignmentOptions.Center);
+                new Vector2(10f, 0f), new Vector2(46f, 22f), k_RecordingColor, TextAlignmentOptions.Center);
             m_RecordingLabel.textWrappingMode = TextWrappingModes.NoWrap;
             m_RecordingIndicator.SetActive(false);
 
-            var network = M3.Group("Network Status", bar, new Vector2(198f, 0f), new Vector2(128f, 28f));
-            m_NetworkText = M3.Text("Network Label", network, "Offline", M3Theme.Type.BodyMedium,
-                new Vector2(10f, 0f), new Vector2(96f, 26f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Right);
-            m_NetworkText.textWrappingMode = TextWrappingModes.NoWrap;
-            m_NetworkDot = M3.Surface("Network Dot", network, new Vector2(-46f, 0f),
+            var network = M3.Group("Network Status", bar, new Vector2(156f, 0f), new Vector2(128f, 28f));
+            m_NetworkDot = M3.Surface("Network Dot", network, new Vector2(-44f, 0f),
                 new Vector2(9f, 9f), M3Theme.Error, M3Theme.k_ShapeFull);
+            m_NetworkText = M3.Text("Network Label", network, "Offline", M3Theme.Type.BodyMedium,
+                new Vector2(12f, 0f), new Vector2(96f, 24f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Right);
+            m_NetworkText.textWrappingMode = TextWrappingModes.NoWrap;
 
-            var addPill = M3.Surface("Add Window Button", bar, new Vector2(326f, 0f), new Vector2(40f, 28f),
+            m_AddButtonFill = M3.Surface("Add Window Button", bar, new Vector2(310f, 0f), new Vector2(108f, 28f),
                 k_BadgeFillColor, M3Theme.k_ShapeFull, raycastTarget: true);
-            var addBtn = addPill.gameObject.AddComponent<Button>();
+            var addBtn = m_AddButtonFill.gameObject.AddComponent<Button>();
             addBtn.transition = Selectable.Transition.None;
-            addBtn.targetGraphic = addPill;
+            addBtn.targetGraphic = m_AddButtonFill;
             addBtn.onClick.AddListener(() => AddWindowRequested?.Invoke());
-            var plusLabel = M3.Text("Plus Label", addPill.rectTransform, "+", M3Theme.Type.TitleMedium,
-                Vector2.zero, new Vector2(36f, 26f), M3Theme.OnPrimaryContainer, TextAlignmentOptions.Center);
-            plusLabel.textWrappingMode = TextWrappingModes.NoWrap;
+
+            var addStateLayer = M3.Surface("State Layer", m_AddButtonFill.rectTransform, Vector2.zero,
+                new Vector2(108f, 28f), Color.clear, M3Theme.k_ShapeFull);
+            m_AddButtonFill.gameObject.AddComponent<M3StateLayer>()
+                .Initialize(addStateLayer, addBtn, M3Theme.OnPrimaryContainer);
+
+            m_AddButtonLabel = M3.Text("Plus Label", m_AddButtonFill.rectTransform, "+ Web", M3Theme.Type.LabelLarge,
+                Vector2.zero, new Vector2(92f, 24f), M3Theme.OnPrimaryContainer, TextAlignmentOptions.Center);
+            m_AddButtonLabel.textWrappingMode = TextWrappingModes.NoWrap;
         }
 
         void BuildWindowBody()
         {
-            var bodyOutline = M3.Surface("Window Border", m_Surface, new Vector2(0f, -20f),
-                new Vector2(760f, 256f), k_WindowBorderColor, M3Theme.k_ShapePanel);
+            var bodyOutline = M3.Surface("Window Border", m_Surface, new Vector2(0f, -26f),
+                new Vector2(760f, 260f), k_WindowBorderColor, M3Theme.k_ShapePanel);
             var body = M3.Surface("Window Body", bodyOutline.rectTransform, Vector2.zero,
-                new Vector2(756f, 252f), k_WindowBodyColor, M3Theme.k_ShapePanel - 1f).rectTransform;
+                new Vector2(756f, 256f), k_WindowBodyColor, M3Theme.k_ShapePanel - 1f).rectTransform;
 
-            // Header row: subtle brand title and updatable processing pipeline badge.
+            // Header row: subtle brand title and live voice pipeline stage pill.
             var brand = M3.Text("Brand", body, "SpecterOS", M3Theme.Type.LabelLarge,
-                new Vector2(-286f, 106f), new Vector2(120f, 26f),
-                M3Theme.WithAlpha(M3Theme.OnSurfaceVariant, 0.78f), TextAlignmentOptions.Left);
+                new Vector2(-286f, 102f), new Vector2(120f, 26f),
+                M3Theme.WithAlpha(M3Theme.OnSurfaceVariant, 0.88f), TextAlignmentOptions.Left);
             brand.textWrappingMode = TextWrappingModes.NoWrap;
 
-            var badge = M3.Surface("Pipeline Badge", body, new Vector2(0f, 106f),
+            var badge = M3.Surface("Pipeline Badge", body, new Vector2(0f, 102f),
                 new Vector2(316f, 30f), k_BadgeFillColor, M3Theme.k_ShapeFull).rectTransform;
             M3.Icon("Badge Icon", badge, "auto_awesome", 16f, new Vector2(-134f, 0f), M3Theme.OnPrimaryContainer);
             m_PipelineBadgeText = M3.Text("Pipeline Text", badge, m_PipelineStage, M3Theme.Type.LabelLarge,
@@ -326,24 +406,24 @@ namespace CardboardXR.Hands
             BuildSearchBar(body);
             BuildQuickControls(body);
 
-            M3.Surface("Divider", body, new Vector2(0f, -52f), new Vector2(700f, 1.5f), k_DividerColor, 0f);
+            M3.Surface("Divider", body, new Vector2(0f, -55f), new Vector2(700f, 1.5f), k_DividerColor, 0f);
             BuildFooterStatusBar(body);
         }
 
         void BuildSearchBar(RectTransform body)
         {
-            var outer = M3.Surface("Search Bar Border", body, new Vector2(0f, 52f),
-                new Vector2(700f, 58f), k_SearchBorderColor, M3Theme.k_ShapeFull).rectTransform;
-            var pill = M3.Surface("Search Bar Pill", outer, Vector2.zero,
+            m_SearchBorder = M3.Surface("Search Bar Border", body, new Vector2(0f, 48f),
+                new Vector2(700f, 58f), k_SearchBorderColor, M3Theme.k_ShapeFull);
+            var pill = M3.Surface("Search Bar Pill", m_SearchBorder.rectTransform, Vector2.zero,
                 new Vector2(696f, 54f), k_SearchFillColor, M3Theme.k_ShapeFull).rectTransform;
 
             M3.Icon("Search Icon", pill, "auto_awesome", 22f, new Vector2(-316f, 0f), M3Theme.Primary);
-            m_SearchInput = CreateInputField(pill, new Vector2(-46f, 0f), new Vector2(496f, 44f));
+            m_SearchInput = CreateInputField(pill, new Vector2(-36f, 0f), new Vector2(514f, 44f));
 
             M3.IconButton("Clear Search", pill, "close", M3Button.Variant.Text,
-                new Vector2(238f, 0f), ClearSearchInput, 40f);
+                new Vector2(248f, 0f), ClearSearchInput, 40f);
             M3.IconButton("Send Command", pill, "chevron_right", M3Button.Variant.Filled,
-                new Vector2(300f, 0f), SubmitCurrentCommand, 44f);
+                new Vector2(306f, 0f), SubmitCurrentCommand, 44f);
         }
 
         TMP_InputField CreateInputField(RectTransform parent, Vector2 position, Vector2 size)
@@ -369,7 +449,7 @@ namespace CardboardXR.Hands
             var font = assets != null ? assets.Regular : null;
 
             var placeholder = NewInputText("Placeholder", viewport, font, k_DefaultPlaceholder,
-                M3Theme.WithAlpha(M3Theme.OnSurfaceVariant, 0.65f), FontStyles.Italic);
+                M3Theme.WithAlpha(M3Theme.OnSurfaceVariant, 0.78f), FontStyles.Italic);
             var text = NewInputText("Text", viewport, font, string.Empty, M3Theme.OnSurface, FontStyles.Normal);
 
             var input = root.AddComponent<TMP_InputField>();
@@ -387,6 +467,11 @@ namespace CardboardXR.Hands
             input.caretColor = M3Theme.Primary;
             input.selectionColor = M3Theme.WithAlpha(M3Theme.Primary, 0.35f);
             input.transition = Selectable.Transition.None;
+            input.onSelect.AddListener(_ =>
+            {
+                SetAcceptKeyboardInput(true);
+                InputFocusRequested?.Invoke();
+            });
             input.onValueChanged.AddListener(HandleInputValueChanged);
             input.onSubmit.AddListener(_ => SubmitCurrentCommand());
             return input;
@@ -420,18 +505,18 @@ namespace CardboardXR.Hands
         void BuildQuickControls(RectTransform body)
         {
             m_VoiceButton = M3.Button("Voice Toggle", body, "Voice Command", M3Button.Variant.Tonal,
-                new Vector2(-246f, -14f), ToggleVoiceListening, width: 160f);
-            M3.Button("Cancel Command", body, "Cancel", M3Button.Variant.Outlined,
-                new Vector2(-82f, -14f), CancelActiveCommand, "stop", width: 136f);
+                new Vector2(-254f, -18f), ToggleVoiceListening, "auto_awesome", width: 192f);
+            m_CancelButton = M3.Button("Cancel Command", body, "Cancel", M3Button.Variant.Outlined,
+                new Vector2(-74f, -18f), CancelActiveCommand, "stop", width: 144f);
             m_KeyboardButton = M3.Button("Keyboard Toggle", body, "Keyboard", M3Button.Variant.Tonal,
-                new Vector2(82f, -14f), ToggleKeyboardVisibility, width: 144f);
+                new Vector2(92f, -18f), ToggleKeyboardVisibility, "edit", width: 164f);
             M3.Button("Recenter Window", body, "Recenter", M3Button.Variant.Outlined,
-                new Vector2(246f, -14f), RecenterWindow, "my_location", width: 156f);
+                new Vector2(268f, -18f), RecenterWindow, "my_location", width: 164f);
         }
 
         void BuildFooterStatusBar(RectTransform body)
         {
-            var footer = M3.Surface("Footer Status Bar", body, new Vector2(0f, -88f),
+            var footer = M3.Surface("Footer Status Bar", body, new Vector2(0f, -91f),
                 new Vector2(700f, 52f), k_FooterFillColor, 18f).rectTransform;
             m_FooterDot = M3.Surface("Status Dot", footer, new Vector2(-326f, 0f),
                 new Vector2(10f, 10f), M3Theme.Outline, M3Theme.k_ShapeFull);
@@ -444,13 +529,24 @@ namespace CardboardXR.Hands
         {
             if (m_AICommands == null)
             {
-                SetStatusText("AI controller unavailable");
+                m_VoiceStage = VoicePipelineStage.Error;
+                SetPipelineStage(SpatialPipelineState.FormatVoiceStageLabel(m_VoiceStage));
+                SetStatusText("AI controller unavailable", isProcessing: false, isResponse: false, isError: true);
+                return;
+            }
+            if (m_MicMuted && !m_AICommands.IsListening)
+            {
+                m_VoiceStage = VoicePipelineStage.Error;
+                SetPipelineStage(SpatialPipelineState.FormatVoiceStageLabel(m_VoiceStage));
+                SetStatusText("Microphone muted — unmute from Dock Quick Menu",
+                    isProcessing: false, isResponse: false, isError: true);
+                UpdateControlStates(force: true);
                 return;
             }
             m_CancelPending = false;
             m_AICommands.ToggleListening();
             UpdateRecordingIndicator();
-            UpdateControlStates();
+            UpdateControlStates(force: true);
         }
 
         void ToggleKeyboardVisibility()
@@ -460,13 +556,15 @@ namespace CardboardXR.Hands
             if (m_Keyboard == null)
                 return;
             m_Keyboard.SetVisible(!m_Keyboard.IsVisible);
-            UpdateControlStates();
+            UpdateControlStates(force: true);
         }
 
-        public void RecenterWindow()
+        public void RecenterWindow() => RecenterWindow(0f);
+
+        public void RecenterWindow(float yawOffsetDegrees)
         {
-            if (m_Window != null)
-                m_Window.RecenterInFrontOfUser();
+            m_Window?.StopActiveTransition();
+            PositionRelativeToHead(yawOffsetDegrees);
         }
 
         void HandleKeyboardCommand(string command)
@@ -582,7 +680,9 @@ namespace CardboardXR.Hands
             if (m_AICommands == null)
             {
                 Debug.LogWarning("[HUD] AICommandController is missing");
-                SetStatusText("AI controller unavailable");
+                m_VoiceStage = VoicePipelineStage.Error;
+                SetPipelineStage(SpatialPipelineState.FormatVoiceStageLabel(m_VoiceStage));
+                SetStatusText("AI controller unavailable", isProcessing: false, isResponse: false, isError: true);
                 return;
             }
 
@@ -591,7 +691,8 @@ namespace CardboardXR.Hands
             var processingLabel = string.IsNullOrEmpty(m_ProcessingText) ? k_DefaultProcessingText : m_ProcessingText;
             m_VoiceStage = VoicePipelineStage.Processing;
             SetPipelineStage(SpatialPipelineState.FormatVoiceStageLabel(m_VoiceStage));
-            SetStatusText(processingLabel, isProcessing: true, isResponse: false);
+            SetStatusText(processingLabel, isProcessing: true, isResponse: false, isError: false);
+            UpdateControlStates(force: true);
 
             try
             {
@@ -600,8 +701,10 @@ namespace CardboardXR.Hands
                     return;
                 m_VoiceStage = SpatialPipelineState.ResolveVoiceStage(response, false, false);
                 SetPipelineStage(SpatialPipelineState.FormatVoiceStageLabel(m_VoiceStage));
+                var isErr = m_VoiceStage == VoicePipelineStage.Error;
+                var isResp = !isErr && m_VoiceStage != VoicePipelineStage.Cancelled && m_VoiceStage != VoicePipelineStage.Idle;
                 SetStatusText(string.IsNullOrWhiteSpace(response) ? "Done" : response,
-                    isProcessing: false, isResponse: true);
+                    isProcessing: false, isResponse: isResp, isError: isErr);
             }
             catch (Exception e)
             {
@@ -611,7 +714,12 @@ namespace CardboardXR.Hands
                 m_VoiceStage = VoicePipelineStage.Error;
                 SetPipelineStage(SpatialPipelineState.FormatVoiceStageLabel(m_VoiceStage));
                 SetStatusText("Command failed; check the AI log for details",
-                    isProcessing: false, isResponse: false);
+                    isProcessing: false, isResponse: false, isError: true);
+            }
+            finally
+            {
+                if (this != null)
+                    UpdateControlStates(force: true);
             }
         }
 
@@ -624,7 +732,7 @@ namespace CardboardXR.Hands
                     if (status != "Thinking...")
                         m_CancelPending = false;
                     UpdateRecordingIndicator();
-                    UpdateControlStates();
+                    UpdateControlStates(force: true);
                     return;
                 }
                 m_CancelPending = false;
@@ -633,9 +741,10 @@ namespace CardboardXR.Hands
             var (text, isProcessing, isResponse) = ClassifyAIStatus(status, processingLabel);
             m_VoiceStage = SpatialPipelineState.ResolveVoiceStage(status, m_AICommands != null && m_AICommands.IsListening, false);
             SetPipelineStage(SpatialPipelineState.FormatVoiceStageLabel(m_VoiceStage));
-            SetStatusText(text, isProcessing: isProcessing, isResponse: isResponse);
+            SetStatusText(text, isProcessing: isProcessing, isResponse: isResponse,
+                isError: m_VoiceStage == VoicePipelineStage.Error);
             UpdateRecordingIndicator();
-            UpdateControlStates();
+            UpdateControlStates(force: true);
         }
 
         public static (string text, bool isProcessing, bool isResponse) ClassifyAIStatus(
@@ -654,10 +763,9 @@ namespace CardboardXR.Hands
         {
             if (string.IsNullOrWhiteSpace(status))
                 return true;
-            return status is "Ready" or "Not listening" or "No speech recorded" or "No speech recognized"
-                or "Groq key missing" or "Transcription failed" or "Voice command failed"
-                or "Microphone permission" or "Microphone permission denied"
-                or "No microphone" or "Microphone unavailable";
+            if (status is "Ready" or "Not listening" or "Cancelled")
+                return true;
+            return SpatialPipelineState.IsErrorStatus(status);
         }
 
         void RefreshClock()
@@ -678,23 +786,58 @@ namespace CardboardXR.Hands
                 m_NetworkDot.color = connected ? k_ConnectedColor : M3Theme.Error;
         }
 
+        void RefreshTrackingStatus(bool force)
+        {
+            var hasFusion = m_Fusion != null;
+            var isSixDof = hasFusion && m_Fusion.CurrentMode == HeadPoseFusion.Mode.SixDof;
+            var isArTracking = hasFusion && m_Fusion.IsArTracking;
+            var fallback = SpatialPipelineState.ResolveTrackingFallback(hasFusion, isSixDof, isArTracking);
+            if (!force && m_TrackingInitialized && fallback == m_LastTrackingFallback)
+                return;
+            m_TrackingInitialized = true;
+            m_LastTrackingFallback = fallback;
+            if (m_TrackingText != null)
+            {
+                m_TrackingText.text = SpatialPipelineState.FormatTrackingLabel(fallback);
+                m_TrackingText.color = fallback switch
+                {
+                    SpatialTrackingFallback.ArCore6Dof => k_ConnectedColor,
+                    SpatialTrackingFallback.ThreeDofGyro => k_WarningColor,
+                    _ => M3Theme.OnSurfaceVariant,
+                };
+            }
+            if (m_TrackingPillFill != null)
+            {
+                m_TrackingPillFill.color = fallback switch
+                {
+                    SpatialTrackingFallback.ArCore6Dof => k_TrackingArFillColor,
+                    SpatialTrackingFallback.ThreeDofGyro => k_TrackingWarnFillColor,
+                    _ => k_TrackingPillColor,
+                };
+            }
+        }
+
         void UpdateRecordingIndicator()
         {
             var isListening = m_AICommands != null && m_AICommands.IsListening;
             if (m_RecordingIndicator != null && m_RecordingIndicator.activeSelf != isListening)
+            {
                 m_RecordingIndicator.SetActive(isListening);
+                if (!isListening && m_RecordingDot != null)
+                    m_RecordingDot.rectTransform.localScale = Vector3.one;
+            }
             if (!isListening)
                 return;
 
             var pulse = PulseValue(Time.unscaledTime);
-            var alpha = Mathf.Lerp(0.35f, 1f, pulse);
+            var alpha = Mathf.Lerp(0.45f, 1f, pulse);
             if (m_RecordingDot != null)
             {
                 m_RecordingDot.color = M3Theme.WithAlpha(k_RecordingColor, alpha);
                 m_RecordingDot.rectTransform.localScale = Vector3.one * Mathf.Lerp(0.88f, 1.16f, pulse);
             }
             if (m_RecordingLabel != null)
-                m_RecordingLabel.color = M3Theme.WithAlpha(k_RecordingColor, Mathf.Lerp(0.65f, 1f, pulse));
+                m_RecordingLabel.color = M3Theme.WithAlpha(k_RecordingColor, Mathf.Lerp(0.75f, 1f, pulse));
         }
 
         void UpdateFooterDot()
@@ -704,13 +847,17 @@ namespace CardboardXR.Hands
             var isListening = m_AICommands != null && m_AICommands.IsListening;
             if (isListening)
             {
-                var alpha = Mathf.Lerp(0.4f, 1f, PulseValue(Time.unscaledTime));
+                var alpha = Mathf.Lerp(0.45f, 1f, PulseValue(Time.unscaledTime));
                 m_FooterDot.color = M3Theme.WithAlpha(k_RecordingColor, alpha);
             }
             else if (m_IsProcessing)
             {
-                var alpha = Mathf.Lerp(0.35f, 1f, PulseValue(Time.unscaledTime));
+                var alpha = Mathf.Lerp(0.40f, 1f, PulseValue(Time.unscaledTime));
                 m_FooterDot.color = M3Theme.WithAlpha(M3Theme.Primary, alpha);
+            }
+            else if (m_IsError)
+            {
+                m_FooterDot.color = M3Theme.Error;
             }
             else
             {
@@ -718,24 +865,82 @@ namespace CardboardXR.Hands
             }
         }
 
-        void UpdateControlStates()
+        void UpdateSearchFocusVisual()
         {
-            var isListening = m_AICommands != null && m_AICommands.IsListening;
-            if (m_VoiceButton != null)
-            {
-                m_VoiceButton.Selected = isListening;
-                m_VoiceButton.Text = isListening ? "Stop" : "Voice Command";
-            }
-            if (m_KeyboardButton != null && m_Keyboard != null)
-                m_KeyboardButton.Selected = m_Keyboard.IsVisible;
+            if (m_SearchBorder != null)
+                m_SearchBorder.color = m_AcceptKeyboardInput ? k_SearchFocusBorderColor : k_SearchBorderColor;
         }
 
-        void PositionSurface()
+        void UpdateControlStates(bool force)
         {
+            var isListening = m_AICommands != null && m_AICommands.IsListening;
+            var voiceText = isListening ? "Stop" : (m_MicMuted ? "Muted" : "Voice Command");
+            var voiceIcon = isListening ? "stop" : "auto_awesome";
+            var canCancel = isListening || m_IsProcessing || m_VoiceStage == VoicePipelineStage.Processing;
+            var kbSelected = m_Keyboard != null && m_Keyboard.IsVisible;
+
+            if (m_VoiceButton != null &&
+                (force || !m_ControlsInitialized ||
+                 m_LastVoiceSelected != isListening ||
+                 m_LastVoiceMuted != m_MicMuted ||
+                 m_LastVoiceText != voiceText ||
+                 m_LastVoiceIcon != voiceIcon))
+            {
+                m_VoiceButton.Selected = isListening;
+                m_VoiceButton.Text = voiceText;
+                m_VoiceButton.Icon = voiceIcon;
+                m_LastVoiceSelected = isListening;
+                m_LastVoiceMuted = m_MicMuted;
+                m_LastVoiceText = voiceText;
+                m_LastVoiceIcon = voiceIcon;
+            }
+
+            if (m_CancelButton != null && (force || !m_ControlsInitialized || m_LastCanCancel != canCancel))
+            {
+                m_CancelButton.Interactable = canCancel;
+                m_LastCanCancel = canCancel;
+            }
+
+            if (m_KeyboardButton != null && m_Keyboard != null &&
+                (force || !m_ControlsInitialized || m_LastKeyboardSelected != kbSelected))
+            {
+                m_KeyboardButton.Selected = kbSelected;
+                m_LastKeyboardSelected = kbSelected;
+            }
+
+            UpdateBrowserButtonState(force || !m_ControlsInitialized);
+            m_ControlsInitialized = true;
+        }
+
+        void UpdateBrowserButtonState(bool force)
+        {
+            var browserOpen = m_IsBrowserVisible != null && m_IsBrowserVisible();
+            if (!force && browserOpen == m_LastBrowserOpen)
+                return;
+            m_LastBrowserOpen = browserOpen;
+            if (m_AddButtonFill != null)
+                m_AddButtonFill.color = browserOpen ? M3Theme.Primary : k_BadgeFillColor;
+            if (m_AddButtonLabel != null)
+            {
+                m_AddButtonLabel.text = browserOpen ? "Web On" : "+ Web";
+                m_AddButtonLabel.color = browserOpen ? M3Theme.OnPrimary : M3Theme.OnPrimaryContainer;
+            }
+        }
+
+        void PositionRelativeToHead(float yawOffsetDegrees)
+        {
+            if (m_Head == null)
+                ResolveReferences();
             if (m_Head == null || m_Surface == null)
                 return;
-            var position = m_Head.TransformPoint(new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance));
-            m_Surface.SetPositionAndRotation(position, m_Head.rotation);
+
+            var flatForward = Vector3.ProjectOnPlane(m_Head.forward, Vector3.up);
+            if (flatForward.sqrMagnitude < 1e-4f)
+                flatForward = Vector3.forward;
+            flatForward.Normalize();
+            var yawRotation = Quaternion.LookRotation(flatForward, Vector3.up) * Quaternion.Euler(0f, yawOffsetDegrees, 0f);
+            var position = m_Head.position + yawRotation * new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance);
+            m_Surface.SetPositionAndRotation(position, yawRotation);
         }
 
         public static (string label, bool connected) FormatNetworkStatus(NetworkReachability reachability) => reachability switch

@@ -30,6 +30,8 @@ namespace CardboardXR.Stereo
         Material m_OriginalSkybox;
         bool m_OriginalSkyboxCaptured;
 
+        public BackgroundMode CurrentMode { get; private set; } = BackgroundMode.Virtual;
+
         void Awake()
         {
             if (m_Camera == null)
@@ -57,8 +59,8 @@ namespace CardboardXR.Stereo
             yield return null;
             if (!PlayerPrefs.HasKey(k_PreferencesKey) && m_PassthroughController != null)
             {
-                PlayerPrefs.SetInt(k_PreferencesKey,
-                    (int)(m_PassthroughController.IsOn ? BackgroundMode.Passthrough : BackgroundMode.Virtual));
+                CurrentMode = m_PassthroughController.IsOn ? BackgroundMode.Passthrough : BackgroundMode.Virtual;
+                PlayerPrefs.SetInt(k_PreferencesKey, (int)CurrentMode);
                 PlayerPrefs.Save();
                 yield break;
             }
@@ -77,6 +79,7 @@ namespace CardboardXR.Stereo
             }
 
             var passthrough = mode == BackgroundMode.Passthrough;
+            CurrentMode = mode;
             if (m_PassthroughController != null)
             {
                 m_PassthroughController.Choose(passthrough);

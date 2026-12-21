@@ -8,10 +8,20 @@ namespace CardboardXR.Hands
 {
     /// <summary>
     /// Pins a floating world-space window using AR Foundation Spatial Anchors when ARCore/ARKit is
-    /// available, and safely falls back to HUD-locked / unpinned mode when tracking is unavailable.
+    /// available, and safely falls back to unpinned floating/HUD mode when tracking is unavailable.
     /// </summary>
     public class SpatialAnchorWindow : MonoBehaviour
     {
+        public const string StatusFloating = "Floating";
+        public const string StatusAnchoring = "Anchoring...";
+        public const string StatusAnchored = "Anchored in AR";
+        public const string StatusLimited = "Tracking Limited";
+        public const string StatusFallback = "HUD Fallback";
+        public const string StatusFallback3Dof = "HUD Fallback (3DoF)";
+        public const string StatusFallbackNoAr = "HUD Fallback (No AR)";
+
+        const float k_LostTrackingGraceSeconds = 2f;
+
         [SerializeField] HeadPoseFusion m_Fusion;
         [SerializeField] ARAnchorManager m_AnchorManager;
         [SerializeField] Transform m_Window;
@@ -20,9 +30,11 @@ namespace CardboardXR.Hands
         Transform m_OriginalParent;
         bool m_OriginalParentCaptured;
         bool m_PendingAnchor;
-        string m_AnchorStatus = "Floating";
+        float m_LostTrackingSince = -1f;
+        string m_AnchorStatus = StatusFloating;
 
-        public bool IsAnchored => m_Anchor != null && m_Anchor.trackingState != TrackingState.None;
+        public bool IsAnchored => m_Anchor != null && GetTrackingState(m_Anchor) != TrackingState.None;
+        public bool IsTrackingLimited => m_Anchor != null && GetTrackingState(m_Anchor) == TrackingState.Limited;
         public bool IsPending => m_PendingAnchor;
         public string AnchorStatus => m_AnchorStatus;
 
@@ -30,9 +42,12 @@ namespace CardboardXR.Hands
 
         public void Configure(Transform window, HeadPoseFusion fusion, ARAnchorManager anchorManager)
         {
+            var windowChanged = m_Window != window;
             m_Window = window;
             m_Fusion = fusion;
             m_AnchorManager = anchorManager;
+            if (windowChanged)
+                m_OriginalParentCaptured = false;
             CaptureOriginalParent();
         }
 
@@ -47,16 +62,55 @@ namespace CardboardXR.Hands
 
         void Update()
         {
-            // ARCore/ARKit may drop an anchor silently; revert cleanly to unpinned HUD mode.
-            if (m_Anchor == null && m_AnchorStatus == "Anchored in AR")
+            if (m_Anchor == null)
             {
-                RestoreParent();
-                SetStatus(false, "HUD Fallback");
+                m_LostTrackingSince = -1f;
+                if (m_AnchorStatus == StatusAnchored || m_AnchorStatus == StatusLimited)
+                {
+                    RestoreParent();
+                    SetStatus(false, StatusFallback);
+                }
+                return;
             }
-            else if (m_Anchor != null && m_Fusion != null && m_Fusion.CurrentMode != HeadPoseFusion.Mode.SixDof)
+
+            if (m_Fusion != null && m_Fusion.CurrentMode != HeadPoseFusion.Mode.SixDof)
             {
-                Unpin("HUD Fallback");
+                Unpin(StatusFallback3Dof);
+                return;
             }
+
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
+            var trackingState = m_Anchor.trackingState;
+            var arHealthy = m_Fusion == null || m_Fusion.IsArTracking;
+            if (trackingState == TrackingState.Tracking && arHealthy)
+            {
+                m_LostTrackingSince = -1f;
+                if (m_AnchorStatus != StatusAnchored)
+                    SetStatus(true, StatusAnchored);
+                return;
+            }
+
+            if (trackingState == TrackingState.Limited && arHealthy)
+            {
+                m_LostTrackingSince = -1f;
+                if (m_AnchorStatus != StatusLimited)
+                    SetStatus(true, StatusLimited);
+                return;
+            }
+
+            if (m_LostTrackingSince < 0f)
+            {
+                m_LostTrackingSince = Time.unscaledTime;
+                if (m_AnchorStatus != StatusLimited)
+                    SetStatus(true, StatusLimited);
+            }
+            else if (Time.unscaledTime - m_LostTrackingSince >= k_LostTrackingGraceSeconds)
+            {
+                Unpin(arHealthy ? StatusFallback : StatusFallbackNoAr);
+            }
+#else
+            Unpin(StatusFallback);
+#endif
         }
 
         void OnDestroy()
@@ -68,7 +122,7 @@ namespace CardboardXR.Hands
         {
             if (m_Anchor != null || m_PendingAnchor)
             {
-                Unpin("Floating");
+                Unpin(StatusFloating);
                 return false;
             }
             return await PinCurrentPoseAsync();
@@ -92,7 +146,8 @@ namespace CardboardXR.Hands
             }
 
             m_PendingAnchor = true;
-            SetStatus(false, "Anchoring...");
+            m_LostTrackingSince = -1f;
+            SetStatus(false, StatusAnchoring);
             var pose = new Pose(m_Window.position, m_Window.rotation);
             try
             {
@@ -107,7 +162,7 @@ namespace CardboardXR.Hands
                 if (!result.status.IsSuccess() || result.value == null)
                 {
                     m_PendingAnchor = false;
-                    SetStatus(false, "HUD Fallback");
+                    SetStatus(false, StatusFallback);
                     Debug.LogWarning($"[Spatial] Spatial anchor failed ({result.status}); keeping window floating");
                     return false;
                 }
@@ -116,28 +171,32 @@ namespace CardboardXR.Hands
                 m_Anchor = result.value;
                 m_Window.SetParent(m_Anchor.transform, worldPositionStays: true);
                 m_PendingAnchor = false;
-                SetStatus(true, "Anchored in AR");
+                var initialState = m_Anchor.trackingState == TrackingState.Limited ? StatusLimited : StatusAnchored;
+                SetStatus(true, initialState);
                 Debug.Log("[Spatial] Window anchored in world space");
                 return true;
 #else
                 await Task.CompletedTask;
                 m_PendingAnchor = false;
-                SetStatus(false, "HUD Fallback");
+                SetStatus(false, StatusFallback);
                 return false;
 #endif
             }
             catch (System.Exception e)
             {
+                if (this == null)
+                    return false;
                 m_PendingAnchor = false;
-                SetStatus(false, "HUD Fallback");
+                SetStatus(false, StatusFallback);
                 Debug.LogWarning($"[Spatial] Spatial anchor error: {e.Message}");
                 return false;
             }
         }
 
-        public void Unpin(string reason = "Floating")
+        public void Unpin(string reason = StatusFloating)
         {
             m_PendingAnchor = false;
+            m_LostTrackingSince = -1f;
             RestoreParent();
             ReleaseAnchorOnly();
             SetStatus(false, reason);
@@ -148,24 +207,33 @@ namespace CardboardXR.Hands
 #if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             if (m_Fusion == null || m_Fusion.CurrentMode != HeadPoseFusion.Mode.SixDof)
             {
-                reason = "HUD Fallback (3DoF)";
+                reason = StatusFallback3Dof;
                 return false;
             }
             if (!m_Fusion.IsArTracking)
             {
-                reason = "HUD Fallback (No AR)";
+                reason = StatusFallbackNoAr;
                 return false;
             }
             if (m_AnchorManager == null || !m_AnchorManager.enabled || m_AnchorManager.subsystem == null)
             {
-                reason = "HUD Fallback";
+                reason = StatusFallback;
                 return false;
             }
             reason = string.Empty;
             return true;
 #else
-            reason = "HUD Fallback";
+            reason = StatusFallback;
             return false;
+#endif
+        }
+
+        static TrackingState GetTrackingState(ARAnchor anchor)
+        {
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
+            return anchor != null ? anchor.trackingState : TrackingState.None;
+#else
+            return TrackingState.None;
 #endif
         }
 
@@ -199,14 +267,16 @@ namespace CardboardXR.Hands
                 return;
             var anchor = m_Anchor;
             m_Anchor = null;
+#if UNITY_ANDROID || UNITY_IOS || UNITY_EDITOR
             // Only ARAnchorManager destroys an anchor GameObject (see AnchorPlacer).
             if (m_AnchorManager != null && m_AnchorManager.enabled && m_AnchorManager.subsystem != null)
                 m_AnchorManager.TryRemoveAnchor(anchor);
+#endif
         }
 
         void SetStatus(bool anchored, string status)
         {
-            m_AnchorStatus = string.IsNullOrWhiteSpace(status) ? "Floating" : status;
+            m_AnchorStatus = string.IsNullOrWhiteSpace(status) ? StatusFloating : status;
             AnchorStateChanged?.Invoke(anchored, m_AnchorStatus);
         }
     }

@@ -24,6 +24,7 @@ namespace CardboardXR.Demos
         [SerializeField] DemoManager m_Demos;
         [Tooltip("The app's settings panel, summoned by looking at a palm and pinching.")]
         [SerializeField] SettingsSummoner m_Settings;
+        GameObject m_InputRoot;
         AICommandController m_AICommands;
         SpecterWindowHud m_Hud;
         SpatialBrowserWindow m_Browser;
@@ -77,22 +78,26 @@ namespace CardboardXR.Demos
 
             if (m_Fusion == null)
                 return;
-            var inputRoot = new GameObject("App Air Input");
-            inputRoot.transform.SetParent(m_Fusion.transform, false);
-            inputRoot.AddComponent<AirTouchpad>();
-            var keyboard = inputRoot.AddComponent<AirKeyboard>();
-            inputRoot.AddComponent<InputHub>();
-            m_AICommands = inputRoot.AddComponent<AICommandController>();
-            m_Hud = inputRoot.AddComponent<SpecterWindowHud>();
+            // Keep shell panels in world space (not parented to the head) so head-gaze pointing can
+            // reach outer buttons and keyboard keys; the dock lazily follows yaw with a deadzone.
+            m_InputRoot = new GameObject("App Air Input");
+            m_InputRoot.AddComponent<AirTouchpad>();
+            var keyboard = m_InputRoot.AddComponent<AirKeyboard>();
+            m_InputRoot.AddComponent<InputHub>();
+            m_AICommands = m_InputRoot.AddComponent<AICommandController>();
+            m_Hud = m_InputRoot.AddComponent<SpecterWindowHud>();
             m_Hud.Bind(keyboard, m_AICommands);
-            m_Browser = inputRoot.AddComponent<SpatialBrowserWindow>();
-            var anchorManager = m_Placer != null ? m_Placer.GetComponent<UnityEngine.XR.ARFoundation.ARAnchorManager>() : null;
+            m_Browser = m_InputRoot.AddComponent<SpatialBrowserWindow>();
+            var anchorManager = m_Placer != null ? m_Placer.GetComponent<ARAnchorManager>() : null;
             m_Browser.Bind(keyboard, m_Fusion, anchorManager);
+            m_Hud.BindBrowserState(() => m_Browser != null && m_Browser.IsVisible);
             m_Hud.AddWindowRequested += ToggleSpatialBrowser;
+            m_Hud.InputFocusRequested += OnHudInputFocusRequested;
             m_Browser.InputFocusChanged += OnBrowserInputFocusChanged;
-            m_Dock = inputRoot.AddComponent<SpecterDockBar>();
+            m_Browser.VisibilityChanged += OnBrowserVisibilityChanged;
+            m_Dock = m_InputRoot.AddComponent<SpecterDockBar>();
             m_Dock.Bind(m_AICommands, m_Passthrough, m_Rig, m_Hud, m_Browser, keyboard, OpenAppHub);
-            Debug.Log("[Input] Air touchpad, keyboard, event hub, Specter HUD, spatial browser and dock activated");
+            Debug.Log("[Input] World-space air touchpad, keyboard, event hub, Specter HUD, spatial browser and dock activated");
         }
 
         void ToggleSpatialBrowser()
@@ -101,10 +106,33 @@ namespace CardboardXR.Demos
                 m_Browser.ToggleVisible();
         }
 
+        void OnBrowserVisibilityChanged(bool visible)
+        {
+            if (m_Hud == null)
+                return;
+            if (visible && m_Hud.IsVisible)
+            {
+                // Frame HUD and Browser side-by-side around the user's horizon instead of stacking them.
+                m_Hud.RecenterWindow(yawOffsetDegrees: -30f);
+                if (m_Browser != null && (m_Browser.Anchor == null || !m_Browser.Anchor.IsAnchored))
+                    m_Browser.RecenterWindow(yawOffsetDegrees: 31f);
+            }
+            else if (!visible && m_Hud.IsVisible)
+            {
+                m_Hud.RecenterWindow(yawOffsetDegrees: 0f);
+            }
+        }
+
         void OnBrowserInputFocusChanged(bool browserFocused)
         {
             if (m_Hud != null)
                 m_Hud.SetAcceptKeyboardInput(!browserFocused);
+        }
+
+        void OnHudInputFocusRequested()
+        {
+            if (m_Browser != null)
+                m_Browser.SetInputFocus(false);
         }
 
         void OpenAppHub()
@@ -144,9 +172,20 @@ namespace CardboardXR.Demos
         void OnDestroy()
         {
             if (m_Hud != null)
+            {
                 m_Hud.AddWindowRequested -= ToggleSpatialBrowser;
+                m_Hud.InputFocusRequested -= OnHudInputFocusRequested;
+            }
             if (m_Browser != null)
+            {
                 m_Browser.InputFocusChanged -= OnBrowserInputFocusChanged;
+                m_Browser.VisibilityChanged -= OnBrowserVisibilityChanged;
+            }
+            if (m_InputRoot != null)
+            {
+                Destroy(m_InputRoot);
+                m_InputRoot = null;
+            }
             if (Instance == this)
             {
                 Instance = null;
