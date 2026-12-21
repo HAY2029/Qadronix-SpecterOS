@@ -42,22 +42,12 @@ namespace CardboardXR.Hands
 
         void OnEnable()
         {
-            if (m_Touchpad != null)
-            {
-                m_Touchpad.OnTap += OnTap;
-                m_Touchpad.OnDrag += OnDrag;
-            }
             if (m_Keyboard != null)
                 m_Keyboard.OnCommand += OnKeyboardCommand;
         }
 
         void OnDisable()
         {
-            if (m_Touchpad != null)
-            {
-                m_Touchpad.OnTap -= OnTap;
-                m_Touchpad.OnDrag -= OnDrag;
-            }
             if (m_Keyboard != null)
                 m_Keyboard.OnCommand -= OnKeyboardCommand;
         }
@@ -124,21 +114,7 @@ namespace CardboardXR.Hands
             return s_SendRemote(command);
         }
 
-        void OnTap()
-        {
-            if (!RemoteControlEnabled)
-                return;
-            Debug.Log("[Input] Touchpad tap");
-            SendRemoteCommand("CLICK_LEFT");
-        }
-
-        void OnDrag(Vector2 position)
-        {
-            if (!RemoteControlEnabled)
-                return;
-            SendRemoteCommand(string.Format(System.Globalization.CultureInfo.InvariantCulture, "MOUSE_MOVE {0:F4} {1:F4}", position.x, 1f - position.y));
-        }
-
+        // The touchpad sends its own cursor, click and scroll commands (see AirTouchpad).
         void OnKeyboardCommand(string command)
         {
             // While a spatial text field owns the keyboard, or remote control is off, the command stays local.
