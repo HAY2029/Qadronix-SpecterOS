@@ -56,6 +56,49 @@ class _HardwareInput(ctypes.Structure):
     _fields_ = [("uMsg", ctypes.c_uint32), ("wParamL", ctypes.c_uint16), ("wParamH", ctypes.c_uint16)]
 
 
+class _Rect(ctypes.Structure):
+    _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long),
+                ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+
+class _MonitorInfo(ctypes.Structure):
+    _fields_ = [("cbSize", ctypes.c_uint32), ("rcMonitor", _Rect),
+                ("rcWork", _Rect), ("dwFlags", ctypes.c_uint32)]
+
+
+def list_monitor_bounds():
+    """Return connected monitor rectangles (left, top, right, bottom), primary first."""
+    if os.name != "nt":
+        return []
+    user32 = ctypes.windll.user32
+    proc_type = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)
+    found = []
+
+    def callback(hmonitor, hdc, lprect, lparam):
+        info = _MonitorInfo()
+        info.cbSize = ctypes.sizeof(_MonitorInfo)
+        if user32.GetMonitorInfoW(hmonitor, ctypes.byref(info)):
+            rect = info.rcMonitor
+            found.append(((rect.left, rect.top, rect.right, rect.bottom),
+                          bool(info.dwFlags & 1)))  # MONITORINFOF_PRIMARY
+        return 1
+
+    user32.GetMonitorInfoW.argtypes = (ctypes.c_void_p, ctypes.POINTER(_MonitorInfo))
+    user32.GetMonitorInfoW.restype = ctypes.c_int
+    user32.EnumDisplayMonitors.argtypes = (ctypes.c_void_p, ctypes.c_void_p, proc_type, ctypes.c_void_p)
+    user32.EnumDisplayMonitors.restype = ctypes.c_int
+    user32.EnumDisplayMonitors(None, None, proc_type(callback), None)
+    return [rect for rect, primary in found if primary] + [rect for rect, primary in found if not primary]
+
+
+def map_to_monitor(x, y, rect):
+    """Map normalized 0..1 cursor coordinates into one monitor rect (left, top, right, bottom)."""
+    left, top, right, bottom = rect
+    width = max(1, right - left)
+    height = max(1, bottom - top)
+    return left + round(x * (width - 1)), top + round(y * (height - 1))
+
+
 class _InputUnion(ctypes.Union):
     _fields_ = [("mi", _MouseInput), ("ki", _KeyInput), ("hi", _HardwareInput)]
 
@@ -92,6 +135,15 @@ def parse_control_command(line):
 
     if name in ("CLICK_LEFT", "CLICK_RIGHT", "DOUBLE_CLICK") and len(parts) == 1:
         return (name,)
+
+    if name == "MONITOR" and len(parts) == 2:
+        try:
+            index = int(parts[1])
+        except ValueError as exc:
+            raise ValueError("MONITOR expects a monitor index") from exc
+        if index < 1:
+            raise ValueError("MONITOR index must be 1 or higher")
+        return name, index
 
     if name == "KEY" and len(parts) == 2 and parts[1] in _KEYS:
         return name, parts[1]
@@ -134,21 +186,42 @@ class WindowsMouseController:
     _KEYUP = 0x0002
     _KEYEVENTF_UNICODE = 0x0004
 
-    def __init__(self):
+    def __init__(self, monitor_index=1):
         if os.name != "nt":
             raise OSError("mouse control is only available on Windows")
         self._user32 = ctypes.windll.user32
         self._pressed_buttons = set()
+        self._monitors = []
+        self.monitor_index = 1
         self._user32.SendInput.argtypes = (ctypes.c_uint, ctypes.POINTER(_Input), ctypes.c_int)
         self._user32.SendInput.restype = ctypes.c_uint
+        self.set_monitor(monitor_index)
 
-    def move(self, x, y):
+    def set_monitor(self, index):
+        """Select the monitor that MOUSE_MOVE maps into (1-based, primary is 1)."""
+        index = int(index)
+        monitors = list_monitor_bounds()
+        if monitors:
+            self._monitors = monitors
+        if self._monitors and not (1 <= index <= len(self._monitors)):
+            raise ValueError("monitor index must be between 1 and %d" % len(self._monitors))
+        if index < 1:
+            raise ValueError("monitor index must be 1 or higher")
+        self.monitor_index = index
+
+    def monitor_rect(self):
+        if not self._monitors:
+            self._monitors = list_monitor_bounds()
+        if 1 <= self.monitor_index <= len(self._monitors):
+            return self._monitors[self.monitor_index - 1]
         left = self._user32.GetSystemMetrics(76)  # SM_XVIRTUALSCREEN
         top = self._user32.GetSystemMetrics(77)  # SM_YVIRTUALSCREEN
         width = max(1, self._user32.GetSystemMetrics(78))  # SM_CXVIRTUALSCREEN
         height = max(1, self._user32.GetSystemMetrics(79))  # SM_CYVIRTUALSCREEN
-        px = left + round(x * (width - 1))
-        py = top + round(y * (height - 1))
+        return left, top, left + width, top + height
+
+    def move(self, x, y):
+        px, py = map_to_monitor(x, y, self.monitor_rect())
         if not self._user32.SetCursorPos(px, py):
             raise OSError("Windows rejected the cursor position")
 
@@ -235,6 +308,8 @@ def execute_control_command(line, controller):
         controller.click("RIGHT")
     elif name == "DOUBLE_CLICK":
         controller.double_click()
+    elif name == "MONITOR":
+        controller.set_monitor(command[1])
     elif name == "SCROLL":
         controller.scroll(command[1])
     elif name == "KEY":

@@ -1,9 +1,13 @@
 """CardboardXR Desktop Streamer - dark-themed tkinter GUI."""
 
+import queue
 import socket
+import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from discovery import DiscoveryBroadcaster, DISCOVERY_PORT
+from pairing import pairing_qr_text
 from streamer import (
     DEFAULT_FPS,
     DEFAULT_CONTROL_PORT,
@@ -61,13 +65,21 @@ class StreamerApp:
         self.streamer = None
         self._last_state = "stopped"
         self._error_shown = None
+        self._discovery = None
+        self._tray_icon = None
+        self._tray_actions = queue.Queue()
+        self._tray_status = "Connection: disconnected"
+        self._tray_server_label = "Start server"
+        self._qr_image = None
 
         self.local_ip = get_local_ip()
         self.monitors = self._load_monitors()
 
         self._build_style()
         self._build_ui()
+        self._tray_ip = "IP: %s" % self.local_ip
         self._update_ip_label()
+        self._start_tray()
 
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
         self.root.after(100, self._poll_status)
@@ -189,8 +201,8 @@ class StreamerApp:
 
     def _build_ui(self):
         self.root.title("CardboardXR Desktop Streamer")
-        self.root.geometry("640x750")
-        self.root.minsize(600, 700)
+        self.root.geometry("640x900")
+        self.root.minsize(600, 800)
 
         outer = ttk.Frame(self.root, padding=18)
         outer.pack(fill="both", expand=True)
@@ -220,6 +232,10 @@ class StreamerApp:
         self.copy_btn.pack(anchor="w")
         self.copy_hint = ttk.Label(conn, text="", style="Muted.TLabel")
         self.copy_hint.pack(anchor="w", pady=(6, 0))
+        self.qr_label = ttk.Label(
+            conn, text="Start Server to show the pairing QR code", style="Muted.TLabel"
+        )
+        self.qr_label.pack(anchor="w", pady=(10, 0))
 
         # Settings card
         settings = ttk.Frame(outer, style="Panel.TFrame", padding=16)
@@ -465,6 +481,9 @@ class StreamerApp:
         self.action_btn.configure(text="Stop Server", style="Stop.TButton")
         self._set_controls_enabled(False)
         self._set_status("waiting", None, 0.0, 0.0, "starting")
+        self._start_discovery(port, control_port)
+        self._update_pairing_qr()
+        self._refresh_tray_state()
         messagebox.showinfo(
             "Remote control pairing",
             "Pairing code: %s\n\nUse Copy adb/launch args to pass it to the headset. "
@@ -479,6 +498,140 @@ class StreamerApp:
         self.action_btn.configure(text="Start Server", style="Start.TButton")
         self._set_controls_enabled(True)
         self._set_status("stopped", None, 0.0, 0.0, "stopped")
+        self._stop_discovery()
+        self._update_pairing_qr()
+        self._refresh_tray_state()
+
+    # ---------------------------------------------------- pairing and tray
+
+    def _start_discovery(self, port, control_port):
+        self._stop_discovery()
+        try:
+            self._discovery = DiscoveryBroadcaster(
+                self.local_ip, port, control_port, DISCOVERY_PORT
+            )
+            self._discovery.start()
+        except OSError:
+            self._discovery = None
+
+    def _stop_discovery(self):
+        if self._discovery is not None:
+            self._discovery.stop()
+            self._discovery = None
+
+    def _update_pairing_qr(self):
+        if self.streamer is None or not self.streamer.is_running or not self.streamer.pairing_code:
+            self._qr_image = None
+            self.qr_label.configure(image="", text="Start Server to show the pairing QR code")
+            return
+        port = self._current_port() or DEFAULT_PORT
+        control_port = self._current_control_port() or DEFAULT_CONTROL_PORT
+        text = pairing_qr_text(self.local_ip, port, control_port, self.streamer.pairing_code)
+        try:
+            import qrcode
+            from PIL import ImageTk
+        except ImportError:
+            self._qr_image = None
+            self.qr_label.configure(
+                image="", text="QR needs the qrcode package (pip install qrcode)"
+            )
+            return
+        image = qrcode.make(text).resize((150, 150))
+        self._qr_image = ImageTk.PhotoImage(image)
+        self.qr_label.configure(image=self._qr_image, text="")
+
+    def _start_tray(self):
+        try:
+            import pystray
+            from PIL import Image, ImageDraw
+        except ImportError:
+            return
+        image = Image.new("RGB", (64, 64), BG)
+        draw = ImageDraw.Draw(image)
+        draw.ellipse((12, 12, 52, 52), fill=ACCENT)
+        draw.ellipse((26, 26, 38, 38), fill="#ffffff")
+
+        def post(action):
+            self._tray_actions.put(action)
+
+        def on_show(icon, item):
+            post(self._show_window)
+
+        def on_toggle(icon, item):
+            post(self._toggle_server)
+
+        def on_copy(icon, item):
+            post(self._copy_pairing)
+
+        def on_quit(icon, item):
+            post(self._on_close)
+
+        menu = pystray.Menu(
+            pystray.MenuItem("Show / Hide window", on_show, default=True),
+            pystray.MenuItem(lambda item: self._tray_server_label, on_toggle),
+            pystray.MenuItem(lambda item: self._tray_status, None, enabled=False),
+            pystray.MenuItem(lambda item: self._tray_ip, None, enabled=False),
+            pystray.MenuItem("Copy pairing details", on_copy),
+            pystray.MenuItem("Quit", on_quit),
+        )
+        self._tray_icon = pystray.Icon(
+            "qadronix-desktop-streamer", image, "Qadronix Desktop Streamer", menu
+        )
+        threading.Thread(
+            target=self._tray_icon.run, name="DesktopStreamer-Tray", daemon=True
+        ).start()
+
+    def _show_window(self):
+        if not self.root.winfo_exists():
+            return
+        if self.root.state() in ("withdrawn", "iconic"):
+            self.root.deiconify()
+        else:
+            self.root.withdraw()
+        self.root.lift()
+
+    def _copy_pairing(self):
+        port = self._current_port()
+        if port is None:
+            port = DEFAULT_PORT
+        control_port = self._current_control_port()
+        if control_port is None:
+            control_port = DEFAULT_CONTROL_PORT
+        streaming = self.streamer is not None and self.streamer.is_running
+        code = self.streamer.pairing_code if streaming and self.streamer.pairing_code else ""
+        parts = ["host %s" % self.local_ip, "port %d" % port, "controlPort %d" % control_port]
+        if code:
+            parts.append("pairingCode %s" % code)
+        self.root.clipboard_clear()
+        self.root.clipboard_append(" ".join(parts))
+        self.root.update_idletasks()
+        self.copy_hint.configure(
+            text="Copied pairing details to the clipboard" if code
+            else "Copied host and ports; start the server for the pairing code"
+        )
+
+    def _refresh_tray_state(self):
+        running = self.streamer is not None and self.streamer.is_running
+        state = self.streamer.get_status() if self.streamer is not None else None
+        self._tray_server_label = "Stop server" if running else "Start server"
+        if state is not None and state["state"] == "connected":
+            self._tray_status = "Connection: connected (%s)" % state["client_ip"]
+        elif running:
+            self._tray_status = "Connection: waiting for client"
+        else:
+            self._tray_status = "Connection: disconnected"
+        self._tray_ip = "IP: %s" % self.local_ip
+
+    def _drain_tray_actions(self):
+        while True:
+            try:
+                action = self._tray_actions.get_nowait()
+            except queue.Empty:
+                return
+            try:
+                action()
+            except Exception:  # noqa: BLE001 - keep the UI loop alive
+                pass
 
     # ------------------------------------------------------------- status
 
@@ -510,6 +663,8 @@ class StreamerApp:
 
     def _poll_status(self):
         try:
+            self._drain_tray_actions()
+            self._refresh_tray_state()
             if self.streamer is not None:
                 status = self.streamer.get_status()
                 state = status["state"]
@@ -536,6 +691,13 @@ class StreamerApp:
 
     def _on_close(self):
         try:
+            self._stop_discovery()
+            if self._tray_icon is not None:
+                try:
+                    self._tray_icon.stop()
+                except Exception:  # noqa: BLE001
+                    pass
+                self._tray_icon = None
             if self.streamer is not None:
                 self.streamer.stop()
         finally:

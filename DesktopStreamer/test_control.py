@@ -5,6 +5,7 @@ import unittest
 from control import (
     execute_control_command,
     generate_pairing_code,
+    map_to_monitor,
     parse_control_command,
     validate_pairing_line,
 )
@@ -52,9 +53,29 @@ class ControlProtocolTests(unittest.TestCase):
                 parse_control_command(command)
 
     def test_invalid_coordinates_and_commands_are_rejected(self):
-        for command in ("MOUSE_MOVE -0.1 0.5", "MOUSE_MOVE 0.5 1.1", "MOUSE_MOVE nan 0", "CLICK_MIDDLE", "SCROLL 0"):
+        for command in ("MOUSE_MOVE -0.1 0.5", "MOUSE_MOVE 0.5 1.1", "MOUSE_MOVE nan 0", "CLICK_MIDDLE", "SCROLL 0",
+                        "MONITOR 0", "MONITOR abc", "MONITOR"):
             with self.subTest(command=command), self.assertRaises(ValueError):
                 parse_control_command(command)
+
+    def test_monitor_command_and_switching(self):
+        self.assertEqual(parse_control_command("MONITOR 2"), ("MONITOR", 2))
+
+        class FakeMouse:
+            def __init__(self):
+                self.monitor = 1
+
+            def set_monitor(self, index): self.monitor = index
+
+        mouse = FakeMouse()
+        self.assertEqual(execute_control_command("MONITOR 3", mouse), "OK MONITOR")
+        self.assertEqual(mouse.monitor, 3)
+
+    def test_move_maps_into_selected_monitor_only(self):
+        rect = (100, 50, 2020, 1130)  # 1920x1080 monitor offset on the virtual desktop
+        self.assertEqual(map_to_monitor(0.0, 0.0, rect), (100, 50))
+        self.assertEqual(map_to_monitor(1.0, 1.0, rect), (2019, 1129))
+        self.assertEqual(map_to_monitor(0.5, 0.5, rect), (1060, 590))
 
     def test_commands_dispatch_to_controller(self):
         class FakeMouse:

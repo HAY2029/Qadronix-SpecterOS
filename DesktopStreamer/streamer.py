@@ -1,4 +1,4 @@
-"""Background-threaded TCP server and screen capture loop for CardboardXR."""
+"""Background-threaded TCP server, capture loop and adaptive sender for CardboardXR."""
 
 import io
 import socket
@@ -49,11 +49,87 @@ def list_monitors():
     return result
 
 
+class LatestFrameSlot:
+    """Holds only the newest captured frame. Older unconsumed frames are dropped."""
+
+    def __init__(self):
+        self._condition = threading.Condition()
+        self._frame = None
+        self._sequence = 0
+        self._closed = False
+
+    def put(self, frame):
+        """Store a frame, replacing any frame the sender has not taken yet."""
+        with self._condition:
+            if self._closed:
+                return False
+            self._sequence += 1
+            self._frame = (self._sequence, frame)
+            self._condition.notify_all()
+            return True
+
+    def take(self, timeout=0.05):
+        """Return the newest frame as (sequence, frame), or None on timeout."""
+        with self._condition:
+            if self._frame is None:
+                self._condition.wait(timeout)
+            if self._frame is None:
+                return None
+            item = self._frame
+            self._frame = None
+            return item
+
+    def clear(self):
+        with self._condition:
+            self._frame = None
+
+    def close(self):
+        with self._condition:
+            self._closed = True
+            self._frame = None
+            self._condition.notify_all()
+
+
+class AdaptiveQuality:
+    """Scales JPEG quality and resolution from 50% to 100% from measured frame time."""
+
+    MIN_FACTOR = 0.5
+    MAX_FACTOR = 1.0
+    STEP = 0.05
+    SLOW_RATIO = 0.6
+    FAST_RATIO = 0.25
+
+    def __init__(self, period):
+        self._period = max(0.001, float(period))
+        self._factor = self.MAX_FACTOR
+
+    @property
+    def factor(self):
+        return self._factor
+
+    def quality(self, base_quality):
+        return max(1, min(100, int(round(base_quality * self._factor))))
+
+    def resolution_scale(self, base_scale):
+        return base_scale * self._factor
+
+    def record_frame_time(self, seconds):
+        """Adjust the factor from the time to encode and send one frame."""
+        ratio = seconds / self._period
+        if ratio > self.SLOW_RATIO:
+            self._factor = max(self.MIN_FACTOR, self._factor - self.STEP)
+        elif ratio < self.FAST_RATIO:
+            self._factor = min(self.MAX_FACTOR, self._factor + self.STEP)
+        return self._factor
+
+
 class DesktopStreamer:
     """Streams a monitor over TCP as length-prefixed JPEG frames.
 
-    One worker thread accepts a single client, captures frames, and sends
-    them at the target FPS. All public methods and properties are thread-safe.
+    A capture thread keeps only the newest frame in a single slot, and a send
+    thread encodes and sends it, skipping stale frames. JPEG quality and
+    resolution scale adapt to the measured frame time. All public methods and
+    properties are thread-safe.
     """
 
     def __init__(
@@ -102,6 +178,7 @@ class DesktopStreamer:
         self._error = None
 
         self._thread = None
+        self._capture_thread = None
         self._control_thread = None
         self._stop_event = threading.Event()
         self._server_sock = None
@@ -111,6 +188,8 @@ class DesktopStreamer:
         self._control_state = "stopped"
         self._control_error = None
         self._pairing_attempts = {}
+        self._frame_slot = LatestFrameSlot()
+        self._adaptive_factor = AdaptiveQuality.MAX_FACTOR
 
     # ------------------------------------------------------------------ state
 
@@ -129,6 +208,22 @@ class DesktopStreamer:
             self._fps = fps
             self._frame_kb = frame_kb
 
+    def _get_adaptive_factor(self):
+        with self._lock:
+            return self._adaptive_factor
+
+    def _set_adaptive_factor(self, value):
+        with self._lock:
+            self._adaptive_factor = value
+
+    def set_monitor(self, index):
+        """Switch the captured and controlled monitor without closing the connection."""
+        index = int(index)
+        if index < 1:
+            raise ValueError("monitor index must be 1 or higher")
+        with self._lock:
+            self.monitor_index = index
+
     def get_status(self):
         """Return a snapshot of the streamer state."""
         with self._lock:
@@ -140,6 +235,8 @@ class DesktopStreamer:
                 "error": self._error,
                 "control_state": self._control_state,
                 "control_error": self._control_error,
+                "monitor_index": self.monitor_index,
+                "adaptive_factor": self._adaptive_factor,
             }
 
     @property
@@ -170,12 +267,14 @@ class DesktopStreamer:
     # ---------------------------------------------------------------- control
 
     def start(self):
-        """Start the server thread. Returns immediately. No-op if running."""
+        """Start the server threads. Returns immediately. No-op if running."""
         if self.is_running:
             return
         self.pairing_code = self._pairing_code_override or generate_pairing_code()
-        print("Remote control pairing code: %s" % self.pairing_code, flush=True)
+        print("Remote control pairing code generated", flush=True)
         self._stop_event.clear()
+        self._frame_slot = LatestFrameSlot()
+        self._set_adaptive_factor(AdaptiveQuality.MAX_FACTOR)
         self._set_state("waiting", None, error=None)
         with self._lock:
             self._state = "waiting"
@@ -186,15 +285,20 @@ class DesktopStreamer:
         self._thread = threading.Thread(
             target=self._run, name="CardboardXR-Streamer", daemon=True
         )
+        self._capture_thread = threading.Thread(
+            target=self._run_capture, name="CardboardXR-Capture", daemon=True
+        )
         self._thread.start()
+        self._capture_thread.start()
         self._control_thread = threading.Thread(
             target=self._run_control, name="CardboardXR-Mouse-Control", daemon=True
         )
         self._control_thread.start()
 
     def stop(self, timeout=3.0):
-        """Stop the server thread and release all resources."""
+        """Stop the server threads and release all resources."""
         self._stop_event.set()
+        self._frame_slot.close()
         with self._lock:
             server = self._server_sock
             client = self._client_sock
@@ -206,13 +310,12 @@ class DesktopStreamer:
                     sock.close()
                 except OSError:
                     pass
-        thread = self._thread
-        control_thread = self._control_thread
-        if thread is not None and thread is not threading.current_thread():
-            thread.join(timeout)
-        if control_thread is not None and control_thread is not threading.current_thread():
-            control_thread.join(timeout)
+        current = threading.current_thread()
+        for thread in (self._capture_thread, self._thread, self._control_thread):
+            if thread is not None and thread is not current:
+                thread.join(timeout)
         self._thread = None
+        self._capture_thread = None
         self._control_thread = None
         with self._lock:
             self._server_sock = None
@@ -229,7 +332,7 @@ class DesktopStreamer:
     def _run_control(self):
         server = None
         try:
-            controller = WindowsMouseController()
+            controller = WindowsMouseController(monitor_index=self.monitor_index)
             server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             server.bind(("0.0.0.0", self.control_port))
@@ -294,6 +397,8 @@ class DesktopStreamer:
                                 try:
                                     command = raw.decode("utf-8")
                                     response = execute_control_command(command, controller)
+                                    if response == "OK MONITOR":
+                                        self.set_monitor(controller.monitor_index)
                                     client.sendall((response + "\n").encode("ascii"))
                                 except (UnicodeDecodeError, ValueError, OSError) as exc:
                                     client.sendall(("ERR " + str(exc).replace("\n", " ") + "\n").encode("ascii", "replace"))
@@ -356,7 +461,59 @@ class DesktopStreamer:
                 failures = 0
             self._pairing_attempts[remote_ip] = failures, blocked_until
 
-    # ------------------------------------------------------------ worker loop
+    # -------------------------------------------------------------- capture
+
+    def _run_capture(self):
+        """Grabs the selected monitor at target FPS into the latest-frame slot."""
+        sct = None
+        try:
+            sct = mss.mss()
+            period = 1.0 / self.target_fps
+            next_at = time.perf_counter()
+            while not self._stop_event.is_set():
+                with self._lock:
+                    index = self.monitor_index
+                monitors = sct.monitors
+                if not (1 <= index < len(monitors)):
+                    if not self._stop_event.is_set():
+                        self._set_state("error", None, error="monitor %d not found" % index)
+                    break
+                try:
+                    shot = sct.grab(monitors[index])
+                    image = Image.frombytes("RGB", shot.size, shot.rgb)
+                except Exception:  # noqa: BLE001 - skip a failed grab
+                    image = None
+                if image is not None:
+                    self._frame_slot.put((image, shot.size))
+                next_at += period
+                delay = next_at - time.perf_counter()
+                if delay > 0:
+                    if self._stop_event.wait(delay):
+                        break
+                else:
+                    next_at = time.perf_counter()
+        except Exception as exc:  # noqa: BLE001 - report capture startup failure
+            if not self._stop_event.is_set():
+                self._set_state("error", None, error=str(exc))
+        finally:
+            if sct is not None:
+                try:
+                    sct.close()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    @staticmethod
+    def _encode_jpeg(image, quality, scale):
+        """Encode one captured image as JPEG at the given quality and scale."""
+        if scale != 1.0:
+            width = max(1, int(image.width * scale))
+            height = max(1, int(image.height * scale))
+            image = image.resize((width, height), Image.Resampling.BILINEAR)
+        buf = io.BytesIO()
+        image.save(buf, format="JPEG", quality=int(quality))
+        return buf.getvalue()
+
+    # ------------------------------------------------------------ sender loop
 
     def _close_client(self, client):
         with self._lock:
@@ -371,7 +528,6 @@ class DesktopStreamer:
         server = None
         client = None
         client_ip = None
-        sct = None
         try:
             server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -382,16 +538,7 @@ class DesktopStreamer:
                 self._server_sock = server
             self._set_state("waiting", None)
 
-            sct = mss.mss()
-            monitors = sct.monitors
-            if not (1 <= self.monitor_index < len(monitors)):
-                raise RuntimeError(
-                    "monitor %d not found" % self.monitor_index
-                )
-            monitor = monitors[self.monitor_index]
-
-            period = 1.0 / self.target_fps
-            next_frame = time.perf_counter()
+            adaptive = AdaptiveQuality(1.0 / self.target_fps)
             window_start = time.perf_counter()
             window_frames = 0
             sizes = deque(maxlen=30)
@@ -413,15 +560,14 @@ class DesktopStreamer:
                             self._close_client(conn)
                             conn = None
                     if conn is None:
+                        self._frame_slot.clear()
                         self._stop_event.wait(0.005)
-                        next_frame = time.perf_counter()
-                        window_start = next_frame
+                        window_start = time.perf_counter()
                         window_frames = 0
                         continue
                     client = conn
                     client_ip = addr[0]
-                    next_frame = time.perf_counter()
-                    window_start = next_frame
+                    window_start = time.perf_counter()
                     window_frames = 0
                     self._set_state("connected", client_ip)
                 else:
@@ -449,24 +595,28 @@ class DesktopStreamer:
                             self._close_client(client)
                             client = new_conn
                             client_ip = addr[0]
-                            next_frame = time.perf_counter()
-                            window_start = next_frame
+                            window_start = time.perf_counter()
                             window_frames = 0
                             self._set_state("connected", client_ip)
 
-                # --- wait for the next frame slot (accurate FPS pacing) ---
-                now = time.perf_counter()
-                if now < next_frame:
-                    if self._stop_event.wait(next_frame - now):
-                        break
-                elif now - next_frame > period:
-                    next_frame = now  # too far behind: reset the clock
-
-                # --- capture, encode, send ---
-                packet = self._make_packet(sct, monitor)
-                if packet is None:
-                    next_frame += period
+                # --- take the newest captured frame; stale ones were overwritten ---
+                item = self._frame_slot.take(timeout=0.05)
+                if item is None:
                     continue
+                _, frame = item
+                image, _ = frame
+                started = time.perf_counter()
+                try:
+                    jpeg = self._encode_jpeg(
+                        image,
+                        adaptive.quality(self.quality),
+                        adaptive.resolution_scale(self.scale),
+                    )
+                except Exception:  # noqa: BLE001 - skip frame on any encoding error
+                    continue
+                if not jpeg or len(jpeg) > MAX_FRAME_SIZE:
+                    continue
+                packet = encode_frame(jpeg)
 
                 try:
                     client.sendall(packet)
@@ -476,10 +626,13 @@ class DesktopStreamer:
                     client = None
                     client_ip = None
                     self._set_state("waiting", None)
-                    next_frame = time.perf_counter()
-                    window_start = next_frame
+                    window_start = time.perf_counter()
                     window_frames = 0
                     continue
+
+                frame_seconds = time.perf_counter() - started
+                adaptive.record_frame_time(frame_seconds)
+                self._set_adaptive_factor(adaptive.factor)
 
                 jpeg_len = len(packet) - 4
                 window_frames += 1
@@ -492,10 +645,6 @@ class DesktopStreamer:
                     self._set_stats(fps, avg_kb)
                     window_start = now
                     window_frames = 0
-
-                next_frame += period
-                if time.perf_counter() - next_frame > period:
-                    next_frame = time.perf_counter()
 
         except OSError as exc:
             if not self._stop_event.is_set():
@@ -510,11 +659,6 @@ class DesktopStreamer:
                     server.close()
                 except OSError:
                     pass
-            if sct is not None:
-                try:
-                    sct.close()
-                except Exception:  # noqa: BLE001
-                    pass
             with self._lock:
                 self._server_sock = None
                 self._client_sock = None
@@ -523,21 +667,3 @@ class DesktopStreamer:
                 self._frame_kb = 0.0
                 if self._state != "error":
                     self._state = "stopped"
-
-    def _make_packet(self, sct, monitor):
-        """Capture and encode one frame. Returns None if the frame is dropped."""
-        try:
-            shot = sct.grab(monitor)
-            image = Image.frombytes("RGB", shot.size, shot.rgb)
-            if self.scale != 1.0:
-                width = max(1, int(shot.size[0] * self.scale))
-                height = max(1, int(shot.size[1] * self.scale))
-                image = image.resize((width, height), Image.Resampling.BILINEAR)
-            buf = io.BytesIO()
-            image.save(buf, format="JPEG", quality=self.quality)
-            jpeg = buf.getvalue()
-            if not jpeg or len(jpeg) > MAX_FRAME_SIZE:
-                return None
-            return encode_frame(jpeg)
-        except Exception:  # noqa: BLE001 - skip frame on any encoding error
-            return None

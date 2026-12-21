@@ -16,6 +16,7 @@ The default TCP ports are:
 
 - `7890/TCP` — length-prefixed JPEG screen frames.
 - `7891/TCP` — newline-delimited mouse commands and acknowledgements.
+- `7892/UDP` — LAN discovery announcements while the server runs.
 
 Allow inbound TCP ports 7890 and 7891 through Windows Defender Firewall on the
 private network profile. The PC and headset must be on the same LAN. The
@@ -30,11 +31,21 @@ New-NetFirewallRule -DisplayName "CardboardXR Desktop Streamer" -Direction Inbou
 ```
 
 Control commands include `MOUSE_MOVE x y` (normalized coordinates from 0 to 1),
-`MOUSE_DOWN`, `MOUSE_UP`, `CLICK_LEFT`, `CLICK_RIGHT`, `DOUBLE_CLICK`, and
-`SCROLL amount`. Keyboard input is allowlisted: `KEY esc` and `KEY_COMBO`
-supports combinations such as `alt+tab`, `win+d`, `ctrl+c`, `ctrl+v`, and
-`alt+f4`. Coordinates map to the Windows virtual desktop, including
-multi-monitor layouts.
+`MOUSE_DOWN`, `MOUSE_UP`, `CLICK_LEFT`, `CLICK_RIGHT`, `DOUBLE_CLICK`,
+`SCROLL amount`, and `MONITOR n` to switch the controlled and captured monitor
+mid-session (monitor 1 is the primary monitor). Keyboard input is allowlisted:
+`KEY esc` and `KEY_COMBO` supports combinations such as `alt+tab`, `win+d`,
+`ctrl+c`, `ctrl+v`, and `alt+f4`. Coordinates map into the selected monitor
+only, not the whole virtual desktop. The capture and network threads are
+separate with a latest-frame slot, JPEG quality and resolution adapt between
+50% and 100% from the measured frame time, and `TCP_NODELAY` stays on.
+
+The window shows a QR code with the host, video port, control port and pairing
+code while the server runs (it is never printed to logs). A system tray icon
+shows the connection state and IP, toggles the window and server, and copies
+the pairing details to the clipboard. While the server runs, a UDP discovery
+broadcast is sent every 2 seconds to port `7892/UDP` (without the pairing
+code).
 
 In Remote Desktop, turn on **Enable control**, then use **Drag lock** to hold
 the Windows left button while gaze moves over the streamed screen. Turn Drag
