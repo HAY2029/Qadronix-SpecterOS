@@ -61,16 +61,26 @@ namespace CardboardXR.Hands
         float m_NextNetworkRefresh;
         bool m_IsProcessing;
         bool m_HasResponse;
+        bool m_IsVisible = true;
+        bool m_AcceptKeyboardInput = true;
         bool m_SkipNextKeyChar;
         bool m_Subscribed;
         bool m_SuppressCaretSync;
+        bool m_CancelPending;
         int m_CaretIndex;
         int m_CommandSequence;
+        VoicePipelineStage m_VoiceStage = VoicePipelineStage.Idle;
 
         public RectTransform Surface => m_Surface;
         public TMP_InputField SearchInput => m_SearchInput;
         public string PipelineStage => m_PipelineStage;
         public bool IsProcessing => m_IsProcessing;
+        public bool IsVisible => m_IsVisible;
+        public bool AcceptsKeyboardInput => m_AcceptKeyboardInput;
+        public VoicePipelineStage CurrentVoiceStage => m_VoiceStage;
+
+        /// <summary>Raised when the user presses the compact (+) button in the top status bar.</summary>
+        public event Action AddWindowRequested;
 
         /// <summary>Explicitly wires existing input and AI components without replacing their logic.</summary>
         public void Bind(AirKeyboard keyboard, AICommandController aiCommands)
@@ -90,6 +100,37 @@ namespace CardboardXR.Hands
             if (m_PipelineBadgeText != null)
                 m_PipelineBadgeText.text = value;
             Debug.Log($"[HUD] Pipeline stage: {value}");
+        }
+
+        /// <summary>Shows or hides the entire HUD window surface.</summary>
+        public void SetVisible(bool visible)
+        {
+            m_IsVisible = visible;
+            if (m_Surface != null)
+                m_Surface.gameObject.SetActive(visible);
+        }
+
+        public void ToggleVisible() => SetVisible(!m_IsVisible);
+
+        /// <summary>Enables or pauses AirKeyboard typing into this window (e.g., while another window owns focus).</summary>
+        public void SetAcceptKeyboardInput(bool accept)
+        {
+            m_AcceptKeyboardInput = accept;
+        }
+
+        /// <summary>Cancels any in-flight command response or recording state without hanging the HUD.</summary>
+        public void CancelActiveCommand()
+        {
+            m_CommandSequence++;
+            var wasListening = m_AICommands != null && m_AICommands.IsListening;
+            m_CancelPending = wasListening;
+            if (wasListening)
+                _ = m_AICommands.StopAndTranscribe();
+            m_VoiceStage = VoicePipelineStage.Cancelled;
+            SetPipelineStage(SpatialPipelineState.FormatVoiceStageLabel(m_VoiceStage));
+            SetStatusText("Cancelled", isProcessing: false, isResponse: false);
+            UpdateRecordingIndicator();
+            UpdateControlStates();
         }
 
         /// <summary>Updates the bottom status bar text explicitly.</summary>
@@ -234,7 +275,7 @@ namespace CardboardXR.Hands
                 new Vector2(-304f, 0f), new Vector2(96f, 28f), M3Theme.OnSurface, TextAlignmentOptions.Left);
             m_ClockText.textWrappingMode = TextWrappingModes.NoWrap;
 
-            var recPill = M3.Surface("Recording Indicator", bar, Vector2.zero, new Vector2(96f, 26f),
+            var recPill = M3.Surface("Recording Indicator", bar, new Vector2(-96f, 0f), new Vector2(96f, 26f),
                 k_RecordingPillColor, M3Theme.k_ShapeFull);
             m_RecordingIndicator = recPill.gameObject;
             m_RecordingDot = M3.Surface("Rec Dot", recPill.rectTransform, new Vector2(-24f, 0f),
@@ -244,12 +285,22 @@ namespace CardboardXR.Hands
             m_RecordingLabel.textWrappingMode = TextWrappingModes.NoWrap;
             m_RecordingIndicator.SetActive(false);
 
-            var network = M3.Group("Network Status", bar, new Vector2(292f, 0f), new Vector2(128f, 28f));
+            var network = M3.Group("Network Status", bar, new Vector2(198f, 0f), new Vector2(128f, 28f));
             m_NetworkText = M3.Text("Network Label", network, "Offline", M3Theme.Type.BodyMedium,
                 new Vector2(10f, 0f), new Vector2(96f, 26f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Right);
             m_NetworkText.textWrappingMode = TextWrappingModes.NoWrap;
             m_NetworkDot = M3.Surface("Network Dot", network, new Vector2(-46f, 0f),
                 new Vector2(9f, 9f), M3Theme.Error, M3Theme.k_ShapeFull);
+
+            var addPill = M3.Surface("Add Window Button", bar, new Vector2(326f, 0f), new Vector2(40f, 28f),
+                k_BadgeFillColor, M3Theme.k_ShapeFull, raycastTarget: true);
+            var addBtn = addPill.gameObject.AddComponent<Button>();
+            addBtn.transition = Selectable.Transition.None;
+            addBtn.targetGraphic = addPill;
+            addBtn.onClick.AddListener(() => AddWindowRequested?.Invoke());
+            var plusLabel = M3.Text("Plus Label", addPill.rectTransform, "+", M3Theme.Type.TitleMedium,
+                Vector2.zero, new Vector2(36f, 26f), M3Theme.OnPrimaryContainer, TextAlignmentOptions.Center);
+            plusLabel.textWrappingMode = TextWrappingModes.NoWrap;
         }
 
         void BuildWindowBody()
@@ -369,11 +420,13 @@ namespace CardboardXR.Hands
         void BuildQuickControls(RectTransform body)
         {
             m_VoiceButton = M3.Button("Voice Toggle", body, "Voice Command", M3Button.Variant.Tonal,
-                new Vector2(-200f, -14f), ToggleVoiceListening, width: 176f);
+                new Vector2(-246f, -14f), ToggleVoiceListening, width: 160f);
+            M3.Button("Cancel Command", body, "Cancel", M3Button.Variant.Outlined,
+                new Vector2(-82f, -14f), CancelActiveCommand, "stop", width: 136f);
             m_KeyboardButton = M3.Button("Keyboard Toggle", body, "Keyboard", M3Button.Variant.Tonal,
-                new Vector2(0f, -14f), ToggleKeyboardVisibility, width: 164f);
+                new Vector2(82f, -14f), ToggleKeyboardVisibility, width: 144f);
             M3.Button("Recenter Window", body, "Recenter", M3Button.Variant.Outlined,
-                new Vector2(200f, -14f), RecenterWindow, "my_location", width: 164f);
+                new Vector2(246f, -14f), RecenterWindow, "my_location", width: 156f);
         }
 
         void BuildFooterStatusBar(RectTransform body)
@@ -394,6 +447,7 @@ namespace CardboardXR.Hands
                 SetStatusText("AI controller unavailable");
                 return;
             }
+            m_CancelPending = false;
             m_AICommands.ToggleListening();
             UpdateRecordingIndicator();
             UpdateControlStates();
@@ -409,7 +463,7 @@ namespace CardboardXR.Hands
             UpdateControlStates();
         }
 
-        void RecenterWindow()
+        public void RecenterWindow()
         {
             if (m_Window != null)
                 m_Window.RecenterInFrontOfUser();
@@ -417,7 +471,7 @@ namespace CardboardXR.Hands
 
         void HandleKeyboardCommand(string command)
         {
-            if (string.IsNullOrEmpty(command))
+            if (!m_IsVisible || !m_AcceptKeyboardInput || string.IsNullOrEmpty(command))
                 return;
             if (command.StartsWith("KEY_COMBO ", StringComparison.Ordinal))
             {
@@ -454,6 +508,8 @@ namespace CardboardXR.Hands
 
         void HandleKeyPressed(char character)
         {
+            if (!m_IsVisible || !m_AcceptKeyboardInput)
+                return;
             if (m_SkipNextKeyChar)
             {
                 m_SkipNextKeyChar = false;
@@ -531,7 +587,10 @@ namespace CardboardXR.Hands
             }
 
             var sequence = ++m_CommandSequence;
+            m_CancelPending = false;
             var processingLabel = string.IsNullOrEmpty(m_ProcessingText) ? k_DefaultProcessingText : m_ProcessingText;
+            m_VoiceStage = VoicePipelineStage.Processing;
+            SetPipelineStage(SpatialPipelineState.FormatVoiceStageLabel(m_VoiceStage));
             SetStatusText(processingLabel, isProcessing: true, isResponse: false);
 
             try
@@ -539,6 +598,8 @@ namespace CardboardXR.Hands
                 var response = await m_AICommands.ProcessCommand(command);
                 if (this == null || sequence != m_CommandSequence)
                     return;
+                m_VoiceStage = SpatialPipelineState.ResolveVoiceStage(response, false, false);
+                SetPipelineStage(SpatialPipelineState.FormatVoiceStageLabel(m_VoiceStage));
                 SetStatusText(string.IsNullOrWhiteSpace(response) ? "Done" : response,
                     isProcessing: false, isResponse: true);
             }
@@ -547,6 +608,8 @@ namespace CardboardXR.Hands
                 Debug.LogWarning($"[HUD] Failed to process command: {e.Message}");
                 if (this == null || sequence != m_CommandSequence)
                     return;
+                m_VoiceStage = VoicePipelineStage.Error;
+                SetPipelineStage(SpatialPipelineState.FormatVoiceStageLabel(m_VoiceStage));
                 SetStatusText("Command failed; check the AI log for details",
                     isProcessing: false, isResponse: false);
             }
@@ -554,8 +617,22 @@ namespace CardboardXR.Hands
 
         void HandleAIStatusChanged(string status)
         {
+            if (m_CancelPending)
+            {
+                if (status != "Listening...")
+                {
+                    if (status != "Thinking...")
+                        m_CancelPending = false;
+                    UpdateRecordingIndicator();
+                    UpdateControlStates();
+                    return;
+                }
+                m_CancelPending = false;
+            }
             var processingLabel = string.IsNullOrEmpty(m_ProcessingText) ? k_DefaultProcessingText : m_ProcessingText;
             var (text, isProcessing, isResponse) = ClassifyAIStatus(status, processingLabel);
+            m_VoiceStage = SpatialPipelineState.ResolveVoiceStage(status, m_AICommands != null && m_AICommands.IsListening, false);
+            SetPipelineStage(SpatialPipelineState.FormatVoiceStageLabel(m_VoiceStage));
             SetStatusText(text, isProcessing: isProcessing, isResponse: isResponse);
             UpdateRecordingIndicator();
             UpdateControlStates();

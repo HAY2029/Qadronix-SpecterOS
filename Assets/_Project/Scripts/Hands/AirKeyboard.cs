@@ -15,6 +15,8 @@ namespace CardboardXR.Hands
         [SerializeField] Transform m_Head;
         [SerializeField] Vector2 m_HeadOffset = new(0f, -0.2f);
         [SerializeField, Min(0.25f)] float m_Distance = 0.85f;
+        [SerializeField, Min(1f)] float m_KeyWidth = 48f;
+
         RectTransform m_Surface;
         readonly Dictionary<string, M3Button> m_ModifierButtons = new();
         bool m_Shift, m_Ctrl, m_Alt, m_Win;
@@ -44,13 +46,13 @@ namespace CardboardXR.Hands
             AddModifier(top, "Ctrl", "CTRL", -252);
             AddModifier(top, "Alt", "ALT", -168);
             AddModifier(top, "Win", "WIN", -84);
-            AddKey(top, "Minimize", "Hide", 220, 74, 74, () => SetVisible(false));
+            AddKey(top, "Minimize", "Hide", 220, 0, 74, () => SetVisible(false));
 
-            BuildRow("1234567890", 96, 48);
-            BuildRow("QWERTYUIOP", 42, 48);
-            BuildRow("ASDFGHJKL", -12, 48, 24);
+            BuildRow("1234567890", 96, m_KeyWidth);
+            BuildRow("QWERTYUIOP", 42, m_KeyWidth);
+            BuildRow("ASDFGHJKL", -12, m_KeyWidth, 24);
             AddSpecial("Tab", "TAB", -306, -66, 60);
-            BuildRow("ZXCVBNM", -66, 48, 12);
+            BuildRow("ZXCVBNM", -66, m_KeyWidth, 12);
             AddSpecial("Esc", "ESC", 306, -66, 60);
             AddKey(m_Surface, "Shift", "Shift", -270, -120, 82, () => ToggleModifier("SHIFT"));
             AddSpecial("Space", "SPACE", -90, -120, 260);

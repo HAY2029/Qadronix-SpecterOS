@@ -26,6 +26,8 @@ namespace CardboardXR.Demos
         [SerializeField] SettingsSummoner m_Settings;
         AICommandController m_AICommands;
         SpecterWindowHud m_Hud;
+        SpatialBrowserWindow m_Browser;
+        SpecterDockBar m_Dock;
 
         public static CoreServices Instance { get; private set; }
 
@@ -83,7 +85,35 @@ namespace CardboardXR.Demos
             m_AICommands = inputRoot.AddComponent<AICommandController>();
             m_Hud = inputRoot.AddComponent<SpecterWindowHud>();
             m_Hud.Bind(keyboard, m_AICommands);
-            Debug.Log("[Input] Air touchpad, keyboard, event hub and Specter HUD activated");
+            m_Browser = inputRoot.AddComponent<SpatialBrowserWindow>();
+            var anchorManager = m_Placer != null ? m_Placer.GetComponent<UnityEngine.XR.ARFoundation.ARAnchorManager>() : null;
+            m_Browser.Bind(keyboard, m_Fusion, anchorManager);
+            m_Hud.AddWindowRequested += ToggleSpatialBrowser;
+            m_Browser.InputFocusChanged += OnBrowserInputFocusChanged;
+            m_Dock = inputRoot.AddComponent<SpecterDockBar>();
+            m_Dock.Bind(m_AICommands, m_Passthrough, m_Rig, m_Hud, m_Browser, keyboard, OpenAppHub);
+            Debug.Log("[Input] Air touchpad, keyboard, event hub, Specter HUD, spatial browser and dock activated");
+        }
+
+        void ToggleSpatialBrowser()
+        {
+            if (m_Browser != null)
+                m_Browser.ToggleVisible();
+        }
+
+        void OnBrowserInputFocusChanged(bool browserFocused)
+        {
+            if (m_Hud != null)
+                m_Hud.SetAcceptKeyboardInput(!browserFocused);
+        }
+
+        void OpenAppHub()
+        {
+            var library = FindAnyObjectByType<AppLibrary>();
+            if (library != null)
+                library.Open();
+            else
+                SettingsPanelHub.Open();
         }
 
         bool OpenRemoteDesktop()
@@ -113,6 +143,10 @@ namespace CardboardXR.Demos
 
         void OnDestroy()
         {
+            if (m_Hud != null)
+                m_Hud.AddWindowRequested -= ToggleSpatialBrowser;
+            if (m_Browser != null)
+                m_Browser.InputFocusChanged -= OnBrowserInputFocusChanged;
             if (Instance == this)
             {
                 Instance = null;
