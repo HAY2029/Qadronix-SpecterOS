@@ -86,6 +86,7 @@ namespace CardboardXR.Hands
         bool m_CancelPending;
         int m_CaretIndex;
         int m_CommandSequence;
+        float m_LastSubmitTime = float.NegativeInfinity;
         VoicePipelineStage m_VoiceStage = VoicePipelineStage.Idle;
 
         // Cached visual state to avoid per-frame M3Button.Apply() calls and GC allocations.
@@ -218,6 +219,9 @@ namespace CardboardXR.Hands
                 return;
             var command = m_SearchInput.text;
             if (string.IsNullOrWhiteSpace(command))
+                return;
+            // TMP's onSubmit and AirKeyboard's KEY ENTER can both fire for one Enter press.
+            if (!SpatialStability.ConsumeSubmit(ref m_LastSubmitTime, Time.unscaledTime))
                 return;
             ClearSearchInput();
             _ = DispatchCommandAsync(command.Trim());
@@ -532,6 +536,7 @@ namespace CardboardXR.Hands
                 m_VoiceStage = VoicePipelineStage.Error;
                 SetPipelineStage(SpatialPipelineState.FormatVoiceStageLabel(m_VoiceStage));
                 SetStatusText("AI controller unavailable", isProcessing: false, isResponse: false, isError: true);
+                UpdateControlStates(force: true);
                 return;
             }
             if (m_MicMuted && !m_AICommands.IsListening)
@@ -564,7 +569,7 @@ namespace CardboardXR.Hands
         public void RecenterWindow(float yawOffsetDegrees)
         {
             m_Window?.StopActiveTransition();
-            PositionRelativeToHead(yawOffsetDegrees);
+            PositionRelativeToHead(yawOffsetDegrees, smooth: true);
         }
 
         void HandleKeyboardCommand(string command)
@@ -927,7 +932,7 @@ namespace CardboardXR.Hands
             }
         }
 
-        void PositionRelativeToHead(float yawOffsetDegrees)
+        void PositionRelativeToHead(float yawOffsetDegrees, bool smooth = false)
         {
             if (m_Head == null)
                 ResolveReferences();
@@ -939,8 +944,12 @@ namespace CardboardXR.Hands
                 flatForward = Vector3.forward;
             flatForward.Normalize();
             var yawRotation = Quaternion.LookRotation(flatForward, Vector3.up) * Quaternion.Euler(0f, yawOffsetDegrees, 0f);
-            var position = m_Head.position + yawRotation * new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance);
-            m_Surface.SetPositionAndRotation(position, yawRotation);
+            var offset = SpatialStability.ClampHeadOffset(new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance));
+            var position = m_Head.position + yawRotation * offset;
+            if (smooth && m_Window != null)
+                m_Window.SmoothTo(position, yawRotation);
+            else
+                m_Surface.SetPositionAndRotation(position, yawRotation);
         }
 
         public static (string label, bool connected) FormatNetworkStatus(NetworkReachability reachability) => reachability switch

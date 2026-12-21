@@ -52,6 +52,8 @@ namespace CardboardXR.Demos
             m_Fusion.CurrentMode == HeadPoseFusion.Mode.SixDof, m_Passthrough.IsOn, m_HandTracker.enabled);
 
         float m_NextWindowScan;
+        readonly FocusHysteresis m_FocusHysteresis = new(FocusHysteresis.None);
+        bool m_RemoteSeen;
 
         void Awake()
         {
@@ -62,10 +64,42 @@ namespace CardboardXR.Demos
 
         void Update()
         {
+            UpdateGazeFocus();
+            if (InputHub.RemoteControlEnabled != m_RemoteSeen)
+            {
+                m_RemoteSeen = InputHub.RemoteControlEnabled;
+                RefreshKeyboardOwnership();
+            }
             if (Time.unscaledTime < m_NextWindowScan)
                 return;
             m_NextWindowScan = Time.unscaledTime + 0.5f;
             AttachWindowManipulators();
+        }
+
+        // Hysteresis keeps the typing owner from flapping while the gaze crosses between HUD and browser.
+        void UpdateGazeFocus()
+        {
+            if (m_Gaze == null || m_Browser == null || m_Hud == null)
+                return;
+            var target = m_Gaze.Target != null ? m_Gaze.Target.transform : null;
+            var observed = FocusHysteresis.None;
+            if (target != null)
+            {
+                if (m_Hud.Surface != null && target.IsChildOf(m_Hud.Surface))
+                    observed = FocusHysteresis.Hud;
+                else if (m_Browser.Surface != null && target.IsChildOf(m_Browser.Surface))
+                    observed = FocusHysteresis.Browser;
+            }
+            var active = m_FocusHysteresis.Update(observed, Time.unscaledTime);
+            if (active == FocusHysteresis.Browser)
+            {
+                if (!m_Browser.IsInputFocused)
+                    m_Browser.SetInputFocus(true);
+            }
+            else if (active == FocusHysteresis.Hud && m_Browser.IsInputFocused)
+            {
+                m_Browser.SetInputFocus(false);
+            }
         }
 
         void ActivateRuntimeFeatures()
@@ -131,8 +165,9 @@ namespace CardboardXR.Demos
         {
             if (browserFocused && m_KeyPanel != null)
                 m_KeyPanel.SetVisible(false);
-            if (m_Hud != null)
-                m_Hud.SetAcceptKeyboardInput(!browserFocused);
+            if (browserFocused)
+                m_FocusHysteresis.Reset(FocusHysteresis.Browser, Time.unscaledTime);
+            RefreshKeyboardOwnership();
         }
 
         void OnHudInputFocusRequested()
@@ -141,6 +176,8 @@ namespace CardboardXR.Demos
                 m_KeyPanel.SetVisible(false);
             if (m_Browser != null)
                 m_Browser.SetInputFocus(false);
+            m_FocusHysteresis.Reset(FocusHysteresis.Hud, Time.unscaledTime);
+            RefreshKeyboardOwnership();
         }
 
         // The key panel owns AirKeyboard while it is open; the HUD and the browser give up typing.
@@ -148,8 +185,21 @@ namespace CardboardXR.Demos
         {
             if (visible && m_Browser != null)
                 m_Browser.SetInputFocus(false);
-            if (m_Hud != null)
-                m_Hud.SetAcceptKeyboardInput(!visible);
+            RefreshKeyboardOwnership();
+        }
+
+        // One owner for the keyboard at a time: an open key panel or a focused browser URL bar wins;
+        // an enabled remote desktop takes typing from the HUD; otherwise the HUD accepts text.
+        void RefreshKeyboardOwnership()
+        {
+            var browserFocused = m_Browser != null && m_Browser.IsInputFocused;
+            var keyPanelOpen = m_KeyPanel != null && m_KeyPanel.IsVisible;
+            var remote = InputHub.RemoteControlEnabled;
+            var localTextTarget = browserFocused || keyPanelOpen;
+            var hudAccepts = !localTextTarget && !remote;
+            if (m_Hud != null && m_Hud.AcceptsKeyboardInput != hudAccepts)
+                m_Hud.SetAcceptKeyboardInput(hudAccepts);
+            InputHub.LocalKeyboardOwned = localTextTarget || (m_Hud != null && m_Hud.IsVisible && m_Hud.AcceptsKeyboardInput);
         }
 
         void OpenAppHub()
@@ -205,6 +255,7 @@ namespace CardboardXR.Demos
                 Destroy(m_InputRoot);
                 m_InputRoot = null;
             }
+            InputHub.LocalKeyboardOwned = false;
             if (Instance == this)
             {
                 Instance = null;

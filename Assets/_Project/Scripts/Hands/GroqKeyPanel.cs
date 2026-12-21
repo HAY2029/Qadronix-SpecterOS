@@ -33,6 +33,7 @@ namespace CardboardXR.Hands
         TMP_Text m_StatusText;
         bool m_IsVisible;
         bool m_Subscribed;
+        float m_LastSubmitTime = float.NegativeInfinity;
 
         public bool IsVisible => m_IsVisible;
         public TMP_InputField KeyInput => m_Input;
@@ -248,6 +249,9 @@ namespace CardboardXR.Hands
         {
             if (m_Input == null)
                 return;
+            // TMP's onSubmit and AirKeyboard's KEY ENTER can both fire for one Enter press.
+            if (!SpatialStability.ConsumeSubmit(ref m_LastSubmitTime, Time.unscaledTime))
+                return;
             var key = (m_Input.text ?? string.Empty).Trim();
             if (string.IsNullOrEmpty(key))
             {
@@ -346,7 +350,8 @@ namespace CardboardXR.Hands
                 flatForward = Vector3.forward;
             flatForward.Normalize();
             var yawRotation = Quaternion.LookRotation(flatForward, Vector3.up);
-            var position = m_Head.position + yawRotation * new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance);
+            var offset = SpatialStability.ClampHeadOffset(new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance));
+            var position = m_Head.position + yawRotation * offset;
             m_Surface.SetPositionAndRotation(position, yawRotation);
         }
     }

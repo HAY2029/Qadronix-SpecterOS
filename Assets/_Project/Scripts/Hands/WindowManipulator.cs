@@ -9,6 +9,12 @@ namespace CardboardXR.Hands
     /// <summary>Lets the tracked hand move and scale a world space AR window with a held pinch.</summary>
     public class WindowManipulator : MonoBehaviour, IPinchHandler
     {
+        // Drag smoothing (One Euro) and bounds, so a dragged window neither jitters nor leaves reach.
+        const float k_DragMinCutoff = 1.5f;
+        const float k_DragBeta = 8f;
+        const float k_SettleRate = 12f;
+        const float k_SettleNear = 0.001f;
+
         [SerializeField] RectTransform m_Window;
         [SerializeField] HandTracker m_Tracker;
         [Tooltip("Minimum and maximum scale relative to the window's scale when this pinch begins.")]
@@ -23,6 +29,7 @@ namespace CardboardXR.Hands
         [SerializeField, Min(0.5f)] float m_FarDistance = 2.4f;
         [SerializeField, Min(0.05f)] float m_SnapDuration = 0.2f;
 
+        readonly OneEuroFilter m_DragFilter = new(k_DragMinCutoff, k_DragBeta);
         Vector3 m_StartPinchPoint;
         Vector3 m_StartPosition;
         Vector3 m_StartScale;
@@ -32,6 +39,9 @@ namespace CardboardXR.Hands
         float m_LastLoggedScale = 1f;
         bool m_Dragging;
         Coroutine m_SnapTransition;
+        bool m_Settling;
+        Vector3 m_SettleTarget;
+        Quaternion m_SettleRotation;
 
         public bool IsDragging => m_Dragging;
         public event System.Action DragStarted;
@@ -66,7 +76,10 @@ namespace CardboardXR.Hands
             var right = m_StartRotation * Vector3.right;
             var up = m_StartRotation * Vector3.up;
             var normal = m_StartRotation * Vector3.forward;
-            m_Window.position = m_StartPosition + right * Vector3.Dot(delta, right) + up * Vector3.Dot(delta, up);
+            var target = m_StartPosition + right * Vector3.Dot(delta, right) + up * Vector3.Dot(delta, up);
+            target = ClampToHead(target);
+            // One Euro filter on the drag position: still hand holds steady, a fast move keeps up.
+            m_Window.position = m_DragFilter.Filter(target, Time.unscaledTimeAsDouble);
 
             var depth = Vector3.Dot(delta, normal);
             var scale = Mathf.Clamp(m_StartScaleFactor * Mathf.Exp(depth * m_DepthScaleSensitivity), m_MinScale,
@@ -79,6 +92,20 @@ namespace CardboardXR.Hands
             }
         }
 
+        void LateUpdate()
+        {
+            if (!m_Settling || m_Dragging || m_Window == null)
+                return;
+            var dt = Time.unscaledDeltaTime;
+            m_Window.position = SpatialStability.SmoothToward(m_Window.position, m_SettleTarget, k_SettleRate, dt);
+            m_Window.rotation = Quaternion.Slerp(m_Window.rotation, m_SettleRotation, SpatialStability.SmoothAlpha(k_SettleRate, dt));
+            if ((m_Window.position - m_SettleTarget).sqrMagnitude <= k_SettleNear * k_SettleNear)
+            {
+                m_Window.SetPositionAndRotation(m_SettleTarget, m_SettleRotation);
+                m_Settling = false;
+            }
+        }
+
         public bool TryBeginPinch(GameObject gazeTarget, PinchSource source)
         {
             if (source != PinchSource.Hand || m_Window == null || m_Tracker == null || !m_Tracker.IsTracking ||
@@ -86,11 +113,13 @@ namespace CardboardXR.Hands
                 return false;
 
             StopSnapTransition();
+            m_Settling = false;
             m_StartPinchPoint = m_Tracker.PinchPoint;
             m_StartPosition = m_Window.position;
             m_StartScale = m_Window.localScale;
             m_StartScaleFactor = m_ReferenceScale.x != 0f ? m_StartScale.x / m_ReferenceScale.x : 1f;
             m_StartRotation = m_Window.rotation;
+            m_DragFilter.Reset();
             m_LastLoggedScale = 1f;
             m_Dragging = true;
             DragStarted?.Invoke();
@@ -122,6 +151,19 @@ namespace CardboardXR.Hands
         {
             StopSnapTransition();
             m_Dragging = false;
+            m_Settling = false;
+        }
+
+        /// <summary>Starts a smooth move of the window to a pose (used by Recenter), without a jump.</summary>
+        public void SmoothTo(Vector3 position, Quaternion rotation)
+        {
+            if (m_Window == null || !IsFinite(position))
+                return;
+            StopSnapTransition();
+            m_Dragging = false;
+            m_SettleTarget = position;
+            m_SettleRotation = rotation;
+            m_Settling = true;
         }
 
         /// <summary>Sets the window scale relative to its scale when this component initialized.</summary>
@@ -130,6 +172,7 @@ namespace CardboardXR.Hands
             if (m_Window == null || float.IsNaN(factor) || float.IsInfinity(factor))
                 return;
             StopSnapTransition();
+            m_Settling = false;
             var scale = Mathf.Clamp(factor, m_MinScale, Mathf.Max(m_MinScale, m_MaxScale));
             m_Window.localScale = m_ReferenceScale * scale;
             Debug.Log($"[Window] Scale set to {scale:F2}x");
@@ -141,7 +184,8 @@ namespace CardboardXR.Hands
             if (m_Window == null || !IsFinite(worldOffsetMeters))
                 return;
             StopSnapTransition();
-            m_Window.position += worldOffsetMeters;
+            m_Settling = false;
+            m_Window.position = ClampToHead(m_Window.position + worldOffsetMeters);
             Debug.Log($"[Window] Moved to {m_Window.position}");
         }
 
@@ -152,6 +196,7 @@ namespace CardboardXR.Hands
                 return;
             StopSnapTransition();
             m_Dragging = false;
+            m_Settling = false;
             m_Window.SetPositionAndRotation(position, rotation);
             Debug.Log("[Window] Recentered in front of the user");
         }
@@ -163,8 +208,19 @@ namespace CardboardXR.Hands
                 return;
             StopSnapTransition();
             m_Dragging = false;
+            m_Settling = false;
             m_SnapTransition = StartCoroutine(SmoothSnap(position, rotation));
             Debug.Log($"[Window] Snapping to {snapPosition}");
+        }
+
+        // Keeps a window between 0.5 m and 3 m from the head, in front of it, at a comfortable height.
+        Vector3 ClampToHead(Vector3 worldPosition)
+        {
+            if (m_Head == null)
+                return worldPosition;
+            var local = m_Head.InverseTransformPoint(worldPosition);
+            var clamped = SpatialStability.ClampHeadOffset(local);
+            return m_Head.TransformPoint(clamped);
         }
 
         bool TryGetSnapTarget(WindowSnapPosition snapPosition, out Vector3 position, out Quaternion rotation)
@@ -191,7 +247,8 @@ namespace CardboardXR.Hands
                 WindowSnapPosition.Right => sideOffset,
                 _ => 0f,
             };
-            position = m_Head.TransformPoint(new Vector3(side, 0f, distance));
+            var local = SpatialStability.ClampHeadOffset(new Vector3(side, 0f, distance));
+            position = m_Head.TransformPoint(local);
             rotation = m_Head.rotation;
             return true;
         }

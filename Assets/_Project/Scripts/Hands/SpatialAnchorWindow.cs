@@ -21,6 +21,9 @@ namespace CardboardXR.Hands
         public const string StatusFallbackNoAr = "HUD Fallback (No AR)";
 
         const float k_LostTrackingGraceSeconds = 2f;
+        const float k_RecoverSmoothTime = 0.25f;
+        const float k_RecoverRate = 10f;
+        const float k_RecoverSettle = 0.001f;
 
         [SerializeField] HeadPoseFusion m_Fusion;
         [SerializeField] ARAnchorManager m_AnchorManager;
@@ -32,6 +35,11 @@ namespace CardboardXR.Hands
         bool m_PendingAnchor;
         float m_LostTrackingSince = -1f;
         string m_AnchorStatus = StatusFloating;
+        // Local pose on the anchor, kept so a recovered anchor can ease the window back without a jump.
+        Vector3 m_PinLocalPosition;
+        Quaternion m_PinLocalRotation = Quaternion.identity;
+        bool m_Recovering;
+        Vector3 m_RecoverVelocity;
 
         public bool IsAnchored => m_Anchor != null && GetTrackingState(m_Anchor) != TrackingState.None;
         public bool IsTrackingLimited => m_Anchor != null && GetTrackingState(m_Anchor) == TrackingState.Limited;
@@ -86,7 +94,15 @@ namespace CardboardXR.Hands
             {
                 m_LostTrackingSince = -1f;
                 if (m_AnchorStatus != StatusAnchored)
+                {
+                    // The anchor may have jumped while it was limited: ease the window to its pose.
+                    if (m_AnchorStatus == StatusLimited)
+                    {
+                        m_Recovering = true;
+                        m_RecoverVelocity = Vector3.zero;
+                    }
                     SetStatus(true, StatusAnchored);
+                }
                 return;
             }
 
@@ -111,6 +127,27 @@ namespace CardboardXR.Hands
 #else
             Unpin(StatusFallback);
 #endif
+        }
+
+        void LateUpdate()
+        {
+            if (!m_Recovering || m_Window == null || m_Anchor == null || m_Window.parent != m_Anchor.transform)
+            {
+                m_Recovering = false;
+                return;
+            }
+            var dt = Time.unscaledDeltaTime;
+            var anchor = m_Anchor.transform;
+            var targetPosition = anchor.TransformPoint(m_PinLocalPosition);
+            var targetRotation = anchor.rotation * m_PinLocalRotation;
+            m_Window.position = Vector3.SmoothDamp(m_Window.position, targetPosition, ref m_RecoverVelocity,
+                k_RecoverSmoothTime, Mathf.Infinity, dt);
+            m_Window.rotation = Quaternion.Slerp(m_Window.rotation, targetRotation, SpatialStability.SmoothAlpha(k_RecoverRate, dt));
+            if ((m_Window.position - targetPosition).sqrMagnitude <= k_RecoverSettle * k_RecoverSettle)
+            {
+                m_Window.SetPositionAndRotation(targetPosition, targetRotation);
+                m_Recovering = false;
+            }
         }
 
         void OnDestroy()
@@ -170,6 +207,9 @@ namespace CardboardXR.Hands
                 ReleaseAnchorOnly();
                 m_Anchor = result.value;
                 m_Window.SetParent(m_Anchor.transform, worldPositionStays: true);
+                m_PinLocalPosition = m_Window.localPosition;
+                m_PinLocalRotation = m_Window.localRotation;
+                m_Recovering = false;
                 m_PendingAnchor = false;
                 var initialState = m_Anchor.trackingState == TrackingState.Limited ? StatusLimited : StatusAnchored;
                 SetStatus(true, initialState);
@@ -197,6 +237,8 @@ namespace CardboardXR.Hands
         {
             m_PendingAnchor = false;
             m_LostTrackingSince = -1f;
+            m_Recovering = false;
+            m_RecoverVelocity = Vector3.zero;
             RestoreParent();
             ReleaseAnchorOnly();
             SetStatus(false, reason);

@@ -22,33 +22,6 @@ namespace CardboardXR.Hands
         Completed,
     }
 
-    /// <summary>Lightweight snapshot describing the active layered XR system state.</summary>
-    public readonly struct SystemLayerSnapshot
-    {
-        public readonly bool PassthroughActive;
-        public readonly bool StereoActive;
-        public readonly SpatialTrackingFallback TrackingFallback;
-        public readonly bool HandTrackingActive;
-        public readonly VoicePipelineStage VoiceStage;
-        public readonly bool BrowserAnchored;
-
-        public SystemLayerSnapshot(
-            bool passthroughActive,
-            bool stereoActive,
-            SpatialTrackingFallback trackingFallback,
-            bool handTrackingActive,
-            VoicePipelineStage voiceStage,
-            bool browserAnchored)
-        {
-            PassthroughActive = passthroughActive;
-            StereoActive = stereoActive;
-            TrackingFallback = trackingFallback;
-            HandTrackingActive = handTrackingActive;
-            VoiceStage = voiceStage;
-            BrowserAnchored = browserAnchored;
-        }
-    }
-
     /// <summary>Pure helper functions for spatial tracking fallback, voice pipeline states, and browser URLs.</summary>
     public static class SpatialPipelineState
     {

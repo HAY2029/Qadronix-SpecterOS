@@ -99,6 +99,7 @@ namespace CardboardXR.Hands
         int m_CaretIndex;
         int m_SelectedSnippetIndex = -1;
         int m_RequestSequence;
+        float m_LastSubmitTime = float.NegativeInfinity;
 
         enum BrowserLoadState { Idle, Loading, Loaded, Error }
         enum CardAction { None, Navigate, TogglePin, OpenExternal }
@@ -198,7 +199,7 @@ namespace CardboardXR.Hands
             if (m_Anchor != null && m_Anchor.IsAnchored)
                 m_Anchor.Unpin(SpatialAnchorWindow.StatusFloating);
             m_Window?.StopActiveTransition();
-            PositionRelativeToHead(yawOffsetDegrees);
+            PositionRelativeToHead(yawOffsetDegrees, smooth: true);
         }
 
         public void NavigateHome()
@@ -275,6 +276,9 @@ namespace CardboardXR.Hands
         public void SubmitUrlBar()
         {
             if (m_UrlInput == null)
+                return;
+            // TMP's onSubmit and AirKeyboard's KEY ENTER can both fire for one Enter press.
+            if (!SpatialStability.ConsumeSubmit(ref m_LastSubmitTime, Time.unscaledTime))
                 return;
             SetInputFocus(false);
             NavigateTo(m_UrlInput.text);
@@ -1009,10 +1013,10 @@ namespace CardboardXR.Hands
             PositionRelativeToHead(yawOffsetDegrees);
         }
 
-        void PositionRelativeToHead(float yawOffsetDegrees)
+        void PositionRelativeToHead(float yawOffsetDegrees, bool smooth = false)
         {
-            if (m_Head == null && FindAnyObjectByType<HeadPoseFusion>() is { } head)
-                m_Head = head.transform;
+            if (m_Head == null)
+                ResolveReferences();
             if (m_Head == null || m_Surface == null)
                 return;
 
@@ -1021,8 +1025,12 @@ namespace CardboardXR.Hands
                 flatForward = Vector3.forward;
             flatForward.Normalize();
             var yawRotation = Quaternion.LookRotation(flatForward, Vector3.up) * Quaternion.Euler(0f, yawOffsetDegrees, 0f);
-            var pos = m_Head.position + yawRotation * new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance);
-            m_Surface.SetPositionAndRotation(pos, yawRotation);
+            var offset = SpatialStability.ClampHeadOffset(new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance));
+            var pos = m_Head.position + yawRotation * offset;
+            if (smooth && m_Window != null)
+                m_Window.SmoothTo(pos, yawRotation);
+            else
+                m_Surface.SetPositionAndRotation(pos, yawRotation);
         }
 
         static string ExtractHtmlTitle(string html)

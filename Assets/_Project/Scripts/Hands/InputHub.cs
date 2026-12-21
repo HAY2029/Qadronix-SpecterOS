@@ -16,9 +16,18 @@ namespace CardboardXR.Hands
         static Func<bool> s_ToggleDragLock;
         static bool s_HasPendingControlRequest;
         static bool s_PendingControlEnabled;
+        static bool s_RemoteControlEnabled;
+
+        /// <summary>
+        /// True while a local text field (HUD, browser URL bar or the AI key panel) or a remote desktop
+        /// owns the keyboard. Set by CoreServices. Keeps AirKeyboard commands from reaching the remote
+        /// desktop while the user types in a spatial window.
+        /// </summary>
+        public static bool LocalKeyboardOwned { get; set; }
 
         public static InputHub Instance { get; private set; }
         public static bool RemoteControlRegistered => s_RemoteOwner != null;
+        public static bool RemoteControlEnabled => s_RemoteControlEnabled && s_RemoteOwner != null;
 
         void Awake()
         {
@@ -77,6 +86,7 @@ namespace CardboardXR.Hands
             s_ToggleDragLock = toggleDrag;
             if (s_HasPendingControlRequest)
             {
+                s_RemoteControlEnabled = s_PendingControlEnabled;
                 s_SetRemoteControl?.Invoke(s_PendingControlEnabled);
                 s_HasPendingControlRequest = false;
             }
@@ -90,6 +100,7 @@ namespace CardboardXR.Hands
             s_SendRemote = null;
             s_SetRemoteControl = null;
             s_ToggleDragLock = null;
+            s_RemoteControlEnabled = false;
         }
 
         public static void RequestRemoteControl(bool enabled)
@@ -100,6 +111,7 @@ namespace CardboardXR.Hands
                 s_PendingControlEnabled = enabled;
                 return;
             }
+            s_RemoteControlEnabled = enabled;
             s_SetRemoteControl.Invoke(enabled);
         }
 
@@ -114,17 +126,24 @@ namespace CardboardXR.Hands
 
         void OnTap()
         {
+            if (!RemoteControlEnabled)
+                return;
             Debug.Log("[Input] Touchpad tap");
             SendRemoteCommand("CLICK_LEFT");
         }
 
         void OnDrag(Vector2 position)
         {
+            if (!RemoteControlEnabled)
+                return;
             SendRemoteCommand(string.Format(System.Globalization.CultureInfo.InvariantCulture, "MOUSE_MOVE {0:F4} {1:F4}", position.x, 1f - position.y));
         }
 
         void OnKeyboardCommand(string command)
         {
+            // While a spatial text field owns the keyboard, or remote control is off, the command stays local.
+            if (LocalKeyboardOwned || !RemoteControlEnabled)
+                return;
             SendRemoteCommand(command);
         }
     }

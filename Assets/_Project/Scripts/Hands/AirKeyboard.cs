@@ -249,7 +249,8 @@ namespace CardboardXR.Hands
                 flatForward = Vector3.forward;
             flatForward.Normalize();
             var yawRotation = Quaternion.LookRotation(flatForward, Vector3.up);
-            var position = m_Head.position + yawRotation * new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance);
+            var offset = SpatialStability.ClampHeadOffset(new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance));
+            var position = m_Head.position + yawRotation * offset;
             var lookDirection = position - m_Head.position;
             var rotation = lookDirection.sqrMagnitude > 1e-4f
                 ? Quaternion.LookRotation(lookDirection.normalized, Vector3.up)

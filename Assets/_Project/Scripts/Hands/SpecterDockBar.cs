@@ -190,6 +190,13 @@ namespace CardboardXR.Hands
             RefreshStates(force: true);
         }
 
+        // Reads the saved background mode instead of BackgroundModeController.CurrentMode, which is
+        // only filled when that component's Start finishes.
+        bool PassthroughActive() =>
+            SpatialStability.IsPassthroughActive(m_Passthrough,
+                PlayerPrefs.HasKey(SpatialStability.BackgroundModePrefsKey),
+                PlayerPrefs.GetInt(SpatialStability.BackgroundModePrefsKey, (int)BackgroundMode.Virtual));
+
         public void ToggleViewMode()
         {
             if (m_Passthrough != null)
@@ -198,9 +205,7 @@ namespace CardboardXR.Hands
             }
             else if (m_Background != null)
             {
-                var next = m_Background.CurrentMode == BackgroundMode.Passthrough
-                    ? BackgroundMode.Virtual
-                    : BackgroundMode.Passthrough;
+                var next = PassthroughActive() ? BackgroundMode.Virtual : BackgroundMode.Passthrough;
                 m_Background.SetMode(next);
             }
             RefreshStates(force: true);
@@ -421,9 +426,7 @@ namespace CardboardXR.Hands
             var voiceStage = m_Hud != null ? m_Hud.CurrentVoiceStage
                 : SpatialPipelineState.ResolveVoiceStage(m_AICommands != null ? m_AICommands.Status : "Ready", isListening, false);
             var canCancel = isListening || isProcessing || voiceStage == VoicePipelineStage.Processing;
-            var passthroughOn = m_Passthrough != null
-                ? m_Passthrough.IsOn
-                : (m_Background != null && m_Background.CurrentMode == BackgroundMode.Passthrough);
+            var passthroughOn = PassthroughActive();
             var isMono = m_Rig != null && m_Rig.IsMono;
             var browserVisible = m_Browser != null && m_Browser.IsVisible;
             var hudVisible = m_Hud != null && m_Hud.IsVisible;
@@ -558,7 +561,8 @@ namespace CardboardXR.Hands
             if (m_Surface == null)
                 return;
             var yawRotation = Quaternion.Euler(0f, m_DockYaw, 0f);
-            var position = m_Center + yawRotation * new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance);
+            var offset = SpatialStability.ClampHeadOffset(new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance));
+            var position = m_Center + yawRotation * offset;
             m_Surface.SetPositionAndRotation(position, yawRotation);
         }
     }
