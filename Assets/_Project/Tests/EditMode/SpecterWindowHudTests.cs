@@ -52,6 +52,18 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void AIStatusClassifiesProcessingIdleErrorAndResponseStates()
+        {
+            Assert.AreEqual(("جاري المعالجة...", true, false), SpecterWindowHud.ClassifyAIStatus("Thinking..."));
+            Assert.AreEqual(("Listening...", false, false), SpecterWindowHud.ClassifyAIStatus("Listening..."));
+            Assert.AreEqual(("Transcription failed", false, false), SpecterWindowHud.ClassifyAIStatus("Transcription failed"));
+            Assert.AreEqual(("Groq key missing", false, false), SpecterWindowHud.ClassifyAIStatus("Groq key missing"));
+            Assert.AreEqual(("No microphone", false, false), SpecterWindowHud.ClassifyAIStatus("No microphone"));
+            Assert.AreEqual(("Window resize applied for factor 1.50", false, true),
+                SpecterWindowHud.ClassifyAIStatus("Window resize applied for factor 1.50"));
+        }
+
+        [Test]
         public void SearchFieldClearsAndHandlesNullInputSafely()
         {
             var go = new GameObject("HUD Input Test");

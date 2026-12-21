@@ -63,7 +63,9 @@ namespace CardboardXR.Hands
         bool m_HasResponse;
         bool m_SkipNextKeyChar;
         bool m_Subscribed;
+        bool m_SuppressCaretSync;
         int m_CaretIndex;
+        int m_CommandSequence;
 
         public RectTransform Surface => m_Surface;
         public TMP_InputField SearchInput => m_SearchInput;
@@ -105,7 +107,9 @@ namespace CardboardXR.Hands
         {
             if (m_SearchInput == null)
                 return;
+            m_SuppressCaretSync = true;
             m_SearchInput.text = string.Empty;
+            m_SuppressCaretSync = false;
             m_CaretIndex = 0;
             SyncCaret();
         }
@@ -174,9 +178,13 @@ namespace CardboardXR.Hands
             if (m_Head == null && FindAnyObjectByType<HeadPoseFusion>() is { } head)
                 m_Head = head.transform;
             if (m_Keyboard == null)
-                m_Keyboard = GetComponent<AirKeyboard>() ?? FindAnyObjectByType<AirKeyboard>();
+                m_Keyboard = GetComponent<AirKeyboard>();
+            if (m_Keyboard == null)
+                m_Keyboard = FindAnyObjectByType<AirKeyboard>();
             if (m_AICommands == null)
-                m_AICommands = GetComponent<AICommandController>() ?? FindAnyObjectByType<AICommandController>();
+                m_AICommands = GetComponent<AICommandController>();
+            if (m_AICommands == null)
+                m_AICommands = FindAnyObjectByType<AICommandController>();
         }
 
         void Subscribe()
@@ -294,6 +302,9 @@ namespace CardboardXR.Hands
             var rootRect = (RectTransform)root.transform;
             rootRect.anchoredPosition = position;
             rootRect.sizeDelta = size;
+            var hitTarget = root.AddComponent<Image>();
+            hitTarget.color = Color.clear;
+            hitTarget.raycastTarget = true;
 
             var viewportGo = new GameObject("Viewport", typeof(RectTransform), typeof(RectMask2D));
             viewportGo.transform.SetParent(rootRect, false);
@@ -311,6 +322,7 @@ namespace CardboardXR.Hands
             var text = NewInputText("Text", viewport, font, string.Empty, M3Theme.OnSurface, FontStyles.Normal);
 
             var input = root.AddComponent<TMP_InputField>();
+            input.targetGraphic = hitTarget;
             input.textViewport = viewport;
             input.textComponent = text;
             input.placeholder = placeholder;
@@ -324,6 +336,7 @@ namespace CardboardXR.Hands
             input.caretColor = M3Theme.Primary;
             input.selectionColor = M3Theme.WithAlpha(M3Theme.Primary, 0.35f);
             input.transition = Selectable.Transition.None;
+            input.onValueChanged.AddListener(HandleInputValueChanged);
             input.onSubmit.AddListener(_ => SubmitCurrentCommand());
             return input;
         }
@@ -450,6 +463,14 @@ namespace CardboardXR.Hands
                 InsertCharacter(character);
         }
 
+        void HandleInputValueChanged(string value)
+        {
+            if (m_SuppressCaretSync || m_SearchInput == null)
+                return;
+            var length = value != null ? value.Length : 0;
+            m_CaretIndex = Mathf.Clamp(m_SearchInput.caretPosition, 0, length);
+        }
+
         void InsertCharacter(char character)
         {
             if (m_SearchInput == null)
@@ -458,7 +479,9 @@ namespace CardboardXR.Hands
             if (m_SearchInput.characterLimit > 0 && current.Length >= m_SearchInput.characterLimit)
                 return;
             m_CaretIndex = Mathf.Clamp(m_CaretIndex, 0, current.Length);
+            m_SuppressCaretSync = true;
             m_SearchInput.text = current.Insert(m_CaretIndex, character.ToString());
+            m_SuppressCaretSync = false;
             m_CaretIndex++;
             SyncCaret();
         }
@@ -471,7 +494,9 @@ namespace CardboardXR.Hands
             m_CaretIndex = Mathf.Clamp(m_CaretIndex, 0, current.Length);
             if (m_CaretIndex <= 0)
                 return;
+            m_SuppressCaretSync = true;
             m_SearchInput.text = current.Remove(m_CaretIndex - 1, 1);
+            m_SuppressCaretSync = false;
             m_CaretIndex--;
             SyncCaret();
         }
@@ -505,13 +530,14 @@ namespace CardboardXR.Hands
                 return;
             }
 
+            var sequence = ++m_CommandSequence;
             var processingLabel = string.IsNullOrEmpty(m_ProcessingText) ? k_DefaultProcessingText : m_ProcessingText;
             SetStatusText(processingLabel, isProcessing: true, isResponse: false);
 
             try
             {
                 var response = await m_AICommands.ProcessCommand(command);
-                if (this == null)
+                if (this == null || sequence != m_CommandSequence)
                     return;
                 SetStatusText(string.IsNullOrWhiteSpace(response) ? "Done" : response,
                     isProcessing: false, isResponse: true);
@@ -519,7 +545,7 @@ namespace CardboardXR.Hands
             catch (Exception e)
             {
                 Debug.LogWarning($"[HUD] Failed to process command: {e.Message}");
-                if (this == null)
+                if (this == null || sequence != m_CommandSequence)
                     return;
                 SetStatusText("Command failed; check the AI log for details",
                     isProcessing: false, isResponse: false);
@@ -528,21 +554,33 @@ namespace CardboardXR.Hands
 
         void HandleAIStatusChanged(string status)
         {
-            if (status == "Thinking...")
-            {
-                var processingLabel = string.IsNullOrEmpty(m_ProcessingText) ? k_DefaultProcessingText : m_ProcessingText;
-                SetStatusText(processingLabel, isProcessing: true, isResponse: false);
-            }
-            else if (status == "Listening...")
-            {
-                SetStatusText("Listening...", isProcessing: false, isResponse: false);
-            }
-            else
-            {
-                SetStatusText(status, isProcessing: false, isResponse: true);
-            }
+            var processingLabel = string.IsNullOrEmpty(m_ProcessingText) ? k_DefaultProcessingText : m_ProcessingText;
+            var (text, isProcessing, isResponse) = ClassifyAIStatus(status, processingLabel);
+            SetStatusText(text, isProcessing: isProcessing, isResponse: isResponse);
             UpdateRecordingIndicator();
             UpdateControlStates();
+        }
+
+        public static (string text, bool isProcessing, bool isResponse) ClassifyAIStatus(
+            string status, string processingText = k_DefaultProcessingText)
+        {
+            if (status == "Thinking...")
+                return (string.IsNullOrEmpty(processingText) ? k_DefaultProcessingText : processingText, true, false);
+            if (status == "Listening...")
+                return ("Listening...", false, false);
+            if (IsErrorOrIdleStatus(status))
+                return (status, false, false);
+            return (status, false, true);
+        }
+
+        static bool IsErrorOrIdleStatus(string status)
+        {
+            if (string.IsNullOrWhiteSpace(status))
+                return true;
+            return status is "Ready" or "Not listening" or "No speech recorded" or "No speech recognized"
+                or "Groq key missing" or "Transcription failed" or "Voice command failed"
+                or "Microphone permission" or "Microphone permission denied"
+                or "No microphone" or "Microphone unavailable";
         }
 
         void RefreshClock()
