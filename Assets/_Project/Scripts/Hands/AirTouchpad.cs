@@ -10,9 +10,9 @@ namespace CardboardXR.Hands
 {
     /// <summary>
     /// Floating M3 touch surface driven by a held hand pinch. Moves a relative cursor (sensitivity,
-    /// simple acceleration, smoothing): tap = left click, fast double tap = double click, a long hold
-    /// followed by movement = drag (cursor movement; the DesktopStreamer protocol has no mouse-down/up
-    /// command yet, so a true press-and-hold drag needs new protocol commands). It also has a side
+    /// simple acceleration, smoothing): tap = left click, fast double tap = double click, movement past
+    /// the tap slop = real press-and-hold drag (MOUSE_DOWN once, cursor moves, MOUSE_UP on every exit
+    /// path). It also has a side
     /// scroll strip and a visible Right Click button, because one-hand pinch tracking cannot tell two
     /// fingers apart. When remote control is off, the cursor moves the in-AR gaze ray instead.
     /// </summary>
@@ -61,6 +61,7 @@ namespace CardboardXR.Hands
         Vector2 m_LastPoint;
         bool m_Pinching;
         bool m_Dragged;
+        bool m_MouseDownSent;
         bool m_ScrollDrag;
         bool m_IsVisible = true;
         float m_PinchStartedAt;
@@ -169,6 +170,10 @@ namespace CardboardXR.Hands
             UpdatePendingTap();
             UpdateRipple();
             UpdateScrollVisual(dt);
+            if (!InputHub.RemoteControlEnabled)
+                ReleaseMouseButton();
+            if (m_Pinching && (m_Tracker == null || !m_Tracker.IsTracking || m_Surface == null))
+                CancelPinch();
             if (m_Pinching && m_Tracker != null && m_Tracker.IsTracking && m_Surface != null)
             {
                 var local = LocalPoint();
@@ -190,6 +195,7 @@ namespace CardboardXR.Hands
                 }
                 else if (m_Dragged)
                 {
+                    PressMouseButton();
                     // Movement is relative (the delta of the hand), never the finger's absolute place.
                     var normalized = new Vector2(delta.x / area.x, delta.y / area.y);
                     var previous = m_Cursor;
@@ -247,6 +253,7 @@ namespace CardboardXR.Hands
             if (!m_Pinching)
                 return;
             m_Pinching = false;
+            ReleaseMouseButton();
             if (m_TouchDot != null)
                 m_TouchDot.gameObject.SetActive(false);
             var held = Time.unscaledTime - m_PinchStartedAt;
@@ -297,6 +304,36 @@ namespace CardboardXR.Hands
         }
 
         bool SendRemote(string command) => InputHub.RemoteControlEnabled && InputHub.SendRemoteCommand(command);
+
+        // Sends MOUSE_DOWN once per drag: later frames only move the cursor.
+        void PressMouseButton()
+        {
+            if (m_MouseDownSent || m_ScrollDrag || !InputHub.RemoteControlEnabled)
+                return;
+            m_MouseDownSent = SendRemote("MOUSE_DOWN");
+        }
+
+        // Always send MOUSE_UP if a press was sent, even after remote control turned off, so Windows
+        // never keeps the left button held. SendRemoteCommand is used directly to bypass the enabled check.
+        void ReleaseMouseButton()
+        {
+            if (!m_MouseDownSent)
+                return;
+            m_MouseDownSent = false;
+            InputHub.SendRemoteCommand("MOUSE_UP");
+        }
+
+        // Tracking loss or a hidden panel ends the gesture without a tap.
+        void CancelPinch()
+        {
+            ReleaseMouseButton();
+            m_Pinching = false;
+            m_Dragged = false;
+            m_ScrollDrag = false;
+            m_PendingTapAt = -1f;
+            if (m_TouchDot != null)
+                m_TouchDot.gameObject.SetActive(false);
+        }
 
         void SendCursor()
         {
@@ -389,6 +426,11 @@ namespace CardboardXR.Hands
             m_RayOverridden = true;
         }
 
+        void OnDisable()
+        {
+            ReleaseMouseButton();
+        }
+
         public void SetVisible(bool visible)
         {
             m_IsVisible = visible;
@@ -400,7 +442,10 @@ namespace CardboardXR.Hands
             }
             if (!visible)
             {
+                ReleaseMouseButton();
                 m_Pinching = false;
+                m_Dragged = false;
+                m_ScrollDrag = false;
                 m_PendingTapAt = -1f;
                 if (m_TouchDot != null)
                     m_TouchDot.gameObject.SetActive(false);
