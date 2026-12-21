@@ -41,6 +41,30 @@ namespace CardboardXR.Hands
                  "1.8 to 2.1 open.")]
         [SerializeField] float m_OpenRatio = 1f;
 
+        public const string PinchSensitivityPrefsKey = "CardboardXR.PinchSensitivity";
+        public const float DefaultPinchSensitivity = 1f;
+
+        /// <summary>
+        /// Scales the pinch start, release and open distances; 1.0 keeps the measured defaults
+        /// (5 cm to start, 7 cm to release, 9 cm fully open). Saved in PlayerPrefs so the user's
+        /// choice persists across launches.
+        /// </summary>
+        public static float PinchSensitivity
+        {
+            get => Mathf.Clamp(PlayerPrefs.GetFloat(PinchSensitivityPrefsKey, DefaultPinchSensitivity), 0.5f, 2f);
+            set
+            {
+                PlayerPrefs.SetFloat(PinchSensitivityPrefsKey, Mathf.Clamp(value, 0.5f, 2f));
+                PlayerPrefs.Save();
+            }
+        }
+
+        // Effective thresholds after PinchSensitivity is applied.
+        float m_CloseDistance;
+        float m_ReleaseDistanceScaled;
+        float m_OpenDistanceScaled;
+        float m_AppliedSensitivity = -1f;
+
         // Frames where the image gap read open while the fitting 3D shape held the pinch, for the
         // status line.
         int m_IgnoredOpens;
@@ -86,13 +110,13 @@ namespace CardboardXR.Hands
         // From 0 with the fingertips open to 1 once they pinch; 0 while there's no hand.
         public float PinchValue => !m_HasHand ? 0f
             : IsPinching ? 1f
-            : Mathf.InverseLerp(m_OpenDistance, m_PinchDistance, m_Tracker.PinchDistance);
+            : Mathf.InverseLerp(m_OpenDistanceScaled, m_CloseDistance, m_Tracker.PinchDistance);
 
         Transform TrackingSpace => m_TrackingSpace != null ? m_TrackingSpace : transform;
 
         void Awake()
         {
-            m_Pinch = new PinchDetector(m_PinchDistance, m_ReleaseDistance);
+            ApplySensitivity();
             SubsystemManager.GetSubsystemDescriptors(s_Descriptors);
             foreach (var descriptor in s_Descriptors)
             {
@@ -148,8 +172,22 @@ namespace CardboardXR.Hands
             m_Subsystem = null;
         }
 
+        // Rebuilds the pinch thresholds when the saved sensitivity changed.
+        void ApplySensitivity()
+        {
+            var sensitivity = PinchSensitivity;
+            if (Mathf.Abs(sensitivity - m_AppliedSensitivity) < 0.001f)
+                return;
+            m_AppliedSensitivity = sensitivity;
+            m_CloseDistance = m_PinchDistance * sensitivity;
+            m_ReleaseDistanceScaled = m_ReleaseDistance * sensitivity;
+            m_OpenDistanceScaled = m_OpenDistance * sensitivity;
+            m_Pinch = new PinchDetector(m_CloseDistance, m_ReleaseDistanceScaled);
+        }
+
         void Update()
         {
+            ApplySensitivity();
             if (!m_Tracker.IsTracking)
             {
                 if (m_HasHand)
@@ -202,7 +240,7 @@ namespace CardboardXR.Hands
                 m_OpenResults = 0;
                 if (!m_Tracker.ShapeFits)
                     return;
-                var wouldClose = m_Tracker.PinchDistance < m_PinchDistance;
+                var wouldClose = m_Tracker.PinchDistance < m_CloseDistance;
                 if (wouldClose && m_Turn.IsTurning)
                 {
                     if (!m_LoggedTurn)
@@ -220,7 +258,7 @@ namespace CardboardXR.Hands
 
             // Pinched: whether this result says the fingers have opened, by the 3D shape while it fits,
             // by the image's gap once it has collapsed.
-            var opens = m_Tracker.ShapeFits ? m_Tracker.PinchDistance > m_ReleaseDistance : m_Tracker.PinchRatio > m_OpenRatio;
+            var opens = m_Tracker.ShapeFits ? m_Tracker.PinchDistance > m_ReleaseDistanceScaled : m_Tracker.PinchRatio > m_OpenRatio;
             if (m_Tracker.ShapeFits && !opens && m_Tracker.PinchRatio > m_OpenRatio)
                 m_IgnoredOpens++;
             if (!opens)

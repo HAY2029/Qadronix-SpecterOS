@@ -41,8 +41,14 @@ namespace CardboardXR.UI
         [SerializeField] M3StateLayer m_StateLayer;
         [SerializeField] Color m_SwatchColor = Color.white;
 
+        const float k_FlashSeconds = 0.18f;
+        const float k_FlashScale = 0.08f;
+
         bool m_Applied;
         bool m_WasInteractable;
+        float m_FlashStartedAt = -1f;
+        Color m_PreFlashColor = Color.clear;
+        bool m_HasPreFlashColor;
 
         public Button Button => m_Button;
         public TMP_Text Label => m_Label;
@@ -103,10 +109,51 @@ namespace CardboardXR.UI
 
         void OnEnable() => Apply();
 
+        void OnDisable()
+        {
+            if (m_FlashStartedAt >= 0f)
+            {
+                m_FlashStartedAt = -1f;
+                m_HasPreFlashColor = false;
+                transform.localScale = Vector3.one;
+            }
+        }
+
         void Update()
         {
             if (m_Button != null && m_Button.interactable != m_WasInteractable)
                 Apply();
+            UpdateFlash();
+        }
+
+        /// <summary>Brief visual confirmation of a press: a small scale pop and a light tint.</summary>
+        public void Flash()
+        {
+            if (m_FlashStartedAt < 0f && !m_HasPreFlashColor)
+            {
+                m_PreFlashColor = m_Container != null ? m_Container.color : Color.clear;
+                m_HasPreFlashColor = true;
+            }
+            m_FlashStartedAt = Time.unscaledTime;
+        }
+
+        void UpdateFlash()
+        {
+            if (m_FlashStartedAt < 0f)
+                return;
+            var t = (Time.unscaledTime - m_FlashStartedAt) / k_FlashSeconds;
+            if (t >= 1f)
+            {
+                m_FlashStartedAt = -1f;
+                transform.localScale = Vector3.one;
+                Apply();
+                m_HasPreFlashColor = false;
+                return;
+            }
+            var pulse = Mathf.Sin(t * Mathf.PI);
+            transform.localScale = Vector3.one * (1f + k_FlashScale * pulse);
+            if (m_Container != null)
+                m_Container.color = Color.Lerp(m_PreFlashColor, M3Theme.Primary, 0.55f * pulse);
         }
 
         // The colors for the variant and state: container, outline (clear for none), and content.

@@ -19,6 +19,8 @@ namespace CardboardXR.Hands
         [SerializeField] Vector2 m_HeadOffset = new(0f, -0.34f);
         [SerializeField, Min(0.25f)] float m_Distance = 0.88f;
         [SerializeField, Min(1f)] float m_KeyWidth = 48f;
+        [Tooltip("Play a short click sound on each key press (rate-limited).")]
+        [SerializeField] bool m_ClickSound = true;
 
         RectTransform m_Surface;
         WindowManipulator m_Window;
@@ -135,8 +137,18 @@ namespace CardboardXR.Hands
 
         M3Button AddKey(RectTransform parent, string name, string label, float x, float y, float width, Action action)
         {
-            return M3.Button("Air Key " + name, parent, label, M3Button.Variant.Tonal, new Vector2(x, y),
+            var button = M3.Button("Air Key " + name, parent, label, M3Button.Variant.Tonal, new Vector2(x, y),
                 () => action(), width: width);
+            if (button != null && button.Button != null)
+            {
+                button.Button.onClick.AddListener(() =>
+                {
+                    button.Flash();
+                    if (m_ClickSound)
+                        ClickFeedback.Play();
+                });
+            }
+            return button;
         }
 
         void ToggleModifier(string id)

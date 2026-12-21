@@ -9,6 +9,8 @@ namespace CardboardXR.Hands
     {
         [SerializeField] AirTouchpad m_Touchpad;
         [SerializeField] AirKeyboard m_Keyboard;
+        [SerializeField] HandTracker m_Tracker;
+        readonly HandGestureDetector m_Gestures = new();
 
         static object s_RemoteOwner;
         static Func<string, bool> s_SendRemote;
@@ -36,6 +38,8 @@ namespace CardboardXR.Hands
                 m_Touchpad = GetComponent<AirTouchpad>() ?? FindAnyObjectByType<AirTouchpad>();
             if (m_Keyboard == null)
                 m_Keyboard = GetComponent<AirKeyboard>() ?? FindAnyObjectByType<AirKeyboard>();
+            if (m_Tracker == null)
+                m_Tracker = FindAnyObjectByType<HandTracker>();
             SetPanelsVisible(false);
             SessionLog.KeepTag("[Input]");
         }
@@ -56,6 +60,26 @@ namespace CardboardXR.Hands
         {
             if (Instance == this)
                 Instance = null;
+        }
+
+        void Update()
+        {
+            var tracking = m_Tracker != null && m_Tracker.isActiveAndEnabled && m_Tracker.IsTracking;
+            m_Gestures.Update(tracking ? m_Tracker.Joints : null, tracking, Time.unscaledDeltaTime);
+            // A fist hides or shows the air touchpad and keyboard together: a quick, reversible
+            // way to clear the view without touching the voice or dock state.
+            if (m_Gestures.FistStarted)
+                TogglePanels();
+            // Thumb + middle pinch sends a right click to Windows while remote control is on.
+            if (m_Gestures.ThumbMiddlePinchStarted && RemoteControlEnabled)
+                SendRemoteCommand("CLICK_RIGHT");
+        }
+
+        public void TogglePanels()
+        {
+            var anyVisible = (m_Touchpad != null && m_Touchpad.IsVisible) ||
+                             (m_Keyboard != null && m_Keyboard.IsVisible);
+            SetPanelsVisible(!anyVisible);
         }
 
         public void SetPanelsVisible(bool visible)

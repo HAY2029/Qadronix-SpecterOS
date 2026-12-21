@@ -36,6 +36,8 @@ namespace CardboardXR.Hands
         [SerializeField, Min(0.35f)] float m_Distance = 0.94f;
         [SerializeField] bool m_StartVisible = true;
         [SerializeField] bool m_LazyFollowHead = true;
+        [Tooltip("Play a short click sound on each dock or quick menu press (rate-limited).")]
+        [SerializeField] bool m_ClickSound = true;
 
         AICommandController m_AICommands;
         PassthroughController m_Passthrough;
@@ -360,6 +362,31 @@ namespace CardboardXR.Hands
             // Show/hide handle stays accessible even when the dock is hidden.
             m_DockToggleButton = M3.Button("Dock Handle", m_Surface, "Hide Dock", M3Button.Variant.Tonal,
                 new Vector2(0f, -164f), ToggleDockVisible, width: 152f);
+            WireClickFeedback();
+        }
+
+        // Adds the visual flash and optional click sound to every dock and quick menu button.
+        void WireClickFeedback()
+        {
+            foreach (var button in GetComponentsInChildren<M3Button>(true))
+            {
+                var target = button;
+                if (target.Button != null)
+                {
+                    target.Button.onClick.AddListener(() =>
+                    {
+                        target.Flash();
+                        if (m_ClickSound)
+                            ClickFeedback.Play();
+                    });
+                }
+            }
+            if (m_QuickCancelButton != null)
+                m_QuickCancelButton.onClick.AddListener(() =>
+                {
+                    if (m_ClickSound)
+                        ClickFeedback.Play();
+                });
         }
 
         void BuildQuickMenuHeader(RectTransform popFill)
