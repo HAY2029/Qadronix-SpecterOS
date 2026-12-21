@@ -99,17 +99,86 @@ jobs:
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             archive | tail -30
 
-      - name: Package .ipa
+      # The archive is built without any code signature, so every embedded framework ships unsigned.
+      # Sideloadly verifies signatures before re-signing and fails at 94% on unsigned frameworks
+      # (0xe8008001 ApplicationVerificationFailed on UnityRuntime.framework). This step copies the
+      # .app with ditto, strips any partial signature, checks each framework bundle, ad-hoc signs
+      # from the inside out, verifies, and zips with symlinks kept.
+      - name: Package .ipa (clean, re-signable)
+        shell: bash
         run: |
+          set -euo pipefail
+          APP=$(ls -d build/CardboardXR.xcarchive/Products/Applications/*.app | head -1)
+          test -n "${APP:-}" -a -d "$APP" || { echo "::error::No .app found in archive"; exit 1; }
+          echo "App bundle: $APP"
+
+          rm -rf Payload CardboardXR.ipa
           mkdir -p Payload
-          cp -R build/CardboardXR.xcarchive/Products/Applications/*.app Payload/
-          zip -qry iOS.ipa Payload
-          test -s iOS.ipa || { echo "::error::iOS.ipa was not created"; exit 1; }
+          ditto "$APP" "Payload/CardboardXR.app"
+
+          cd Payload/CardboardXR.app
+
+          # Remove any old or partial signature; the ad-hoc signing below replaces it.
+          find . -name "_CodeSignature" -type d -prune -exec rm -rf {} +
+          find . -name "CodeResources" -delete
+          rm -f embedded.mobileprovision
+
+          # Every framework must be a complete bundle: Info.plist plus a binary with its name.
+          test -d Frameworks || { echo "::error::Payload/CardboardXR.app/Frameworks is missing"; exit 1; }
+          failed=0
+          while IFS= read -r fw; do
+            name=$(basename "$fw" .framework)
+            if [ ! -f "$fw/Info.plist" ]; then
+              echo "::error::$fw is missing Info.plist"
+              failed=1
+            fi
+            if [ ! -f "$fw/$name" ]; then
+              echo "::error::$fw is missing its binary $name"
+              failed=1
+            fi
+          done < <(find Frameworks -name "*.framework" -type d)
+          test "$failed" -eq 0 || { echo "::error::Incomplete framework bundle(s); refusing to package"; exit 1; }
+
+          # Ad-hoc sign from the inside out: deepest frameworks first, then loose dylibs, then the app.
+          while IFS= read -r fw; do
+            echo "codesign $fw"
+            codesign --force --sign - --timestamp=none "$fw"
+          done < <(find Frameworks -name "*.framework" -type d | awk -F/ '{print NF" "$0}' | sort -rn | cut -d" " -f2-)
+          while IFS= read -r dylib; do
+            echo "codesign $dylib"
+            codesign --force --sign - --timestamp=none "$dylib"
+          done < <(find Frameworks -name "*.dylib" -type f)
+
+          cd ../..
+          echo "codesign Payload/CardboardXR.app"
+          codesign --force --sign - --timestamp=none Payload/CardboardXR.app
+          codesign --verify --deep --strict --verbose=2 Payload/CardboardXR.app
+
+          # Zip with -y so symlinks are stored as symlinks, not as copied files.
+          links_before=$(find Payload/CardboardXR.app -type l | wc -l | tr -d ' ')
+          zip -r -y -q CardboardXR.ipa Payload
+          test -s CardboardXR.ipa || { echo "::error::CardboardXR.ipa was not created"; exit 1; }
+
+          # Post-zip checks: UnityRuntime.framework must be complete in the archive listing,
+          # and symlinks must survive a round trip.
+          unzip -l CardboardXR.ipa | grep -E "Frameworks/UnityRuntime\.framework/Info\.plist" || {
+            echo "::error::UnityRuntime.framework/Info.plist not found in CardboardXR.ipa"; unzip -l CardboardXR.ipa | grep -i "\.framework/" | head -40; exit 1; }
+          TMP=$(mktemp -d)
+          unzip -q CardboardXR.ipa -d "$TMP"
+          links_after=$(find "$TMP/Payload/CardboardXR.app" -type l | wc -l | tr -d ' ')
+          echo "Symlinks in app before zip: $links_before, after unzip: $links_after"
+          find "$TMP/Payload/CardboardXR.app" -type l -print
+          rm -rf "$TMP"
+          test "$links_before" -eq "$links_after" || { echo "::error::zip changed the number of symlinks"; exit 1; }
+
+          echo "IPA size:"
+          ls -l CardboardXR.ipa
+          du -h CardboardXR.ipa
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: iOS-ipa
-          path: iOS.ipa
+          path: CardboardXR.ipa
           if-no-files-found: error
 
       # Adds the .ipa to the tag's release, creating it if missing. No body or generate_release_notes
@@ -118,4 +187,4 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
-          files: iOS.ipa
+          files: CardboardXR.ipa
