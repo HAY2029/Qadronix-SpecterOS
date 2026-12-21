@@ -26,6 +26,15 @@ namespace CardboardXR.Hands
             "Use send_shortcut with {\"shortcut\":\"alt+tab|win+d|ctrl+c|ctrl+v|alt+f4|esc\"}. " +
             "If the request does not clearly match an action, use unknown and an empty parameters object.";
         const int k_TimeoutSeconds = 30;
+        const string k_ModelsEndpoint = "https://api.groq.com/openai/v1/models";
+        const string k_ModelPrefsKey = "CardboardXR.GroqModel";
+        /// <summary>Models the AI / Voice settings page offers.</summary>
+        public static readonly string[] AvailableModels =
+        {
+            "openai/gpt-oss-20b",
+            "openai/gpt-oss-120b",
+            "llama-3.3-70b-versatile",
+        };
 
         [SerializeField] string m_Model = "openai/gpt-oss-20b";
         [SerializeField] string m_TranscriptionModel = "whisper-large-v3-turbo";
@@ -43,6 +52,60 @@ namespace CardboardXR.Hands
         public bool IsListening => m_IsRecording;
         /// <summary>True when a Groq key is available (environment, saved on device, or Inspector). The key itself is never exposed.</summary>
         public bool HasApiKey => GroqKeyStore.HasKey(m_ApiKey);
+
+        /// <summary>The model chosen in the AI / Voice settings page, or the Inspector default.</summary>
+        public string CurrentModel
+        {
+            get
+            {
+                var saved = PlayerPrefs.GetString(k_ModelPrefsKey, string.Empty);
+                if (!string.IsNullOrWhiteSpace(saved))
+                    return saved;
+                return string.IsNullOrWhiteSpace(m_Model) ? AvailableModels[0] : m_Model;
+            }
+        }
+
+        /// <summary>Stores the chosen model in PlayerPrefs for the next request.</summary>
+        public void SetModel(string model)
+        {
+            if (string.IsNullOrWhiteSpace(model))
+                return;
+            PlayerPrefs.SetString(k_ModelPrefsKey, model.Trim());
+            PlayerPrefs.Save();
+            Debug.Log("[AI] Model set to " + model.Trim());
+        }
+
+        /// <summary>
+        /// Checks the key and the network with a small GET request to the models endpoint. The key is
+        /// never returned, logged or shown.
+        /// </summary>
+        public async Task<string> TestConnectionAsync()
+        {
+            var key = GroqKeyStore.ResolveKey(m_ApiKey);
+            if (string.IsNullOrWhiteSpace(key))
+                return "No API key set";
+            try
+            {
+                using var request = UnityWebRequest.Get(k_ModelsEndpoint);
+                request.timeout = 10;
+                request.SetRequestHeader("Authorization", $"Bearer {key}");
+                await request.SendWebRequest();
+                if (request.result != UnityWebRequest.Result.Success)
+                {
+                    Debug.LogWarning($"[AI] Connection test failed ({request.responseCode})");
+                    return request.responseCode > 0
+                        ? $"Connection failed (HTTP {request.responseCode})"
+                        : "Connection failed (offline)";
+                }
+                Debug.Log("[AI] Connection test OK");
+                return "Connection OK";
+            }
+            catch (Exception)
+            {
+                Debug.LogWarning("[AI] Connection test error");
+                return "Connection test failed";
+            }
+        }
 
         /// <summary>Saves the Groq API key on the device in PlayerPrefs. Not encrypted; see GroqKeyStore. Never logs the key.</summary>
         public void SetApiKey(string key)
@@ -86,7 +149,7 @@ namespace CardboardXR.Hands
 
                 var payload = new ChatRequest
                 {
-                    model = string.IsNullOrWhiteSpace(m_Model) ? "openai/gpt-oss-20b" : m_Model,
+                    model = CurrentModel,
                     messages = new[]
                     {
                         new ChatMessage { role = "system", content = k_SystemPrompt },

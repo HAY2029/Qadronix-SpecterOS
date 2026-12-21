@@ -338,7 +338,7 @@ namespace CardboardXR.Hands
                 new Vector2(0f, -30f), RecenterAllWindows, "my_location", 184f);
             m_MuteButton = M3.Button("Quick Mute", popFill, "Mute Mic", M3Button.Variant.Outlined,
                 new Vector2(196f, -30f), ToggleMicMute, "stop", 184f);
-            m_AiKeyButton = M3.Button("Quick AI Key", popFill, "AI Key", M3Button.Variant.Tonal,
+            m_AiKeyButton = M3.Button("Quick AI Key", popFill, "AI / Voice", M3Button.Variant.Tonal,
                 new Vector2(-196f, -100f), ToggleAiKeyPanel, "edit", 184f);
             m_QuickMenuPanel.SetActive(false);
 
@@ -514,7 +514,7 @@ namespace CardboardXR.Hands
                 (force || !m_StatesInitialized || m_LastHasApiKey != hasApiKey))
             {
                 m_AiKeyButton.Selected = hasApiKey;
-                m_AiKeyButton.Text = hasApiKey ? "AI Key Set" : "AI Key";
+                m_AiKeyButton.Text = hasApiKey ? "AI Ready" : "AI / Voice";
             }
 
             m_LastListening = isListening;

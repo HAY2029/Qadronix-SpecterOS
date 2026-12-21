@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
 using CardboardXR.Interaction;
 using CardboardXR.Stereo;
 using CardboardXR.UI;
@@ -9,12 +11,13 @@ using UnityEngine.UI;
 namespace CardboardXR.Hands
 {
     /// <summary>
-    /// Small M3 panel that saves the Groq API key on the device (PlayerPrefs) while the user types it
-    /// with AirKeyboard. The field is masked (ContentType.Password). The key is never logged.
+    /// Small M3 "AI / Voice" settings panel: saves the Groq API key on the device (PlayerPrefs) while
+    /// the user types it with AirKeyboard. The field is masked (ContentType.Password). It also picks
+    /// the model and tests the connection without ever showing or logging the key.
     /// </summary>
     public class GroqKeyPanel : MonoBehaviour
     {
-        static readonly Vector2 k_CanvasSize = new(660f, 312f);
+        static readonly Vector2 k_CanvasSize = new(660f, 420f);
         static readonly Color k_BorderColor = new(0.82f, 0.74f, 1f, 0.26f);
         static readonly Color k_BodyColor = new(0.06f, 0.07f, 0.10f, 0.93f);
         static readonly Color k_FieldBorderColor = new(1f, 1f, 1f, 0.20f);
@@ -28,11 +31,14 @@ namespace CardboardXR.Hands
         [SerializeField] Vector2 m_HeadOffset = new(0f, 0.02f);
         [SerializeField, Min(0.4f)] float m_Distance = 1f;
 
+        readonly List<M3Button> m_ModelButtons = new();
         RectTransform m_Surface;
         TMP_InputField m_Input;
         TMP_Text m_StatusText;
+        TMP_Text m_HintText;
         bool m_IsVisible;
         bool m_Subscribed;
+        bool m_Testing;
         float m_LastSubmitTime = float.NegativeInfinity;
 
         public bool IsVisible => m_IsVisible;
@@ -48,6 +54,7 @@ namespace CardboardXR.Hands
             m_Keyboard = keyboard;
             m_AICommands = aiCommands;
             RefreshStatus();
+            RefreshModelButtons();
             if (isActiveAndEnabled)
                 Subscribe();
         }
@@ -122,15 +129,15 @@ namespace CardboardXR.Hands
             var body = M3.Surface("Panel Body", border.rectTransform, Vector2.zero,
                 new Vector2(k_CanvasSize.x - 4f, k_CanvasSize.y - 4f), k_BodyColor, M3Theme.k_ShapePanel - 1f).rectTransform;
 
-            var title = M3.Text("Title", body, "Groq API Key", M3Theme.Type.TitleMedium,
-                new Vector2(0f, 118f), new Vector2(580f, 30f), M3Theme.OnSurface, TextAlignmentOptions.Left);
+            var title = M3.Text("Title", body, "AI / Voice", M3Theme.Type.TitleMedium,
+                new Vector2(0f, 180f), new Vector2(580f, 30f), M3Theme.OnSurface, TextAlignmentOptions.Left);
             title.textWrappingMode = TextWrappingModes.NoWrap;
 
             m_StatusText = M3.Text("Key Status", body, "Key: Not set", M3Theme.Type.LabelLarge,
-                new Vector2(0f, 80f), new Vector2(580f, 24f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Left);
+                new Vector2(0f, 142f), new Vector2(580f, 24f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Left);
             m_StatusText.textWrappingMode = TextWrappingModes.NoWrap;
 
-            var fieldBorder = M3.Surface("Key Field Border", body, new Vector2(-22f, 26f),
+            var fieldBorder = M3.Surface("Key Field Border", body, new Vector2(-22f, 86f),
                 new Vector2(536f, 52f), k_FieldBorderColor, M3Theme.k_ShapeFull);
             var fieldFill = M3.Surface("Key Field Fill", fieldBorder.rectTransform, Vector2.zero,
                 new Vector2(532f, 48f), k_FieldFillColor, M3Theme.k_ShapeFull).rectTransform;
@@ -138,18 +145,38 @@ namespace CardboardXR.Hands
 
             // AirKeyboard has no underscore key; Groq keys start with one.
             M3.Button("Insert Underscore", body, "_", M3Button.Variant.Tonal,
-                new Vector2(276f, 26f), InsertUnderscore, width: 64f);
+                new Vector2(276f, 86f), InsertUnderscore, width: 64f);
 
             M3.Button("Save Key", body, "Save", M3Button.Variant.Filled,
-                new Vector2(-180f, -50f), SaveCurrentKey, "check", width: 156f);
+                new Vector2(-180f, 10f), SaveCurrentKey, "check", width: 156f);
             M3.Button("Clear Key", body, "Clear", M3Button.Variant.Outlined,
-                new Vector2(0f, -50f), ClearSavedKey, width: 156f);
+                new Vector2(0f, 10f), ClearSavedKey, width: 156f);
             M3.Button("Close Key Panel", body, "Close", M3Button.Variant.Text,
-                new Vector2(180f, -50f), Close, width: 156f);
+                new Vector2(180f, 10f), Close, width: 156f);
 
-            var hint = M3.Text("Hint", body, "Type the key with AirKeyboard. Enter saves, Esc closes.", M3Theme.Type.BodyMedium,
-                new Vector2(0f, -106f), new Vector2(580f, 24f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Left);
-            hint.textWrappingMode = TextWrappingModes.NoWrap;
+            var models = AICommandController.AvailableModels;
+            for (var i = 0; i < models.Length && i < 3; i++)
+            {
+                var model = models[i];
+                var button = M3.Button("Model " + model, body, ShortModelName(model), M3Button.Variant.Outlined,
+                    new Vector2(-196f + i * 196f, -58f), () => SelectModel(model), width: 184f);
+                m_ModelButtons.Add(button);
+            }
+
+            M3.Button("Test Connection", body, "Test Connection", M3Button.Variant.Tonal,
+                new Vector2(0f, -126f), TestConnection, width: 200f);
+
+            m_HintText = M3.Text("Hint", body, "Type the key with AirKeyboard. Enter saves, Esc closes.", M3Theme.Type.BodyMedium,
+                new Vector2(0f, -186f), new Vector2(600f, 22f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Left);
+            m_HintText.textWrappingMode = TextWrappingModes.NoWrap;
+        }
+
+        static string ShortModelName(string model)
+        {
+            if (string.IsNullOrEmpty(model))
+                return string.Empty;
+            var slash = model.LastIndexOf('/');
+            return slash >= 0 && slash < model.Length - 1 ? model.Substring(slash + 1) : model;
         }
 
         TMP_InputField CreateKeyInput(RectTransform parent, Vector2 position, Vector2 size)
@@ -233,6 +260,8 @@ namespace CardboardXR.Hands
                     if (m_Head == null)
                         ResolveReferences();
                     PositionRelativeToHead();
+                    RefreshStatus();
+                    RefreshModelButtons();
                 }
                 M3Fade.SetShown(m_Surface.gameObject, visible);
             }
@@ -274,10 +303,54 @@ namespace CardboardXR.Hands
             RefreshStatus();
         }
 
+        /// <summary>Checks the key and network through AICommandController. Never shows or logs the key.</summary>
+        public void TestConnection() => _ = TestConnectionAsync();
+
+        async Task TestConnectionAsync()
+        {
+            if (m_Testing)
+                return;
+            if (m_AICommands == null)
+            {
+                SetStatusMessage("AI controller unavailable", isError: true);
+                return;
+            }
+            m_Testing = true;
+            SetStatusMessage("Testing connection...", isError: false);
+            var result = await m_AICommands.TestConnectionAsync();
+            m_Testing = false;
+            if (this == null)
+                return;
+            SetStatusMessage(result, isError: result != "Connection OK", isSet: result == "Connection OK");
+        }
+
+        void SelectModel(string model)
+        {
+            if (m_AICommands == null)
+            {
+                SetStatusMessage("AI controller unavailable", isError: true);
+                return;
+            }
+            m_AICommands.SetModel(model);
+            RefreshModelButtons();
+            SetStatusMessage("Model: " + ShortModelName(model), isError: false, isSet: true);
+        }
+
         void RefreshStatus()
         {
             var hasKey = m_AICommands != null ? m_AICommands.HasApiKey : GroqKeyStore.HasKey(string.Empty);
             SetStatusMessage(hasKey ? "Key: Set" : "Key: Not set", isError: false, isSet: hasKey);
+        }
+
+        void RefreshModelButtons()
+        {
+            var current = m_AICommands != null ? m_AICommands.CurrentModel : string.Empty;
+            for (var i = 0; i < m_ModelButtons.Count && i < AICommandController.AvailableModels.Length; i++)
+                m_ModelButtons[i].Selected = AICommandController.AvailableModels[i] == current;
+            if (m_HintText != null)
+                m_HintText.text = string.IsNullOrEmpty(current)
+                    ? "Type the key with AirKeyboard. Enter saves, Esc closes."
+                    : "Model: " + current + "  |  Key stored in PlayerPrefs (not encrypted)";
         }
 
         void SetStatusMessage(string message, bool isError, bool isSet = false)

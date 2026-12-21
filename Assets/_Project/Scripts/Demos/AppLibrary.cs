@@ -28,8 +28,9 @@ namespace CardboardXR.Demos
         public const float k_CellWidth = 128f;
         // Kept short, so it sits at eye level with the settings panel close below it.
         public const float k_CellHeight = 124f;
-        const float k_IconSize = 72f;
-        const float k_IconRadius = 18f;
+        // Orion-like round icons: one large colored circle with the glyph in its middle.
+        const float k_CircleSize = 84f;
+        const float k_CircleIconSize = 44f;
         const float k_Gap = 8f;
         const float k_Padding = 16f;
         const float k_TaglineHeight = 28f;
@@ -310,11 +311,14 @@ namespace CardboardXR.Demos
             button.onClick.AddListener(() => Pick(entry));
             cell.gameObject.AddComponent<M3StateLayer>().Initialize(state, button, M3Theme.OnSurface);
 
-            var tile = M3.Surface("Icon Tile", cell, new Vector2(0f, 16f), new Vector2(k_IconSize, k_IconSize), tint, k_IconRadius);
-            M3.Icon("Icon", tile.rectTransform, icon, 40f, Vector2.zero, Color.white);
-            var name = M3.Text("Name", cell, title, M3Theme.Type.LabelLarge, new Vector2(0f, -36f), new Vector2(k_CellWidth - 8f, 20f));
+            var tile = M3.Surface("Icon Tile", cell, new Vector2(0f, 10f), new Vector2(k_CircleSize, k_CircleSize), tint,
+                M3Theme.k_ShapeFull);
+            M3.Surface("Icon Shade", tile.rectTransform, Vector2.zero, new Vector2(k_CircleSize, k_CircleSize),
+                new Color(0f, 0f, 0f, 0.12f), M3Theme.k_ShapeFull);
+            M3.Icon("Icon", tile.rectTransform, icon, k_CircleIconSize, Vector2.zero, Color.white);
+            var name = M3.Text("Name", cell, title, M3Theme.Type.LabelLarge, new Vector2(0f, -42f), new Vector2(k_CellWidth - 8f, 20f));
             name.textWrappingMode = TextWrappingModes.NoWrap;
-            var running = M3.Surface("Running", cell, new Vector2(0f, -53f), new Vector2(6f, 6f), M3Theme.Primary, M3Theme.k_ShapeFull)
+            var running = M3.Surface("Running", cell, new Vector2(0f, -57f), new Vector2(6f, 6f), M3Theme.Primary, M3Theme.k_ShapeFull)
                 .gameObject;
             running.SetActive(false);
             cell.gameObject.AddComponent<AppTileGaze>().Initialize(m_Tagline, string.IsNullOrEmpty(tagline) ? title : tagline, k_Prompt);
