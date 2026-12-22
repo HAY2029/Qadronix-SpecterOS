@@ -5,6 +5,8 @@ import math
 import os
 import secrets
 import time
+import urllib.parse
+import webbrowser
 
 
 _MODIFIERS = {"CTRL": 0x11, "ALT": 0x12, "SHIFT": 0x10, "WIN": 0x5B}
@@ -173,6 +175,15 @@ def parse_control_command(line):
             raise ValueError("unsupported key combination")
         return name, modifiers, key
 
+    if name == "OPEN_URL" and separator and payload:
+        url = payload.strip()
+        if len(url) > 512 or any(ord(c) < 0x20 or ord(c) == 0x7F or c == " " for c in url):
+            raise ValueError("OPEN_URL expects one http or https link")
+        parsed = urllib.parse.urlsplit(url)
+        if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+            raise ValueError("OPEN_URL accepts only http and https links")
+        return name, url
+
     if name == "SCROLL" and len(parts) == 2:
         try:
             amount = int(parts[1])
@@ -310,6 +321,11 @@ class WindowsMouseController:
             raise OSError("Windows rejected keyboard input")
 
 
+def _open_url(url):
+    """Open a validated http(s) link in Windows' default browser."""
+    webbrowser.open(url)
+
+
 def execute_control_command(line, controller):
     """Apply one parsed command to a mouse controller; return an acknowledgement."""
     command = parse_control_command(line)
@@ -336,4 +352,6 @@ def execute_control_command(line, controller):
         controller.key_combo(command[1], command[2])
     elif name == "TYPE_TEXT":
         controller.type_text(command[1])
+    elif name == "OPEN_URL":
+        _open_url(command[1])
     return "OK " + name

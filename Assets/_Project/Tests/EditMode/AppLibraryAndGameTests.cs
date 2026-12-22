@@ -37,9 +37,35 @@ namespace CardboardXR.Stereo.Tests
 
             var pc = Find(catalog, "remote-desktop");
             Assert.IsNotNull(pc, "The Windows PC app is not in the app library");
+            Assert.AreEqual("الحاسوب / ويندوز", pc.Title);
             Assert.AreEqual("desktop_windows", pc.Icon);
             Assert.IsTrue(M3Icons.Codepoints.ContainsKey(pc.Icon));
-            Assert.IsFalse(string.IsNullOrWhiteSpace(pc.Title));
+            Assert.IsFalse(string.IsNullOrWhiteSpace(pc.Tagline));
+            // Prominent: the Windows PC app is the first app in the library.
+            Assert.AreEqual(0, catalog.IndexOf("remote-desktop"));
+        }
+
+        [Test]
+        public void DiscoveryAnnouncementsNeedTheRightServiceAndPorts()
+        {
+            const string good = "{\"service\":\"qadronix-specter\",\"version\":1,\"name\":\"My PC\",\"host\":\"192.168.1.20\",\"port\":7890,\"controlPort\":7891}";
+            Assert.IsTrue(DesktopDiscovery.TryParse(good, out var found));
+            Assert.AreEqual("My PC", found.Name);
+            Assert.AreEqual("192.168.1.20", found.Host);
+            Assert.AreEqual(7890, found.Port);
+            Assert.AreEqual(7891, found.ControlPort);
+
+            Assert.IsTrue(DesktopDiscovery.TryParse(
+                "{\"service\":\"qadronix-specter\",\"host\":\"10.0.0.5\",\"port\":7890,\"controlPort\":7891}", out var unnamed));
+            Assert.AreEqual("Windows PC", unnamed.Name);
+
+            Assert.IsFalse(DesktopDiscovery.TryParse("{\"service\":\"other\",\"host\":\"192.168.1.20\",\"port\":7890,\"controlPort\":7891}", out _));
+            Assert.IsFalse(DesktopDiscovery.TryParse("{\"service\":\"qadronix-specter\",\"host\":\"\",\"port\":7890,\"controlPort\":7891}", out _));
+            Assert.IsFalse(DesktopDiscovery.TryParse("{\"service\":\"qadronix-specter\",\"host\":\"192.168.1.20\",\"port\":0,\"controlPort\":7891}", out _));
+            Assert.IsFalse(DesktopDiscovery.TryParse("{\"service\":\"qadronix-specter\",\"host\":\"192.168.1.20\",\"port\":7890,\"controlPort\":7890}", out _));
+            Assert.IsFalse(DesktopDiscovery.TryParse("not json", out _));
+            Assert.IsFalse(DesktopDiscovery.TryParse("", out _));
+            Assert.IsFalse(DesktopDiscovery.TryParse(null, out _));
         }
 
         [Test]

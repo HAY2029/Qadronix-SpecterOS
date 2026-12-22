@@ -30,6 +30,13 @@ namespace CardboardXR.Demos.RemoteDesktop
         M3Button m_ControlModeButton;
         M3Button m_DragLockButton;
         M3Button m_InputPanelsButton;
+        RectTransform m_Guide;
+        TMP_Text m_GuideFound;
+        M3Button m_GuideConnect;
+        DesktopDiscoveryListener m_Discovery;
+        DesktopAnnouncement m_Found;
+        bool m_HasFound;
+        bool m_GuideHidden;
         WindowManipulator m_ScreenManipulator;
         Texture2D m_Texture;
         Material m_Material;
@@ -48,6 +55,10 @@ namespace CardboardXR.Demos.RemoteDesktop
             InputHub.Instance?.SetPanelsVisible(false);
             BuildScreen(core.Head);
             BuildPanel(core.Head);
+            BuildGuide(core.Head);
+            // LAN discovery: the DesktopStreamer broadcasts its host and ports on UDP 7892.
+            m_Discovery = new DesktopDiscoveryListener();
+            m_Discovery.Start();
             var host = LaunchOptions.GetString("host", k_DefaultHost);
             var port = LaunchOptions.GetInt("port", k_DefaultPort);
             var controlPort = LaunchOptions.GetInt("controlPort", k_DefaultControlPort);
@@ -71,12 +82,16 @@ namespace CardboardXR.Demos.RemoteDesktop
         {
             InputHub.UnregisterRemoteControl(this);
             InputHub.Instance?.SetPanelsVisible(false);
+            m_Discovery?.Dispose();
+            m_Discovery = null;
             m_Client.Dispose();
             m_ControlClient.Dispose();
             if (m_ScreenWindow != null)
                 Destroy(m_ScreenWindow.gameObject);
             if (m_Panel != null)
                 Destroy(m_Panel.gameObject);
+            if (m_Guide != null)
+                Destroy(m_Guide.gameObject);
             if (m_Texture != null)
                 Destroy(m_Texture);
             if (m_Material != null)
@@ -95,6 +110,7 @@ namespace CardboardXR.Demos.RemoteDesktop
                 m_Screen.transform.localScale = new Vector3(width, height, 1f);
             }
             SetStatus(m_StatusOverride ?? m_Client.Status);
+            UpdateGuide();
             if (m_ControlStatus != null)
                 m_ControlStatus.text = m_ControlEnabled ? $"Full control: {m_ControlClient.Status}" : "View only";
             if (m_ControlEnabled && Time.unscaledTime >= m_NextMouseMove && IsGazingAtScreen())
@@ -174,6 +190,87 @@ namespace CardboardXR.Demos.RemoteDesktop
             m_InputPanelsButton = M3.Button("Keyboard Pad", m_Panel, "Keyboard / Pad: Off", M3Button.Variant.Filled,
                 new Vector2(125f, -168f), ToggleInputPanels, "keyboard", 205f);
             WorldUi.PlaceInFront(m_Panel, head, distance, -32f);
+            // Hidden until the video stream connects; the pairing guide shows first.
+            m_Panel.gameObject.SetActive(false);
+        }
+
+        // The pairing guide: shown until the PC's video stream connects. It lists the PC found on
+        // the local network (DesktopStreamer's UDP broadcast), has a retry button, and says where
+        // the pairing code comes from. The pairing code is never shown, logged or stored here.
+        void BuildGuide(Transform head)
+        {
+            const float distance = 1.5f;
+            m_Guide = WorldUi.Panel("RemoteDesktop Pairing Guide", transform, new Vector2(540f, 340f), distance);
+            M3.Text("Guide Title", m_Guide, "الحاسوب / ويندوز", M3Theme.Type.HeadlineSmall, new Vector2(0f, 136f), new Vector2(480f, 32f));
+            M3.Text("Guide Steps", m_Guide,
+                "شغّل DesktopStreamer على الحاسوب على نفس شبكة الواي فاي.\n" +
+                "الفيديو على المنفذ 7890 والتحكم بالماوس على 7891، ويُكتشف الحاسوب تلقائيًا على المنفذ 7892.\n" +
+                "رمز الاقتران من نافذة DesktopStreamer أو من خيار التشغيل pairingCode.",
+                M3Theme.Type.BodyMedium, new Vector2(0f, 66f), new Vector2(480f, 100f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Top);
+            m_GuideFound = M3.Text("Guide Found", m_Guide, "جارٍ البحث عن حاسوب على الشبكة...", M3Theme.Type.BodyMedium,
+                new Vector2(0f, -22f), new Vector2(480f, 40f), M3Theme.OnSurface, TextAlignmentOptions.Center);
+            m_GuideConnect = M3.Button("Guide Connect", m_Guide, "اتصال بالحاسوب المكتشف", M3Button.Variant.Filled,
+                new Vector2(0f, -74f), ConnectToFound, "desktop_windows", 320f);
+            m_GuideConnect.Interactable = false;
+            M3.Button("Guide Retry", m_Guide, "إعادة المحاولة", M3Button.Variant.Tonal, new Vector2(0f, -126f), RetryFromGuide, "refresh", 240f);
+            WorldUi.PlaceInFront(m_Guide, head, distance, -32f);
+        }
+
+        static void SetArabic(TMP_Text text, string value)
+        {
+            if (text == null)
+                return;
+            text.isRightToLeftText = ArabicText.ContainsArabic(value);
+            text.text = ArabicText.Shape(value);
+        }
+
+        void UpdateGuide()
+        {
+            if (m_Guide == null)
+                return;
+            if (m_Discovery != null && m_Discovery.TryTake(out var found))
+            {
+                m_Found = found;
+                m_HasFound = true;
+                m_GuideConnect.Interactable = true;
+                SetArabic(m_GuideFound, "تم العثور على: " + found.Name + " (" + found.Host + ")");
+                Debug.Log($"[RemoteDesktop] Found PC {found.Host}:{found.Port}, control {found.ControlPort}");
+            }
+            var connected = m_Client.Status.StartsWith("Connected to ", StringComparison.Ordinal);
+            if (connected && !m_GuideHidden)
+            {
+                m_GuideHidden = true;
+                M3Fade.Hide(m_Guide.gameObject);
+                M3Fade.Show(m_Panel.gameObject);
+                Debug.Log("[RemoteDesktop] Video connected; showing the control panel");
+            }
+            else if (!connected && m_GuideHidden && m_Client.Status.StartsWith("Disconnected", StringComparison.Ordinal))
+            {
+                m_GuideHidden = false;
+                M3Fade.Show(m_Guide.gameObject);
+                M3Fade.Hide(m_Panel.gameObject);
+            }
+        }
+
+        void ConnectToFound()
+        {
+            if (!m_HasFound)
+                return;
+            m_StatusOverride = null;
+            var pairingCode = LaunchOptions.GetString("pairingCode", "");
+            m_Client.Connect(m_Found.Host, m_Found.Port);
+            m_ControlClient.Connect(m_Found.Host, m_Found.ControlPort, pairingCode);
+            SetStatus(m_Client.Status);
+            Debug.Log($"[RemoteDesktop] Connecting to found PC {m_Found.Host}:{m_Found.Port}, control {m_Found.ControlPort}");
+        }
+
+        void RetryFromGuide()
+        {
+            Reconnect();
+            m_HasFound = false;
+            if (m_GuideConnect != null)
+                m_GuideConnect.Interactable = false;
+            SetArabic(m_GuideFound, "جارٍ البحث عن حاسوب على الشبكة...");
         }
 
         void Reconnect()

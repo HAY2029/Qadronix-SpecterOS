@@ -9,13 +9,14 @@ namespace ProjectBootstrap
     class RemoteDesktopSetup : DemoSetup
     {
         public override string Name => "RemoteDesktop";
+        public override int Order => 5;
 
         public override DemoCatalog.Entry Entry => new()
         {
             Id = "remote-desktop",
-            Title = "Remote Desktop",
-            Description = "View a Windows desktop and optionally control its mouse over the local network.",
-            Tagline = "View only by default; enable mouse control when ready",
+            Title = "الحاسوب / ويندوز",
+            Description = "View and control a Windows PC over the local network: video on port 7890, mouse and keyboard control on 7891, found automatically on the LAN.",
+            Tagline = "شاشة الحاسوب مع الماوس والاختصارات عبر الشبكة",
             Icon = "desktop_windows",
             Tint = new Color(0.20f, 0.35f, 0.55f),
             Requirements = new DemoRequirements { SixDof = Need.On, Passthrough = Need.Any, Hands = Need.On },

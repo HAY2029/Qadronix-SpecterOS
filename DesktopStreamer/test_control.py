@@ -81,6 +81,28 @@ class ControlProtocolTests(unittest.TestCase):
         self.assertEqual(map_to_monitor(1.0, 1.0, rect), (2019, 1129))
         self.assertEqual(map_to_monitor(0.5, 0.5, rect), (1060, 590))
 
+    def test_open_url_accepts_only_http_links(self):
+        self.assertEqual(parse_control_command("OPEN_URL https://easyeda.com/editor"),
+                         ("OPEN_URL", "https://easyeda.com/editor"))
+        self.assertEqual(parse_control_command("OPEN_URL http://192.168.1.18:8080/Page?q=A"),
+                         ("OPEN_URL", "http://192.168.1.18:8080/Page?q=A"))
+        for bad in ("OPEN_URL", "OPEN_URL file:///C:/Windows", "OPEN_URL javascript:alert(1)",
+                    "OPEN_URL https://a b", "OPEN_URL ftp://host/x",
+                    "OPEN_URL https://a.com/" + "x" * 600):
+            with self.assertRaises(ValueError, msg=bad):
+                parse_control_command(bad)
+
+    def test_open_url_dispatches_to_browser(self):
+        import control
+        opened = []
+        original = control._open_url
+        control._open_url = opened.append
+        try:
+            self.assertEqual(execute_control_command("OPEN_URL https://easyeda.com/editor", None), "OK OPEN_URL")
+        finally:
+            control._open_url = original
+        self.assertEqual(opened, ["https://easyeda.com/editor"])
+
     def test_commands_dispatch_to_controller(self):
         class FakeMouse:
             def __init__(self):

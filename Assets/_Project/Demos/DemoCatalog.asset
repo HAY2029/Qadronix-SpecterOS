@@ -14,6 +14,19 @@ MonoBehaviour:
   m_EditorClassIdentifier: CardboardXR.Demos::CardboardXR.Demos.DemoCatalog
   m_LobbyScenePath: Assets/_Project/Demos/Lobby/Lobby.unity
   m_Demos:
+  - Id: remote-desktop
+    Title: الحاسوب / ويندوز
+    Description: View and control a Windows PC over the local network: video on port 7890, mouse and keyboard control on 7891, found automatically on the LAN.
+    Tagline: شاشة الحاسوب مع الماوس والاختصارات عبر الشبكة
+    Icon: desktop_windows
+    Tint: {r: 0.2, g: 0.35, b: 0.55, a: 1}
+    ScenePath: Assets/_Project/Demos/RemoteDesktop/RemoteDesktop.unity
+    Requirements:
+      SixDof: 2
+      Passthrough: 0
+      Hands: 2
+      ScanSurfaces: 0
+      KeepPlacedObjects: 0
   - Id: web-mode
     Title: وضع الويب
     Description: Floating web browser with an address bar and keyboard input, quick Google and EasyEDA favorites, and open in the system browser or on the paired Windows PC.
@@ -97,16 +110,3 @@ MonoBehaviour:
       ScanSurfaces: 0
       KeepPlacedObjects: 0
       HideCorePanel: 1
-  - Id: remote-desktop
-    Title: Remote Desktop
-    Description: View a Windows desktop and control its mouse and common shortcuts over the local network.
-    Tagline: View and control a Windows desktop
-    Icon: desktop_windows
-    Tint: {r: 0.2, g: 0.35, b: 0.55, a: 1}
-    ScenePath: Assets/_Project/Demos/RemoteDesktop/RemoteDesktop.unity
-    Requirements:
-      SixDof: 2
-      Passthrough: 0
-      Hands: 2
-      ScanSurfaces: 0
-      KeepPlacedObjects: 0
