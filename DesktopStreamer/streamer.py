@@ -10,7 +10,13 @@ from pathlib import Path
 import mss
 from PIL import Image
 
-from control import WindowsMouseController, execute_control_command, generate_pairing_code, validate_pairing_line
+from control import (
+    WindowsMouseController,
+    execute_control_command,
+    generate_pairing_code,
+    validate_pairing_line,
+    validate_trusted_pair_line,
+)
 from protocol import MAX_FRAME_SIZE, encode_frame
 from uploads import (
     default_recordings_dir,
@@ -152,6 +158,7 @@ class DesktopStreamer:
         scale=DEFAULT_SCALE,
         pairing_code=None,
         recordings_dir=None,
+        trusted_lan=True,
     ):
         if not (1 <= int(port) <= 65535):
             raise ValueError("port must be 1-65535")
@@ -180,6 +187,9 @@ class DesktopStreamer:
             raise ValueError("pairing_code must contain exactly six digits")
         self._pairing_code_override = pairing_code
         self.pairing_code = None
+        # LAN Trusted Mode (default on): the control port accepts LAN clients without a
+        # pairing code. Set trusted_lan=False to require the six-digit code again.
+        self.trusted_lan = bool(trusted_lan)
         # Where phone uploads (screen recordings, session.log) are saved: recordings/ beside
         # this file by default; tests pass a temporary folder.
         self.recordings_dir = str(Path(recordings_dir)) if recordings_dir else str(default_recordings_dir())
@@ -251,6 +261,7 @@ class DesktopStreamer:
                 "control_error": self._control_error,
                 "monitor_index": self.monitor_index,
                 "adaptive_factor": self._adaptive_factor,
+                "trusted_lan": self.trusted_lan,
             }
 
     @property
@@ -369,31 +380,38 @@ class DesktopStreamer:
 
                 try:
                     with client:
-                        client.settimeout(3.0)
                         remote_ip = address[0]
-                        if self._pairing_is_locked(remote_ip):
-                            client.sendall(b"ERR pairing temporarily locked\n")
-                            continue
-                        with self._lock:
-                            self._control_client_sock = client
-                            self._control_state = "pairing"
-                        try:
-                            pairing_line = self._receive_control_line(client, 64).decode("ascii")
-                        except (UnicodeDecodeError, ValueError, socket.timeout):
-                            pairing_line = ""
-                        if not validate_pairing_line(pairing_line, self.pairing_code):
-                            self._record_pairing_failure(remote_ip)
+                        if self.trusted_lan:
+                            # LAN Trusted Mode: accept LAN clients at once, without a pairing code.
+                            client.settimeout(0.5)
+                            with self._lock:
+                                self._control_client_sock = client
+                                self._control_state = "connected"
+                        else:
+                            client.settimeout(3.0)
+                            if self._pairing_is_locked(remote_ip):
+                                client.sendall(b"ERR pairing temporarily locked\n")
+                                continue
+                            with self._lock:
+                                self._control_client_sock = client
+                                self._control_state = "pairing"
                             try:
-                                client.sendall(b"ERR pairing rejected\n")
-                            except OSError:
-                                pass
-                            continue
-                        with self._lock:
-                            self._pairing_attempts.pop(remote_ip, None)
-                        client.sendall(b"OK PAIRED\n")
-                        client.settimeout(0.5)
-                        with self._lock:
-                            self._control_state = "connected"
+                                pairing_line = self._receive_control_line(client, 64).decode("ascii")
+                            except (UnicodeDecodeError, ValueError, socket.timeout):
+                                pairing_line = ""
+                            if not validate_pairing_line(pairing_line, self.pairing_code):
+                                self._record_pairing_failure(remote_ip)
+                                try:
+                                    client.sendall(b"ERR pairing rejected\n")
+                                except OSError:
+                                    pass
+                                continue
+                            with self._lock:
+                                self._pairing_attempts.pop(remote_ip, None)
+                            client.sendall(b"OK PAIRED\n")
+                            client.settimeout(0.5)
+                            with self._lock:
+                                self._control_state = "connected"
                         pending = b""
                         while not self._stop_event.is_set():
                             try:
@@ -410,6 +428,10 @@ class DesktopStreamer:
                                 raw, pending = pending.split(b"\n", 1)
                                 try:
                                     command = raw.decode("utf-8")
+                                    if self.trusted_lan and validate_trusted_pair_line(command):
+                                        # Clients that still open with a PAIR line get the same answer.
+                                        client.sendall(b"OK PAIRED\n")
+                                        continue
                                     if command.startswith("UPLOAD_"):
                                         response, pending = self._handle_upload(client, command, pending)
                                         client.sendall((response + "\n").encode("ascii", "replace"))

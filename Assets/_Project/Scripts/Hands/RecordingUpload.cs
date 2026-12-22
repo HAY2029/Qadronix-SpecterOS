@@ -1,6 +1,7 @@
 using System;
 using System.Globalization;
 using System.IO;
+using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -8,8 +9,9 @@ using System.Text.RegularExpressions;
 namespace CardboardXR.Hands
 {
     /// <summary>
-    /// Phone -> PC upload of a screen recording plus session.log over the Desktop Streamer's paired
+    /// Phone -> PC upload of a screen recording plus session.log over the Desktop Streamer's
     /// control port (the same port that takes mouse commands: PAIR first, then one command per line).
+    /// LAN Trusted Mode (the default) needs no pairing code: the phone sends PAIR TRUSTED.
     ///   UPLOAD_RECORDING name.mp4 size  -> READY, size bytes -> OK UPLOAD_RECORDING saved size
     ///   UPLOAD_LOG size                  -> READY, size bytes -> OK UPLOAD_LOG saved size
     /// The checks in LogUnsafeReason mirror DesktopStreamer/uploads.py: a log with an API key,
@@ -123,22 +125,106 @@ namespace CardboardXR.Hands
     }
 
     /// <summary>
-    /// Blocking upload client for RecordingCard (runs on a worker thread). Pairs with the control
-    /// port's six-digit code, sends the recording, then session.log only when LogUnsafeReason
-    /// accepts it. Holds no Unity dependency; the message tells the user what happened in Arabic.
+    /// Blocking upload client for RecordingCard (runs on a worker thread). Connects without a
+    /// pairing code in LAN Trusted Mode (PAIR TRUSTED), sends the recording, then session.log only
+    /// when LogUnsafeReason accepts it. Holds no Unity dependency; the message tells the user
+    /// what happened in Arabic.
     /// </summary>
     public static class RecordingUploadClient
     {
         public const int DefaultControlPort = 7891;
+        public const int DiscoveryPort = 7892;
+        // LAN Trusted Mode handshake: the DesktopStreamer accepts it without a pairing code.
+        public const string TrustedPairLine = "PAIR TRUSTED";
         const int ConnectTimeoutMs = 5000;
         const int IoTimeoutMs = 15000;
+
+        /// <summary>First control line: PAIR with the six-digit code, or LAN Trusted Mode when no code is given.</summary>
+        public static string BuildPairLine(string pairingCode) =>
+            RecordingUpload.IsValidPairingCode(pairingCode) ? "PAIR " + pairingCode : TrustedPairLine;
+
+        /// <summary>
+        /// Listens for the DesktopStreamer's UDP discovery packet on port 7892 and returns the PC's
+        /// host and control port, so an upload needs no host or pairingCode launch option.
+        /// </summary>
+        public static bool TryDiscover(int timeoutMs, out string host, out int controlPort)
+        {
+            host = string.Empty;
+            controlPort = DefaultControlPort;
+            var deadline = DateTime.UtcNow.AddMilliseconds(Math.Max(200, timeoutMs));
+            UdpClient listener = null;
+            try
+            {
+                listener = new UdpClient();
+                listener.Client.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                listener.Client.Bind(new IPEndPoint(IPAddress.Any, DiscoveryPort));
+                while (DateTime.UtcNow < deadline)
+                {
+                    var remaining = (int)Math.Max(1, (deadline - DateTime.UtcNow).TotalMilliseconds);
+                    listener.Client.ReceiveTimeout = Math.Min(remaining, 400);
+                    var remote = new IPEndPoint(IPAddress.Any, 0);
+                    var json = Encoding.UTF8.GetString(listener.Receive(ref remote));
+                    if (!json.Contains("\"qadronix-specter\""))
+                        continue;
+                    var foundHost = ReadJsonString(json, "host");
+                    var videoPort = ReadJsonInt(json, "port");
+                    var foundControlPort = ReadJsonInt(json, "controlPort");
+                    if (string.IsNullOrWhiteSpace(foundHost) || videoPort < 1 || videoPort > 65535 ||
+                        foundControlPort < 1 || foundControlPort > 65535 || foundControlPort == videoPort)
+                        continue;
+                    // A wildcard or loopback host in the packet is replaced by where it came from.
+                    if (foundHost == "0.0.0.0" || foundHost == "127.0.0.1")
+                        foundHost = remote.Address.ToString();
+                    host = foundHost;
+                    controlPort = foundControlPort;
+                    return true;
+                }
+            }
+            catch (SocketException)
+            {
+                // Timeout or socket error: no PC found yet.
+            }
+            catch (Exception e) when (e is ObjectDisposedException || e is ArgumentException || e is IOException)
+            {
+                // Socket closed or unusable: report no PC found.
+            }
+            finally
+            {
+                listener?.Close();
+            }
+            return false;
+        }
+
+        static string ReadJsonString(string json, string key)
+        {
+            var marker = "\"" + key + "\":\"";
+            var start = json.IndexOf(marker, StringComparison.Ordinal);
+            if (start < 0)
+                return null;
+            start += marker.Length;
+            var end = json.IndexOf('"', start);
+            return end > start ? json.Substring(start, end - start) : null;
+        }
+
+        static int ReadJsonInt(string json, string key)
+        {
+            var marker = "\"" + key + "\":";
+            var start = json.IndexOf(marker, StringComparison.Ordinal);
+            if (start < 0)
+                return 0;
+            start += marker.Length;
+            var end = start;
+            while (end < json.Length && json[end] >= '0' && json[end] <= '9')
+                end++;
+            return end > start && int.TryParse(json.Substring(start, end - start), NumberStyles.None,
+                CultureInfo.InvariantCulture, out var value) ? value : 0;
+        }
 
         public static RecordingUploadResult SendRecording(string host, int port, string pairingCode, string filePath,
             string fileName, string logPath)
         {
-            if (string.IsNullOrWhiteSpace(host) || port < 1 || port > 65535 ||
-                !RecordingUpload.IsValidPairingCode(pairingCode))
-                return Fail("لم يُضبط الاقتران بالحاسوب. شغّل التطبيق بخيارات host و pairingCode و controlPort.");
+            if (string.IsNullOrWhiteSpace(host) || port < 1 || port > 65535)
+                return Fail("لم يُعثر على حاسوب على الشبكة. شغّل DesktopStreamer على نفس شبكة الواي فاي.");
             if (!RecordingUpload.IsValidFileName(fileName))
                 return Fail("اسم ملف التسجيل غير صالح");
             byte[] data;
@@ -169,12 +255,16 @@ namespace CardboardXR.Hands
                 stream.ReadTimeout = IoTimeoutMs;
                 stream.WriteTimeout = IoTimeoutMs;
 
-                WriteLine(stream, "PAIR " + pairingCode);
+                WriteLine(stream, BuildPairLine(pairingCode));
                 var pairing = ReadLine(stream);
                 if (pairing.StartsWith("ERR", StringComparison.Ordinal))
-                    return Fail(pairing.IndexOf("locked", StringComparison.OrdinalIgnoreCase) >= 0
-                        ? "تم قفل الاقتران مؤقتاً بعد محاولات خاطئة. انتظر دقيقة ثم أعد المحاولة."
-                        : "رمز الاقتران غير صحيح");
+                {
+                    if (pairing.IndexOf("locked", StringComparison.OrdinalIgnoreCase) >= 0)
+                        return Fail("تم قفل الاقتران مؤقتاً بعد محاولات خاطئة. انتظر دقيقة ثم أعد المحاولة.");
+                    if (!RecordingUpload.IsValidPairingCode(pairingCode))
+                        return Fail("رفض الحاسوب الاتصال. فعّل LAN Trusted Mode في DesktopStreamer أو مرّر pairingCode.");
+                    return Fail("رمز الاقتران غير صحيح");
+                }
                 if (pairing != "OK PAIRED")
                     return Fail("رد غير متوقع من الحاسوب");
 

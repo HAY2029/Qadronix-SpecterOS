@@ -29,6 +29,9 @@ _SHIFTED_KEYS = {
 _KEY_NAMES = set(_KEYS) | set(_SHIFTED_KEYS)
 
 
+TRUSTED_PAIR_LINE = "PAIR TRUSTED"
+
+
 def generate_pairing_code():
     """Create a zero-padded, cryptographically random six-digit code."""
     return f"{secrets.randbelow(1_000_000):06d}"
@@ -46,6 +49,17 @@ def validate_pairing_line(line, expected_code):
     if len(supplied) != 6 or not supplied.isascii() or not supplied.isdigit():
         return False
     return secrets.compare_digest(supplied, expected_code)
+
+
+def validate_trusted_pair_line(line):
+    """LAN Trusted Mode: accept any PAIR line (for example PAIR TRUSTED) without a code."""
+    if not isinstance(line, str):
+        return False
+    line = line.rstrip("\r\n")
+    if not line.startswith("PAIR "):
+        return False
+    payload = line[len("PAIR "):]
+    return 0 < len(payload) <= 64 and all(32 <= ord(character) < 127 for character in payload)
 
 
 class _KeyInput(ctypes.Structure):

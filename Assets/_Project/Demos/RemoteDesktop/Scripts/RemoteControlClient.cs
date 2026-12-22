@@ -10,6 +10,8 @@ namespace CardboardXR.Demos.RemoteDesktop
     /// <summary>Sends mouse commands on a worker thread over the separate control TCP port.</summary>
     public sealed class RemoteControlClient : IDisposable
     {
+        // LAN Trusted Mode handshake: the DesktopStreamer accepts it without a pairing code.
+        public const string TrustedPairLine = "PAIR TRUSTED";
         readonly object m_Lock = new();
         readonly Queue<string> m_Commands = new();
         TcpClient m_Client;
@@ -28,21 +30,24 @@ namespace CardboardXR.Demos.RemoteDesktop
             get { lock (m_Lock) return m_Running && m_Client != null && m_Client.Connected; }
         }
 
+        // No pairing code is needed: an empty or malformed code uses LAN Trusted Mode
+        // (PAIR TRUSTED), and a six-digit code still sends PAIR <code> to a strict PC.
         public void Connect(string host, int port, string pairingCode)
         {
             Stop();
-            if (!IsValidPairingCode(pairingCode))
+            if (string.IsNullOrWhiteSpace(host) || port < 1 || port > 65535)
             {
-                lock (m_Lock) m_Status = "Pairing code required (six digits)";
+                lock (m_Lock) m_Status = "Invalid PC address";
                 return;
             }
+            var pairLine = IsValidPairingCode(pairingCode) ? "PAIR " + pairingCode : TrustedPairLine;
             lock (m_Lock)
             {
                 m_Commands.Clear();
                 m_Running = true;
                 m_Status = $"Connecting to {host}:{port}";
                 var generation = ++m_Generation;
-                m_Thread = new Thread(() => Run(host, port, pairingCode, generation))
+                m_Thread = new Thread(() => Run(host, port, pairLine, generation))
                 {
                     IsBackground = true,
                     Name = "RemoteDesktopControl",
@@ -84,7 +89,7 @@ namespace CardboardXR.Demos.RemoteDesktop
 
         public void Dispose() => Stop();
 
-        void Run(string host, int port, string pairingCode, int generation)
+        void Run(string host, int port, string pairLine, int generation)
         {
             var reconnects = 0;
             while (IsRunning(generation))
@@ -103,12 +108,13 @@ namespace CardboardXR.Demos.RemoteDesktop
                     client.Connect(host, port);
                     using var stream = client.GetStream();
                     stream.ReadTimeout = 3000;
-                    var pairing = Encoding.ASCII.GetBytes("PAIR " + pairingCode + "\n");
+                    var pairing = Encoding.ASCII.GetBytes(pairLine + "\n");
                     stream.Write(pairing, 0, pairing.Length);
                     stream.Flush();
                     var pairingResponse = ReadLine(stream);
                     if (!string.Equals(pairingResponse, "OK PAIRED", StringComparison.Ordinal))
-                        throw new PairingRejectedException("Pairing rejected by DesktopStreamer");
+                        throw new PairingRejectedException(
+                            "DesktopStreamer rejected the control connection (enable LAN Trusted Mode or pass the pairing code)");
 
                     SetStatus($"Connected to {host}:{port}", generation);
                     pairedAt = DateTime.UtcNow;

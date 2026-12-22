@@ -1,5 +1,6 @@
 """CardboardXR Desktop Streamer - dark-themed tkinter GUI."""
 
+import argparse
 import queue
 import socket
 import threading
@@ -60,8 +61,9 @@ def get_local_ip():
 
 
 class StreamerApp:
-    def __init__(self, root):
+    def __init__(self, root, trusted_lan=True):
         self.root = root
+        self.trusted_var = tk.BooleanVar(value=bool(trusted_lan))
         self.streamer = None
         self._last_state = "stopped"
         self._error_shown = None
@@ -188,6 +190,15 @@ class StreamerApp:
             "TEntry", fieldbackground=FIELD, foreground=FG,
             insertcolor=FG, bordercolor=FIELD, lightcolor=FIELD,
             darkcolor=FIELD, padding=4,
+        )
+        style.configure(
+            "TCheckbutton", background=PANEL, foreground=FG,
+            font=("Segoe UI", 10),
+        )
+        style.map(
+            "TCheckbutton",
+            background=[("active", PANEL)],
+            foreground=[("disabled", MUTED)],
         )
         style.configure(
             "Horizontal.TScale", background=PANEL, troughcolor=FIELD,
@@ -325,6 +336,12 @@ class StreamerApp:
             settings, text="Lower scale = smaller frames, faster stream",
             style="Muted.TLabel",
         ).grid(row=5, column=2, sticky="w", padx=(8, 0), pady=6)
+        self.trusted_check = ttk.Checkbutton(
+            settings,
+            text="السماح بالاتصال المباشر بدون رمز (LAN Trusted Mode)",
+            variable=self.trusted_var,
+        )
+        self.trusted_check.grid(row=6, column=0, columnspan=3, sticky="w", pady=(8, 0))
 
         # Start / Stop button
         self.action_btn = ttk.Button(
@@ -413,8 +430,13 @@ class StreamerApp:
         control_port = self._current_control_port() or DEFAULT_CONTROL_PORT
         self.ip_label.configure(text="%s : %s / control %s" % (self.local_ip, port_text, control_port))
 
+    def _trusted_lan(self):
+        return bool(self.trusted_var.get())
+
     def _copy_args(self):
-        if self.streamer is None or not self.streamer.is_running or not self.streamer.pairing_code:
+        trusted = self._trusted_lan()
+        running = self.streamer is not None and self.streamer.is_running
+        if not trusted and (not running or not self.streamer.pairing_code):
             messagebox.showwarning(
                 "Start the streamer first",
                 "Start Server first to generate the six-digit control pairing code.",
@@ -430,9 +452,11 @@ class StreamerApp:
         if control_port is None or control_port == port:
             messagebox.showwarning("Invalid control port", "Use a valid port different from the video port.")
             return
-        args = "--es host %s --ei port %d --ei controlPort %d --es pairingCode %s" % (
-            self.local_ip, port, control_port, self.streamer.pairing_code
+        args = "--es host %s --ei port %d --ei controlPort %d" % (
+            self.local_ip, port, control_port
         )
+        if not trusted:
+            args += " --es pairingCode %s" % self.streamer.pairing_code
         self.root.clipboard_clear()
         self.root.clipboard_append(args)
         self.root.update_idletasks()
@@ -447,6 +471,7 @@ class StreamerApp:
         self.fps_scale.configure(state=state)
         self.quality_scale.configure(state=state)
         self.scale_box.configure(state=box_state)
+        self.trusted_check.configure(state=state)
 
     def _toggle_server(self):
         if self.streamer is not None and self.streamer.is_running:
@@ -471,6 +496,7 @@ class StreamerApp:
                 target_fps=fps,
                 quality=quality,
                 scale=scale,
+                trusted_lan=self._trusted_lan(),
             )
         except ValueError as exc:
             messagebox.showerror("Invalid settings", str(exc))
@@ -484,11 +510,6 @@ class StreamerApp:
         self._start_discovery(port, control_port)
         self._update_pairing_qr()
         self._refresh_tray_state()
-        messagebox.showinfo(
-            "Remote control pairing",
-            "Pairing code: %s\n\nUse Copy adb/launch args to pass it to the headset. "
-            "The code changes when the server is started again." % self.streamer.pairing_code,
-        )
 
     def _stop_server(self):
         if self.streamer is not None:
@@ -522,7 +543,14 @@ class StreamerApp:
     def _update_pairing_qr(self):
         if self.streamer is None or not self.streamer.is_running or not self.streamer.pairing_code:
             self._qr_image = None
-            self.qr_label.configure(image="", text="Start Server to show the pairing QR code")
+            self.qr_label.configure(image="", text="Start Server to show the connection details")
+            return
+        if self._trusted_lan():
+            self._qr_image = None
+            self.qr_label.configure(
+                image="",
+                text="LAN Trusted Mode: direct connection without a pairing code",
+            )
             return
         port = self._current_port() or DEFAULT_PORT
         control_port = self._current_control_port() or DEFAULT_CONTROL_PORT
@@ -598,17 +626,21 @@ class StreamerApp:
         if control_port is None:
             control_port = DEFAULT_CONTROL_PORT
         streaming = self.streamer is not None and self.streamer.is_running
-        code = self.streamer.pairing_code if streaming and self.streamer.pairing_code else ""
+        code = (self.streamer.pairing_code
+                if streaming and self.streamer.pairing_code and not self._trusted_lan() else "")
         parts = ["host %s" % self.local_ip, "port %d" % port, "controlPort %d" % control_port]
         if code:
             parts.append("pairingCode %s" % code)
         self.root.clipboard_clear()
         self.root.clipboard_append(" ".join(parts))
         self.root.update_idletasks()
-        self.copy_hint.configure(
-            text="Copied pairing details to the clipboard" if code
-            else "Copied host and ports; start the server for the pairing code"
-        )
+        if self._trusted_lan():
+            hint = "Copied connection details (LAN Trusted Mode, no code)"
+        elif code:
+            hint = "Copied pairing details to the clipboard"
+        else:
+            hint = "Copied host and ports; start the server for the pairing code"
+        self.copy_hint.configure(text=hint)
 
     def _refresh_tray_state(self):
         running = self.streamer is not None and self.streamer.is_running
@@ -704,9 +736,16 @@ class StreamerApp:
             self.root.destroy()
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="CardboardXR Desktop Streamer")
+    parser.add_argument(
+        "--no-trusted-lan", dest="trusted_lan", action="store_false",
+        help="Require the six-digit pairing code on the control port (LAN Trusted Mode off)",
+    )
+    parser.set_defaults(trusted_lan=True)
+    args = parser.parse_args(argv)
     root = tk.Tk()
-    StreamerApp(root)
+    StreamerApp(root, trusted_lan=args.trusted_lan)
     root.mainloop()
 
 

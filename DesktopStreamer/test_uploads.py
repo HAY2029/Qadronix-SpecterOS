@@ -1,4 +1,4 @@
-"""Tests for the paired phone uploads (screen recordings and session.log)."""
+"""Tests for the phone uploads (screen recordings and session.log) and LAN Trusted Mode."""
 
 import socket
 import tempfile
@@ -101,7 +101,11 @@ class ControlUploadTests(unittest.TestCase):
         while self.control_port == self.port:
             self.control_port = free_port()
         class FakeController:
+            def __init__(self):
+                self.clicks = []
+
             def release_all(self): pass
+            def click(self, button): self.clicks.append(button)
 
         self.fake = FakeController()
         self.streamer = DesktopStreamer(
@@ -151,14 +155,64 @@ class ControlUploadTests(unittest.TestCase):
                 self.assertEqual(recv_control_line(client),
                                  b"OK UPLOAD_RECORDING qadronix-test-1.mp4 " + str(len(payload)).encode("ascii"))
 
-    def test_upload_requires_pairing(self):
+    def test_trusted_mode_accepts_upload_without_pairing(self):
+        self.assertTrue(self.streamer.get_status()["trusted_lan"])
         with patch("streamer.WindowsMouseController", return_value=self.fake):
             self._start_control()
             with socket.create_connection(("127.0.0.1", self.control_port), timeout=3) as client:
+                client.settimeout(5)
+                good = b"10:15:00.123 Log [Room] Setup finished\n"
+                client.sendall(b"UPLOAD_LOG " + str(len(good)).encode("ascii") + b"\n")
+                self.assertEqual(recv_control_line(client), b"READY")
+                client.sendall(good)
+                self.assertEqual(recv_control_line(client),
+                                 b"OK UPLOAD_LOG session.log " + str(len(good)).encode("ascii"))
+            self.assertEqual(self.folder_contents(), ["session.log"])
+
+    def test_trusted_mode_accepts_commands_open_url_and_pair_line(self):
+        opened = []
+        with patch("streamer.WindowsMouseController", return_value=self.fake), \
+                patch("control._open_url", opened.append):
+            self._start_control()
+            with socket.create_connection(("127.0.0.1", self.control_port), timeout=3) as client:
+                client.settimeout(3)
+                client.sendall(b"CLICK_LEFT\n")
+                self.assertEqual(recv_control_line(client), b"OK CLICK_LEFT")
+                client.sendall(b"OPEN_URL https://easyeda.com/editor\n")
+                self.assertEqual(recv_control_line(client), b"OK OPEN_URL")
+                client.sendall(b"PAIR TRUSTED\n")
+                self.assertEqual(recv_control_line(client), b"OK PAIRED")
+                client.sendall(b"CLICK_RIGHT\n")
+                self.assertEqual(recv_control_line(client), b"OK CLICK_RIGHT")
+            self.assertEqual(opened, ["https://easyeda.com/editor"])
+            self.assertEqual(self.fake.clicks, ["LEFT", "RIGHT"])
+
+    def test_pairing_is_still_required_when_trusted_lan_is_off(self):
+        strict_control_port = free_port()
+        while strict_control_port in (self.port, self.control_port):
+            strict_control_port = free_port()
+        strict = DesktopStreamer(
+            port=self.port, control_port=strict_control_port, monitor_index=1,
+            target_fps=10, quality=30, scale=0.5, pairing_code="482731",
+            recordings_dir=self.folder.name, trusted_lan=False,
+        )
+        self.addCleanup(strict.stop)
+        self.assertFalse(strict.get_status()["trusted_lan"])
+        with patch("streamer.WindowsMouseController", return_value=self.fake):
+            strict.start()
+            deadline = time.time() + 5
+            while time.time() < deadline:
+                state = strict.get_status()["control_state"]
+                if state == "waiting":
+                    break
+                if state == "error":
+                    self.fail("control server failed: " + str(strict.get_status()["control_error"]))
+                time.sleep(0.02)
+            with socket.create_connection(("127.0.0.1", strict_control_port), timeout=3) as client:
                 client.settimeout(3)
                 client.sendall(b"UPLOAD_LOG 2\n")
                 self.assertEqual(recv_control_line(client), b"ERR pairing rejected")
-            self.assertEqual(list(self.folder_contents()), [])
+            self.assertEqual(self.folder_contents(), [])
 
     def folder_contents(self):
         import os

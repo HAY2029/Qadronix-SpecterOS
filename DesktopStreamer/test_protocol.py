@@ -175,6 +175,7 @@ class ControlPairingTests(unittest.TestCase):
         self.streamer = DesktopStreamer(
             port=self.port, control_port=self.control_port, monitor_index=1,
             target_fps=10, quality=30, scale=0.5, pairing_code="482731",
+            trusted_lan=False,
         )
 
     def tearDown(self):

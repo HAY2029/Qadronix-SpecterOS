@@ -3,11 +3,13 @@
 import unittest
 
 from control import (
+    TRUSTED_PAIR_LINE,
     execute_control_command,
     generate_pairing_code,
     map_to_monitor,
     parse_control_command,
     validate_pairing_line,
+    validate_trusted_pair_line,
 )
 
 
@@ -20,6 +22,15 @@ class ControlProtocolTests(unittest.TestCase):
         self.assertFalse(validate_pairing_line("PAIR 000000\n", code))
         self.assertFalse(validate_pairing_line("CLICK_LEFT\n", code))
         self.assertFalse(validate_pairing_line("PAIR １２３４５６\n", code))
+
+    def test_trusted_mode_pair_lines_need_no_code(self):
+        self.assertEqual(TRUSTED_PAIR_LINE, "PAIR TRUSTED")
+        self.assertTrue(validate_trusted_pair_line(TRUSTED_PAIR_LINE + "\n"))
+        self.assertTrue(validate_trusted_pair_line("PAIR 123456"))
+        self.assertFalse(validate_trusted_pair_line("CLICK_LEFT"))
+        self.assertFalse(validate_trusted_pair_line("PAIR " + "x" * 80))
+        self.assertFalse(validate_trusted_pair_line(""))
+        self.assertFalse(validate_trusted_pair_line(None))
 
     def test_normalized_move(self):
         self.assertEqual(parse_control_command("MOUSE_MOVE 0.25 0.75\n"), ("MOUSE_MOVE", 0.25, 0.75))

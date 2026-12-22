@@ -36,6 +36,7 @@ namespace CardboardXR.Demos.RemoteDesktop
         DesktopDiscoveryListener m_Discovery;
         DesktopAnnouncement m_Found;
         bool m_HasFound;
+        string m_AutoConnectKey;
         bool m_GuideHidden;
         WindowManipulator m_ScreenManipulator;
         Texture2D m_Texture;
@@ -205,7 +206,7 @@ namespace CardboardXR.Demos.RemoteDesktop
             M3.Text("Guide Steps", m_Guide,
                 "شغّل DesktopStreamer على الحاسوب على نفس شبكة الواي فاي.\n" +
                 "الفيديو على المنفذ 7890 والتحكم بالماوس على 7891، ويُكتشف الحاسوب تلقائيًا على المنفذ 7892.\n" +
-                "رمز الاقتران من نافذة DesktopStreamer أو من خيار التشغيل pairingCode.",
+                "LAN Trusted Mode مفعّل افتراضيًا: يتصل التحكم فورًا بدون رمز اقتران.",
                 M3Theme.Type.BodyMedium, new Vector2(0f, 66f), new Vector2(480f, 100f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Top);
             m_GuideFound = M3.Text("Guide Found", m_Guide, "جارٍ البحث عن حاسوب على الشبكة...", M3Theme.Type.BodyMedium,
                 new Vector2(0f, -22f), new Vector2(480f, 40f), M3Theme.OnSurface, TextAlignmentOptions.Center);
@@ -235,6 +236,13 @@ namespace CardboardXR.Demos.RemoteDesktop
                 m_GuideConnect.Interactable = true;
                 SetArabic(m_GuideFound, "تم العثور على: " + found.Name + " (" + found.Host + ")");
                 Debug.Log($"[RemoteDesktop] Found PC {found.Host}:{found.Port}, control {found.ControlPort}");
+                // Connect the video and the control channel at once; LAN Trusted Mode needs no code.
+                var key = found.Host + ":" + found.ControlPort;
+                if (key != m_AutoConnectKey)
+                {
+                    m_AutoConnectKey = key;
+                    ConnectToFound();
+                }
             }
             var connected = m_Client.Status.StartsWith("Connected to ", StringComparison.Ordinal);
             if (connected && !m_GuideHidden)
@@ -268,6 +276,7 @@ namespace CardboardXR.Demos.RemoteDesktop
         {
             Reconnect();
             m_HasFound = false;
+            m_AutoConnectKey = null;
             if (m_GuideConnect != null)
                 m_GuideConnect.Interactable = false;
             SetArabic(m_GuideFound, "جارٍ البحث عن حاسوب على الشبكة...");

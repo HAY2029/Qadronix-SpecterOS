@@ -11,10 +11,10 @@ namespace CardboardXR.Hands
     /// <summary>
     /// The settings recording card, built by StereoBuilder: start/stop an Android screen recording
     /// (ScreenRecorder; the status line turns red and counts 0:00 / 2:00 while recording, no
-    /// microphone) and send the saved MP4 plus session.log to the Desktop Streamer over the paired
+    /// microphone) and send the saved MP4 plus session.log to the Desktop Streamer over the
     /// control port (RecordingUploadClient). The log is attached only when its strict secret check
-    /// passes. The PC's host, control port and six-digit pairing code come from the app's launch
-    /// options (host, controlPort, pairingCode). Logs [Record].
+    /// passes. The PC is found on UDP 7892 when no host launch option is set, and LAN Trusted Mode
+    /// needs no pairing code; optional launch options: host, controlPort, pairingCode. Logs [Record].
     /// </summary>
     public class RecordingCard : MonoBehaviour
     {
@@ -140,7 +140,16 @@ namespace CardboardXR.Hands
                 RecordingUploadResult result;
                 try
                 {
-                    result = RecordingUploadClient.SendRecording(host, port, pairingCode, path, fileName, logPath);
+                    var targetHost = host;
+                    var targetPort = port;
+                    if (string.IsNullOrWhiteSpace(targetHost) &&
+                        RecordingUploadClient.TryDiscover(3000, out var foundHost, out var foundPort))
+                    {
+                        targetHost = foundHost;
+                        targetPort = foundPort;
+                        Debug.Log("[Record] Found PC on the LAN: " + targetHost);
+                    }
+                    result = RecordingUploadClient.SendRecording(targetHost, targetPort, pairingCode, path, fileName, logPath);
                 }
                 catch (Exception e)
                 {
