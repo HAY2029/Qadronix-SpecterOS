@@ -4,6 +4,7 @@ using CardboardXR.Interaction;
 using CardboardXR.Stereo;
 using CardboardXR.UI;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace CardboardXR.Hands
 {
@@ -18,6 +19,7 @@ namespace CardboardXR.Hands
         const float k_ShiftDoubleTapSeconds = 0.4f;
         const string k_DigitKeys = "1234567890";
         const string k_DigitShiftedKeys = "!@#$%^&*()";
+        static readonly Color k_GlassSurface = new(0.08f, 0.09f, 0.13f, 1f);
 
         [SerializeField] Transform m_Head;
         [SerializeField] Vector2 m_HeadOffset = new(0f, -0.34f);
@@ -91,6 +93,12 @@ namespace CardboardXR.Hands
                 m_Head = head.transform;
             m_Surface = M3.Canvas("Air Keyboard", transform, new Vector2(760f, 452f), m_Distance,
                 M3Theme.SurfaceContainerHigh);
+            var surfaceImage = m_Surface.GetComponent<Image>();
+            if (surfaceImage != null)
+                GlassTheme.Register(surfaceImage, k_GlassSurface);
+            var frame = M3.Surface("Keyboard Border", m_Surface, Vector2.zero, new Vector2(760f, 452f),
+                GlassTheme.BorderColor(new Color(0.82f, 0.74f, 1f)), M3Theme.k_ShapePanel);
+            GlassTheme.ApplyRing(frame, M3Theme.k_ShapePanel);
             m_Surface.gameObject.AddComponent<GazeCanvas>();
             m_Window = m_Surface.gameObject.AddComponent<WindowManipulator>();
             m_Window.SetReferenceScale(Vector3.one * M3Theme.DpToMeters(1f, m_Distance));
@@ -223,6 +231,8 @@ namespace CardboardXR.Hands
         {
             var button = M3.Button("Air Key " + name, parent, label, M3Button.Variant.Tonal, new Vector2(x, y),
                 () => action(), width: width);
+            if (button != null)
+                button.Glass = true;
             if (button != null && button.Button != null)
             {
                 button.Button.onClick.AddListener(() =>

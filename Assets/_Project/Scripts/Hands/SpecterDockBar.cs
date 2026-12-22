@@ -21,7 +21,7 @@ namespace CardboardXR.Hands
         const float k_PulseSpeed = 6f;
 
         static readonly Vector2 k_CanvasSize = new(656f, 416f);
-        static readonly Color k_DockBorder = new(0.82f, 0.74f, 1f, 0.26f);
+        static readonly Color k_DockBorder = new(0.82f, 0.74f, 1f, 0.42f);
         static readonly Color k_DockFill = new(0.06f, 0.07f, 0.10f, 0.92f);
         static readonly Color k_PopoverFill = new(0.07f, 0.08f, 0.12f, 0.96f);
         static readonly Color k_CancelPillFill = new(0.28f, 0.12f, 0.13f, 0.94f);
@@ -316,9 +316,13 @@ namespace CardboardXR.Hands
             // Floating Quick Menu popover raised slightly toward the viewer above the dock bar.
             var popBorder = M3.Surface("Quick Menu Border", m_Surface, new Vector2(0f, 116f),
                 new Vector2(628f, 272f), k_DockBorder, M3Theme.k_ShapeDialog);
+            GlassTheme.ApplyRing(popBorder, M3Theme.k_ShapeDialog);
             popBorder.rectTransform.localPosition = new Vector3(0f, 116f, -M3Theme.k_ElevationPopup);
-            var popFill = M3.Surface("Quick Menu", popBorder.rectTransform, Vector2.zero,
-                new Vector2(624f, 268f), k_PopoverFill, M3Theme.k_ShapeDialog - 1f).rectTransform;
+            GlassTheme.AddSoftShadow(popBorder.rectTransform, M3Theme.k_ShapeDialog);
+            var popFillImage = M3.Surface("Quick Menu", popBorder.rectTransform, Vector2.zero,
+                new Vector2(624f, 268f), k_PopoverFill, M3Theme.k_ShapeDialog - 1f);
+            GlassTheme.Register(popFillImage, k_PopoverFill);
+            var popFill = popFillImage.rectTransform;
             m_QuickMenuPanel = popBorder.gameObject;
 
             BuildQuickMenuHeader(popFill);
@@ -343,8 +347,12 @@ namespace CardboardXR.Hands
             // Main floating dock pill.
             var dockBorder = M3.Surface("Dock Border", m_Surface, new Vector2(0f, -78f),
                 new Vector2(568f, 92f), k_DockBorder, M3Theme.k_ShapeFull);
-            var dockFill = M3.Surface("Dock Pill", dockBorder.rectTransform, Vector2.zero,
-                new Vector2(564f, 88f), k_DockFill, M3Theme.k_ShapeFull).rectTransform;
+            GlassTheme.ApplyRing(dockBorder, M3Theme.k_ShapeFull);
+            GlassTheme.AddSoftShadow(dockBorder.rectTransform, M3Theme.k_ShapeFull, spread: 5f);
+            var dockFillImage = M3.Surface("Dock Pill", dockBorder.rectTransform, Vector2.zero,
+                new Vector2(564f, 88f), k_DockFill, M3Theme.k_ShapeFull);
+            GlassTheme.Register(dockFillImage, k_DockFill);
+            var dockFill = dockFillImage.rectTransform;
             m_DockPanel = dockBorder.gameObject;
 
             M3.ToolbarItem("Dock Apps", dockFill, "apps", "Apps", new Vector2(-208f, 0f), 92f, OpenApps);

@@ -142,9 +142,13 @@ namespace CardboardXR.Hands
             m_Surface.gameObject.AddComponent<GazeCanvas>();
 
             var border = M3.Surface("Panel Border", m_Surface, Vector2.zero, k_CanvasSize,
-                k_BorderColor, M3Theme.k_ShapePanel);
-            var body = M3.Surface("Panel Body", border.rectTransform, Vector2.zero,
-                new Vector2(k_CanvasSize.x - 4f, k_CanvasSize.y - 4f), k_BodyColor, M3Theme.k_ShapePanel - 1f).rectTransform;
+                GlassTheme.BorderColor(k_BorderColor), M3Theme.k_ShapePanel);
+            GlassTheme.ApplyRing(border, M3Theme.k_ShapePanel);
+            GlassTheme.AddSoftShadow(border.rectTransform, M3Theme.k_ShapePanel);
+            var bodyFill = M3.Surface("Panel Body", border.rectTransform, Vector2.zero,
+                new Vector2(k_CanvasSize.x - 4f, k_CanvasSize.y - 4f), k_BodyColor, M3Theme.k_ShapePanel - 1f);
+            GlassTheme.Register(bodyFill, k_BodyColor);
+            var body = bodyFill.rectTransform;
 
             var title = M3.Text("Title", body, "AI / Voice", M3Theme.Type.TitleMedium,
                 new Vector2(0f, 180f), new Vector2(580f, 30f), M3Theme.OnSurface, TextAlignmentOptions.Left);

@@ -29,14 +29,14 @@ namespace CardboardXR.Hands
         const float k_PulseSpeed = 6f;
 
         static readonly Vector2 k_CanvasSize = new(880f, 520f);
-        static readonly Color k_DarkBorder = new(0.82f, 0.74f, 1f, 0.28f);
+        static readonly Color k_DarkBorder = new(0.82f, 0.74f, 1f, 0.42f);
         static readonly Color k_DarkBody = new(0.06f, 0.07f, 0.10f, 0.92f);
         static readonly Color k_DarkCard = new(0.11f, 0.12f, 0.17f, 0.94f);
         static readonly Color k_DarkUrlFill = new(0.15f, 0.16f, 0.22f, 0.96f);
         static readonly Color k_DarkChipFill = new(0.14f, 0.15f, 0.21f, 0.95f);
         static readonly Color k_DarkFooter = new(0.04f, 0.05f, 0.08f, 0.86f);
 
-        static readonly Color k_NightBorder = new(0.45f, 0.80f, 1f, 0.30f);
+        static readonly Color k_NightBorder = new(0.45f, 0.80f, 1f, 0.42f);
         static readonly Color k_NightBody = new(0.01f, 0.01f, 0.02f, 0.97f);
         static readonly Color k_NightCard = new(0.05f, 0.06f, 0.09f, 0.97f);
         static readonly Color k_NightUrlFill = new(0.08f, 0.09f, 0.14f, 0.98f);
@@ -454,8 +454,11 @@ namespace CardboardXR.Hands
             m_Anchor.Configure(m_Surface, m_Fusion, m_AnchorManager);
 
             m_BodyBorder = M3.Surface("Browser Border", m_Surface, Vector2.zero, k_CanvasSize, k_NightBorder, M3Theme.k_ShapePanel);
+            GlassTheme.ApplyRing(m_BodyBorder, M3Theme.k_ShapePanel);
+            GlassTheme.AddSoftShadow(m_BodyBorder.rectTransform, M3Theme.k_ShapePanel);
             m_BodyFill = M3.Surface("Browser Body", m_BodyBorder.rectTransform, Vector2.zero,
                 new Vector2(k_CanvasSize.x - 4f, k_CanvasSize.y - 4f), k_NightBody, M3Theme.k_ShapePanel - 1f);
+            GlassTheme.Register(m_BodyFill, k_NightBody);
             var body = m_BodyFill.rectTransform;
 
             BuildToolbar(body);
@@ -481,8 +484,10 @@ namespace CardboardXR.Hands
 
             m_UrlBarBorder = M3.Surface("URL Bar Border", bar, new Vector2(-2f, 0f), new Vector2(424f, 44f),
                 k_UnfocusedUrlBorder, M3Theme.k_ShapeFull);
+            GlassTheme.ApplyRing(m_UrlBarBorder, M3Theme.k_ShapeFull);
             m_UrlBarFill = M3.Surface("URL Bar Fill", m_UrlBarBorder.rectTransform, Vector2.zero,
                 new Vector2(420f, 40f), k_NightUrlFill, M3Theme.k_ShapeFull);
+            GlassTheme.Register(m_UrlBarFill, k_NightUrlFill);
             var urlPill = m_UrlBarFill.rectTransform;
 
             M3.Icon("URL Icon", urlPill, "auto_awesome", 18f, new Vector2(-188f, 0f), M3Theme.OnSurfaceVariant);
@@ -661,6 +666,7 @@ namespace CardboardXR.Hands
         {
             m_FooterFill = M3.Surface("Browser Footer", body, new Vector2(0f, -216f),
                 new Vector2(836f, 52f), k_NightFooter, 16f);
+            GlassTheme.Register(m_FooterFill, k_NightFooter);
             var footer = m_FooterFill.rectTransform;
             m_StatusDot = M3.Surface("Status Dot", footer, new Vector2(-394f, 0f),
                 new Vector2(10f, 10f), M3Theme.Outline, M3Theme.k_ShapeFull);
@@ -973,11 +979,11 @@ namespace CardboardXR.Hands
             if (m_BodyBorder != null)
                 m_BodyBorder.color = m_NightMode ? k_NightBorder : k_DarkBorder;
             if (m_BodyFill != null)
-                m_BodyFill.color = m_NightMode ? k_NightBody : k_DarkBody;
+                GlassTheme.UpdateBase(m_BodyFill, m_NightMode ? k_NightBody : k_DarkBody);
             if (m_UrlBarFill != null)
-                m_UrlBarFill.color = m_NightMode ? k_NightUrlFill : k_DarkUrlFill;
+                GlassTheme.UpdateBase(m_UrlBarFill, m_NightMode ? k_NightUrlFill : k_DarkUrlFill);
             if (m_FooterFill != null)
-                m_FooterFill.color = m_NightMode ? k_NightFooter : k_DarkFooter;
+                GlassTheme.UpdateBase(m_FooterFill, m_NightMode ? k_NightFooter : k_DarkFooter);
             var chipColor = m_NightMode ? k_NightChipFill : k_DarkChipFill;
             for (var i = 0; i < m_ChipFills.Count; i++)
             {

@@ -31,7 +31,7 @@ namespace CardboardXR.Hands
         const float k_RecenterRate = 12f;
 
         static readonly Vector2 k_CanvasSize = new(340f, 240f);
-        static readonly Color k_BorderColor = new(0.82f, 0.74f, 1f, 0.26f);
+        static readonly Color k_BorderColor = new(0.82f, 0.74f, 1f, 0.42f);
         static readonly Color k_FillColor = new(0.06f, 0.07f, 0.10f, 0.85f);
         static readonly Color k_StripColor = new(0.14f, 0.15f, 0.21f, 0.90f);
         static readonly Color k_ThumbColor = new(0.82f, 0.74f, 1f, 0.95f);
@@ -145,11 +145,19 @@ namespace CardboardXR.Hands
 
         void Build()
         {
-            m_Surface = M3.Canvas("Air Touchpad", transform, k_CanvasSize, m_Distance, k_BorderColor);
+            // No filled canvas: only a hollow light border ring, so the glass body has nothing behind
+            // it and the real world shows through at high transparency.
+            m_Surface = M3.Canvas("Air Touchpad", transform, k_CanvasSize, m_Distance);
             m_Surface.gameObject.AddComponent<GazeCanvas>();
-            var body = M3.Surface("Touch Surface", m_Surface, Vector2.zero,
+            var frame = M3.Surface("Touch Border", m_Surface, Vector2.zero, k_CanvasSize, k_BorderColor,
+                M3Theme.k_ShapePanel);
+            GlassTheme.ApplyRing(frame, M3Theme.k_ShapePanel);
+            var bodyImage = M3.Surface("Touch Surface", m_Surface, Vector2.zero,
                 new Vector2(k_CanvasSize.x - 4f, k_CanvasSize.y - 4f), k_FillColor, M3Theme.k_ShapePanel - 1f,
-                raycastTarget: true).rectTransform;
+                raycastTarget: true);
+            GlassTheme.Register(bodyImage, k_FillColor);
+            GlassTheme.AddSoftShadow(bodyImage.rectTransform, M3Theme.k_ShapePanel, spread: 4f);
+            var body = bodyImage.rectTransform;
 
             M3.Surface("Scroll Track", body, new Vector2(150f, 10f), new Vector2(14f, 180f), k_StripColor,
                 M3Theme.k_ShapeFull);

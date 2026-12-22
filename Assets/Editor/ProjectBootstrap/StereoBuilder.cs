@@ -842,17 +842,32 @@ namespace ProjectBootstrap
             // Wake Word toggle: off by default, saved in PlayerPrefs (WakeWordSettings).
             var extras = panel.gameObject.AddComponent<SettingsExtras>();
             items[6] = ToolbarItem(panel, "Wake Word", "bolt", "Wake Word", extras.ToggleWakeWord);
+            // Glass transparency row under the toolbar items (GlassTheme: 40% to 95%). The label
+            // and slider are wired by SettingsExtras when the scene runs.
+            var glassRow = M3.Group("Glass Row", panel,
+                new Vector2(0f, k_ToolbarItemY - k_ToolbarRowHeight / 2f - k_SliderRowHeight / 2f),
+                new Vector2(660f, k_SliderRowHeight));
+            M3.Icon("Glass Icon", glassRow, "palette", 22f, new Vector2(-306f, 0f), M3Theme.OnSurfaceVariant);
+            var glassLabel = M3.Text("Glass Label", glassRow, "Glass 55%", M3Theme.Type.LabelLarge,
+                new Vector2(-232f, 0f), new Vector2(120f, 32f), M3Theme.OnSurface, TextAlignmentOptions.Left);
+            var glassSlider = M3.Slider("Glass Slider", glassRow, new Vector2(60f, 0f), 420f);
+            glassSlider.Value = GlassTheme.SliderFromTransparency(GlassTheme.Transparency);
             var serializedExtras = new SerializedObject(extras);
             serializedExtras.FindProperty("m_WakeWordButton").objectReferenceValue = items[6];
+            serializedExtras.FindProperty("m_TransparencySlider").objectReferenceValue = glassSlider;
+            serializedExtras.FindProperty("m_TransparencyLabel").objectReferenceValue = glassLabel;
             serializedExtras.ApplyModifiedPropertiesWithoutUndo();
             return (items, panel);
         }
 
         const float k_ToolbarItemWidth = 92f;
         const float k_ToolbarPadding = 12f;
-        const float k_ToolbarItemY = 0f;
-        // The items' 76 dp and the padding around them.
-        const float k_ToolbarHeight = 76f + 2f * k_ToolbarPadding;
+        // The items' 76 dp and the padding around them form the upper row; the glass slider row sits below.
+        const float k_ToolbarRowHeight = 76f + 2f * k_ToolbarPadding;
+        const float k_SliderRowHeight = 72f;
+        // Panel middle to the upper row's middle: half the slider row above it.
+        const float k_ToolbarItemY = k_SliderRowHeight / 2f;
+        const float k_ToolbarHeight = k_ToolbarRowHeight + k_SliderRowHeight;
 
         static M3Button ToolbarItem(RectTransform panel, string name, string icon, string label, UnityAction onClick) =>
             M3.ToolbarItem(name, panel, icon, label, new Vector2(0f, k_ToolbarItemY), k_ToolbarItemWidth, onClick);

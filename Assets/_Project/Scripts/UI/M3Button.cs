@@ -40,6 +40,7 @@ namespace CardboardXR.UI
         [SerializeField] TMP_Text m_Icon;
         [SerializeField] M3StateLayer m_StateLayer;
         [SerializeField] Color m_SwatchColor = Color.white;
+        [SerializeField] bool m_Glass;
 
         const float k_FlashSeconds = 0.18f;
         const float k_FlashScale = 0.08f;
@@ -52,6 +53,18 @@ namespace CardboardXR.UI
 
         public Button Button => m_Button;
         public TMP_Text Label => m_Label;
+
+        /// <summary>When true the container colour follows the glass transparency (GlassTheme), as on
+        /// AirKeyboard keys, so the room shows through the key and the label stays readable.</summary>
+        public bool Glass
+        {
+            get => m_Glass;
+            set
+            {
+                m_Glass = value;
+                Apply();
+            }
+        }
 
         public bool Selected
         {
@@ -107,16 +120,27 @@ namespace CardboardXR.UI
             Apply();
         }
 
-        void OnEnable() => Apply();
+        void OnEnable()
+        {
+            GlassTheme.Changed += HandleGlassChanged;
+            Apply();
+        }
 
         void OnDisable()
         {
+            GlassTheme.Changed -= HandleGlassChanged;
             if (m_FlashStartedAt >= 0f)
             {
                 m_FlashStartedAt = -1f;
                 m_HasPreFlashColor = false;
                 transform.localScale = Vector3.one;
             }
+        }
+
+        void HandleGlassChanged()
+        {
+            if (m_Glass)
+                Apply();
         }
 
         void Update()
@@ -202,6 +226,8 @@ namespace CardboardXR.UI
                 return;
             m_WasInteractable = m_Button.interactable;
             var (container, outline, content) = Colors(m_Variant, m_Selected, m_WasInteractable, m_SwatchColor);
+            if (m_Glass)
+                container = GlassTheme.ButtonGlass(container, m_Selected, GlassTheme.Transparency);
             if (m_Container != null)
                 m_Container.color = container;
             if (m_Outline != null)

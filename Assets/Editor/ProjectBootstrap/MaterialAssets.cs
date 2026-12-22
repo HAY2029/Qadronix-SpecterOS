@@ -29,6 +29,9 @@ namespace ProjectBootstrap
             if (assets != null && assets.Regular != null && assets.Medium != null && assets.Icons != null && assets.Round != null)
             {
                 AddMissingIcons(assets.Icons);
+                EnsureTextShadow(assets.Regular);
+                EnsureTextShadow(assets.Medium);
+                EnsureTextShadow(assets.Icons);
                 return;
             }
 
@@ -41,6 +44,9 @@ namespace ProjectBootstrap
                 assets = ScriptableObject.CreateInstance<M3Assets>();
                 AssetDatabase.CreateAsset(assets, path);
             }
+            EnsureTextShadow(regular);
+            EnsureTextShadow(medium);
+            EnsureTextShadow(icons);
             assets.Set(regular, medium, icons, round);
             EditorUtility.SetDirty(assets);
             AssetDatabase.SaveAssets();
@@ -166,6 +172,50 @@ namespace ProjectBootstrap
             }
             EditorUtility.SetDirty(fontAsset);
             return fontAsset;
+        }
+
+        // A soft dark underlay behind every glyph (TextMesh Pro's SDF underlay, one pass, no extra
+        // geometry), so text and icons stay readable at any glass transparency, even 95%.
+        static void EnsureTextShadow(TMP_FontAsset font)
+        {
+            if (font == null || font.material == null)
+                return;
+            var material = font.material;
+            var changed = false;
+            if (material.GetColor("_UnderlayColor").a < 0.5f)
+            {
+                material.SetColor("_UnderlayColor", new Color(0f, 0f, 0f, 0.85f));
+                changed = true;
+            }
+            if (material.GetFloat("_UnderlayDilate") < 0.1f)
+            {
+                material.SetFloat("_UnderlayDilate", 0.6f);
+                changed = true;
+            }
+            if (material.GetFloat("_UnderlaySoftness") < 0.1f)
+            {
+                material.SetFloat("_UnderlaySoftness", 0.4f);
+                changed = true;
+            }
+            if (material.GetFloat("_UnderlayOffsetX") != 0f)
+            {
+                material.SetFloat("_UnderlayOffsetX", 0f);
+                changed = true;
+            }
+            if (material.GetFloat("_UnderlayOffsetY") != 0f)
+            {
+                material.SetFloat("_UnderlayOffsetY", 0f);
+                changed = true;
+            }
+            if (!material.IsKeywordEnabled("UNDERLAY_ON"))
+            {
+                material.EnableKeyword("UNDERLAY_ON");
+                changed = true;
+            }
+            if (!changed)
+                return;
+            EditorUtility.SetDirty(font);
+            AssetDatabase.SaveAssets();
         }
 
         // Icons named since the icon font was made: its atlas holds only the listed glyphs.

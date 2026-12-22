@@ -1,4 +1,5 @@
 using CardboardXR.UI;
+using TMPro;
 using UnityEngine;
 
 namespace CardboardXR.Hands
@@ -11,6 +12,8 @@ namespace CardboardXR.Hands
     public class SettingsExtras : MonoBehaviour
     {
         [SerializeField] M3Button m_WakeWordButton;
+        [SerializeField] M3Slider m_TransparencySlider;
+        [SerializeField] TMP_Text m_TransparencyLabel;
 
         public void ToggleWakeWord()
         {
@@ -21,12 +24,30 @@ namespace CardboardXR.Hands
         void OnEnable()
         {
             WakeWordSettings.Changed += RefreshWakeWord;
+            GlassTheme.Changed += RefreshGlass;
+            if (m_TransparencySlider != null)
+                m_TransparencySlider.Clicked += OnTransparencyClicked;
             RefreshWakeWord();
+            RefreshGlass();
         }
 
         void OnDisable()
         {
             WakeWordSettings.Changed -= RefreshWakeWord;
+            GlassTheme.Changed -= RefreshGlass;
+            if (m_TransparencySlider != null)
+                m_TransparencySlider.Clicked -= OnTransparencyClicked;
+        }
+
+        void OnTransparencyClicked(float fraction) =>
+            GlassTheme.SetTransparency(GlassTheme.TransparencyFromSlider(fraction));
+
+        void RefreshGlass()
+        {
+            if (m_TransparencyLabel != null)
+                m_TransparencyLabel.text = $"Glass {Mathf.RoundToInt(GlassTheme.Transparency * 100f)}%";
+            if (m_TransparencySlider != null)
+                m_TransparencySlider.Value = GlassTheme.SliderFromTransparency(GlassTheme.Transparency);
         }
 
         void RefreshWakeWord()

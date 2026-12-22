@@ -23,8 +23,8 @@ namespace CardboardXR.Hands
 
         static readonly Vector2 k_CanvasSize = new(760f, 312f);
         static readonly Color k_StatusBarColor = new(0.05f, 0.06f, 0.09f, 0.92f);
-        static readonly Color k_StatusBarBorderColor = new(0.82f, 0.74f, 1f, 0.24f);
-        static readonly Color k_WindowBorderColor = new(0.82f, 0.74f, 1f, 0.26f);
+        static readonly Color k_StatusBarBorderColor = new(0.82f, 0.74f, 1f, 0.42f);
+        static readonly Color k_WindowBorderColor = new(0.82f, 0.74f, 1f, 0.42f);
         static readonly Color k_WindowBodyColor = new(0.06f, 0.07f, 0.10f, 0.92f);
         static readonly Color k_BadgeFillColor = new(0.24f, 0.18f, 0.44f, 0.94f);
         static readonly Color k_TrackingPillColor = new(0.14f, 0.16f, 0.22f, 0.94f);
@@ -364,8 +364,12 @@ namespace CardboardXR.Hands
         {
             var barBorder = M3.Surface("Top Status Bar Border", m_Surface, new Vector2(0f, 136f),
                 new Vector2(760f, 40f), k_StatusBarBorderColor, M3Theme.k_ShapeFull);
-            var bar = M3.Surface("Top Status Bar", barBorder.rectTransform, Vector2.zero,
-                new Vector2(756f, 36f), k_StatusBarColor, M3Theme.k_ShapeFull).rectTransform;
+            GlassTheme.ApplyRing(barBorder, M3Theme.k_ShapeFull);
+            GlassTheme.AddSoftShadow(barBorder.rectTransform, M3Theme.k_ShapeFull, spread: 4f);
+            var barFill = M3.Surface("Top Status Bar", barBorder.rectTransform, Vector2.zero,
+                new Vector2(756f, 36f), k_StatusBarColor, M3Theme.k_ShapeFull);
+            GlassTheme.Register(barFill, k_StatusBarColor);
+            var bar = barFill.rectTransform;
 
             m_ClockText = M3.Text("Clock", bar, "--:--", M3Theme.Type.TitleMedium,
                 new Vector2(-324f, 0f), new Vector2(76f, 28f), M3Theme.OnSurface, TextAlignmentOptions.Left);
@@ -416,8 +420,12 @@ namespace CardboardXR.Hands
         {
             var bodyOutline = M3.Surface("Window Border", m_Surface, new Vector2(0f, -26f),
                 new Vector2(760f, 260f), k_WindowBorderColor, M3Theme.k_ShapePanel);
-            var body = M3.Surface("Window Body", bodyOutline.rectTransform, Vector2.zero,
-                new Vector2(756f, 256f), k_WindowBodyColor, M3Theme.k_ShapePanel - 1f).rectTransform;
+            GlassTheme.ApplyRing(bodyOutline, M3Theme.k_ShapePanel);
+            GlassTheme.AddSoftShadow(bodyOutline.rectTransform, M3Theme.k_ShapePanel);
+            var bodyFill = M3.Surface("Window Body", bodyOutline.rectTransform, Vector2.zero,
+                new Vector2(756f, 256f), k_WindowBodyColor, M3Theme.k_ShapePanel - 1f);
+            GlassTheme.Register(bodyFill, k_WindowBodyColor);
+            var body = bodyFill.rectTransform;
 
             // Header row: subtle brand title and live voice pipeline stage pill.
             var brand = M3.Text("Brand", body, "SpecterOS", M3Theme.Type.LabelLarge,
@@ -443,8 +451,11 @@ namespace CardboardXR.Hands
         {
             m_SearchBorder = M3.Surface("Search Bar Border", body, new Vector2(0f, 48f),
                 new Vector2(700f, 58f), k_SearchBorderColor, M3Theme.k_ShapeFull);
-            var pill = M3.Surface("Search Bar Pill", m_SearchBorder.rectTransform, Vector2.zero,
-                new Vector2(696f, 54f), k_SearchFillColor, M3Theme.k_ShapeFull).rectTransform;
+            GlassTheme.ApplyRing(m_SearchBorder, M3Theme.k_ShapeFull);
+            var pillFill = M3.Surface("Search Bar Pill", m_SearchBorder.rectTransform, Vector2.zero,
+                new Vector2(696f, 54f), k_SearchFillColor, M3Theme.k_ShapeFull);
+            GlassTheme.Register(pillFill, k_SearchFillColor);
+            var pill = pillFill.rectTransform;
 
             M3.Icon("Search Icon", pill, "auto_awesome", 22f, new Vector2(-316f, 0f), M3Theme.Primary);
             m_SearchInput = CreateInputField(pill, new Vector2(-36f, 0f), new Vector2(514f, 44f));
@@ -545,8 +556,10 @@ namespace CardboardXR.Hands
 
         void BuildFooterStatusBar(RectTransform body)
         {
-            var footer = M3.Surface("Footer Status Bar", body, new Vector2(0f, -91f),
-                new Vector2(700f, 52f), k_FooterFillColor, 18f).rectTransform;
+            var footerFill = M3.Surface("Footer Status Bar", body, new Vector2(0f, -91f),
+                new Vector2(700f, 52f), k_FooterFillColor, 18f);
+            GlassTheme.Register(footerFill, k_FooterFillColor);
+            var footer = footerFill.rectTransform;
             m_FooterDot = M3.Surface("Status Dot", footer, new Vector2(-326f, 0f),
                 new Vector2(10f, 10f), M3Theme.Outline, M3Theme.k_ShapeFull);
             m_FooterStatusText = M3.Text("Status Text", footer, k_DefaultReadyText, M3Theme.Type.BodyLarge,
