@@ -44,7 +44,9 @@ namespace CardboardXR.Hands
         bool m_Shift, m_CapsLock, m_Ctrl, m_Alt, m_Win;
         bool m_Arabic;
         float m_LastShiftTap = -10f;
-        bool m_IsVisible = true;
+        // Starts hidden: at launch only the main HUD and the Dock show. The keyboard opens from the
+        // Dock tray icon, the Quick menu or the HUD Keyboard button.
+        bool m_IsVisible;
 
         public bool IsVisible => m_IsVisible;
         public bool IsArabic => m_Arabic;
@@ -114,6 +116,8 @@ namespace CardboardXR.Hands
             Build();
             if (!m_Spatial.TryApplySavedPose())
                 PositionSurface();
+            if (m_Surface != null)
+                m_Surface.gameObject.SetActive(false);
         }
 
         void Build()
