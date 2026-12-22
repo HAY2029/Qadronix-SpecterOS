@@ -60,8 +60,13 @@ namespace CardboardXR.Hands
         bool m_RequestingMicrophonePermission;
         int m_VoiceSequence;
         public bool IsListening => m_IsRecording;
-        /// <summary>True when a Groq key is available (environment, saved on device, or Inspector). The key itself is never exposed.</summary>
+        /// <summary>True when a Groq key is available (environment, saved on device, Inspector or build). The key itself is never exposed.</summary>
         public bool HasApiKey => GroqKeyStore.HasKey(m_ApiKey);
+        public GroqKeyStore.KeySource ApiKeySource => GroqKeyStore.ResolveSource(m_ApiKey);
+        public string ApiKeyStatusText => GroqKeyStore.StatusText(m_ApiKey);
+
+        public const string ConnectionOk = "Connection OK";
+        public const string ConnectionNoKey = "المفتاح غير مضبوط";
 
         /// <summary>The model chosen in the AI / Voice settings page, or the Inspector default.</summary>
         public string CurrentModel
@@ -93,7 +98,7 @@ namespace CardboardXR.Hands
         {
             var key = GroqKeyStore.ResolveKey(m_ApiKey);
             if (string.IsNullOrWhiteSpace(key))
-                return "No API key set";
+                return ConnectionNoKey;
             try
             {
                 using var request = UnityWebRequest.Get(k_ModelsEndpoint);
@@ -102,19 +107,34 @@ namespace CardboardXR.Hands
                 await request.SendWebRequest();
                 if (request.result != UnityWebRequest.Result.Success)
                 {
-                    Debug.LogWarning($"[AI] Connection test failed ({request.responseCode})");
-                    return request.responseCode > 0
-                        ? $"Connection failed (HTTP {request.responseCode})"
-                        : "Connection failed (offline)";
+                    Debug.LogWarning($"[AI] Connection test failed ({request.responseCode}): {request.error}");
+                    return DescribeConnectionFailure(request.responseCode, request.error);
                 }
                 Debug.Log("[AI] Connection test OK");
-                return "Connection OK";
+                return ConnectionOk;
             }
             catch (Exception)
             {
                 Debug.LogWarning("[AI] Connection test error");
-                return "Connection test failed";
+                return "تعذر إكمال اختبار الاتصال";
             }
+        }
+
+        /// <summary>Explains why Test Connection failed without showing or logging the key. Pure.</summary>
+        public static string DescribeConnectionFailure(long responseCode, string error)
+        {
+            if (responseCode == 401 || responseCode == 403)
+                return $"المفتاح غير صالح (HTTP {responseCode})";
+            if (responseCode == 429)
+                return "تم تجاوز حد الطلبات (HTTP 429)";
+            if (responseCode >= 500)
+                return $"خطأ في خادم Groq (HTTP {responseCode})";
+            if (responseCode > 0)
+                return $"فشل الاتصال (HTTP {responseCode})";
+            if (!string.IsNullOrWhiteSpace(error) &&
+                error.IndexOf("timeout", StringComparison.OrdinalIgnoreCase) >= 0)
+                return "انتهت مهلة الاتصال";
+            return "تعذر الاتصال بالشبكة";
         }
 
         /// <summary>Saves the Groq API key on the device in PlayerPrefs. Not encrypted; see GroqKeyStore. Never logs the key.</summary>

@@ -20,6 +20,37 @@ namespace CardboardXR.Hands
         /// <summary>Resources asset name the build writes the key into; see StereoBuilder.InjectBuildKey.</summary>
         public const string BuildKeyResource = "GroqBuildKey";
 
+        /// <summary>Where the active key comes from, for the settings status line only.</summary>
+        public enum KeySource
+        {
+            None,
+            Build,
+            Input,
+        }
+
+        /// <summary>Resolves where the active key comes from. The key itself is never returned.</summary>
+        public static KeySource ResolveSource(string serializedKey) =>
+            ResolveSource(SafeEnvironmentValue(), PlayerPrefs.GetString(PrefsKey, string.Empty), serializedKey, LoadBuildKey());
+
+        /// <summary>Pure source resolution in the same order as ResolveKey.</summary>
+        public static KeySource ResolveSource(string environmentKey, string savedKey, string serializedKey, string buildKey)
+        {
+            if (!string.IsNullOrWhiteSpace(environmentKey) || !string.IsNullOrWhiteSpace(savedKey) ||
+                !string.IsNullOrWhiteSpace(serializedKey))
+                return KeySource.Input;
+            return !string.IsNullOrWhiteSpace(buildKey) ? KeySource.Build : KeySource.None;
+        }
+
+        /// <summary>The status shown in settings: set from the build, set from input, or not set.</summary>
+        public static string StatusText(string serializedKey) => StatusText(ResolveSource(serializedKey));
+
+        public static string StatusText(KeySource source) => source switch
+        {
+            KeySource.Build => "المفتاح مضبوط (من البناء)",
+            KeySource.Input => "المفتاح مضبوط (من الإدخال)",
+            _ => "غير مضبوط",
+        };
+
         /// <summary>Resolves the key to use. Returns an empty string when no key is available.</summary>
         public static string ResolveKey(string serializedKey) =>
             ResolveKey(SafeEnvironmentValue(), PlayerPrefs.GetString(PrefsKey, string.Empty), serializedKey, LoadBuildKey());

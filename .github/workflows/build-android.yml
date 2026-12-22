@@ -2,8 +2,9 @@ name: Build and Publish Android APK
 
 # Manual build on the branch chosen in the GitHub "Run workflow" branch picker (any branch, not
 # only main). Every run increments versionCode, signs the APK with the keystore from Actions
-# secrets, builds WITHOUT any Groq key (the user enters their key in settings), and publishes only
-# Qadronix-SpecterOS.apk and version.json to the separate public releases repository.
+# secrets, passes the GROQ_API_KEY secret into the build (if set; otherwise the user enters the key
+# in settings), and publishes only Qadronix-SpecterOS.apk and version.json to the separate public
+# releases repository.
 #
 # Required Actions secrets (Settings > Secrets and variables > Actions):
 #   UNITY_EMAIL, UNITY_PASSWORD
@@ -147,8 +148,8 @@ jobs:
           CARDBOARDXR_KEYSTORE: ${{ env.CARDBOARDXR_KEYSTORE }}
           CARDBOARDXR_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           CARDBOARDXR_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          # Published builds never include a Groq key; the user enters it in Settings.
-          QADRONIX_RELEASE: '1'
+          # The key from Actions secrets reaches the build; never print it or put it in code.
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           QADRONIX_RELEASES_REPO: ${{ secrets.RELEASES_REPO }}
         run: |
           set -euo pipefail
@@ -162,10 +163,12 @@ jobs:
             -buildTarget Android \
             -executeMethod ProjectBootstrap.StereoBuilder.BuildAndroid 2>&1 | tee build.log
           test -s Builds/CardboardXR.apk
-          grep -Fq "[Build] Release build: no Groq key injected" build.log ||
-            { echo "::error::Release build did not confirm key injection is disabled."; exit 1; }
-          ! grep -Fq "Groq API key injected" build.log ||
-            { echo "::error::A Groq key was injected into a published build."; exit 1; }
+          if [ -n "${GROQ_API_KEY:-}" ]; then
+            grep -Fq "[Build] Groq API key injected" build.log ||
+              { echo "::error::GROQ_API_KEY was set but the build did not inject it."; exit 1; }
+          fi
+          test ! -f Assets/Resources/GroqBuildKey.txt ||
+            { echo "::error::The temporary build key file was not cleaned up."; exit 1; }
 
       - name: Verify APK is signed
         run: |

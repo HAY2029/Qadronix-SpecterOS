@@ -122,15 +122,9 @@ namespace ProjectBootstrap
         // Writes GROQ_API_KEY into Assets/Resources/GroqBuildKey.txt for this build only (the folder is
         // in .gitignore). Missing secret is fine: the app falls back to PlayerPrefs or the Inspector.
         // The key in Resources is extractable from the built APK; use only a limited or personal key.
+        // The written file is imported synchronously so BuildPlayer packs it into Resources.
         static bool InjectBuildKey()
         {
-            // Published builds never carry a key: QADRONIX_RELEASE=1 disables injection even if the
-            // environment happens to have GROQ_API_KEY. The user enters their key in settings.
-            if (System.Environment.GetEnvironmentVariable("QADRONIX_RELEASE") == "1")
-            {
-                Debug.Log("[Build] Release build: no Groq key injected");
-                return false;
-            }
             var key = System.Environment.GetEnvironmentVariable("GROQ_API_KEY");
             if (string.IsNullOrWhiteSpace(key))
             {
@@ -138,7 +132,9 @@ namespace ProjectBootstrap
                 return false;
             }
             System.IO.Directory.CreateDirectory(BuildKeyFolder);
-            System.IO.File.WriteAllText(System.IO.Path.Combine(BuildKeyFolder, CardboardXR.Hands.GroqKeyStore.BuildKeyResource + ".txt"), key.Trim());
+            var assetPath = BuildKeyFolder + "/" + CardboardXR.Hands.GroqKeyStore.BuildKeyResource + ".txt";
+            System.IO.File.WriteAllText(assetPath, key.Trim());
+            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
             Debug.Log("[Build] Groq API key injected into the build resources");
             return true;
         }
@@ -159,7 +155,9 @@ namespace ProjectBootstrap
                 commit = commit.Trim().Substring(0, 7);
             System.IO.Directory.CreateDirectory(BuildKeyFolder);
             var content = $"branch={branch.Trim()}\ncommit={commit.Trim()}\nreleasesRepo={(repo ?? string.Empty).Trim()}\n";
-            System.IO.File.WriteAllText(System.IO.Path.Combine(BuildKeyFolder, CardboardXR.Hands.QadronixBuildInfo.ResourceName + ".txt"), content);
+            var assetPath = BuildKeyFolder + "/" + CardboardXR.Hands.QadronixBuildInfo.ResourceName + ".txt";
+            System.IO.File.WriteAllText(assetPath, content);
+            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
             Debug.Log($"[Build] Build info: {branch.Trim()} @ {commit.Trim()}");
             return true;
         }

@@ -161,8 +161,8 @@ namespace CardboardXR.Hands
                 new Vector2(0f, 180f), new Vector2(580f, 30f), M3Theme.OnSurface, TextAlignmentOptions.Left);
             title.textWrappingMode = TextWrappingModes.NoWrap;
 
-            m_StatusText = M3.Text("Key Status", body, "Key: Not set", M3Theme.Type.LabelLarge,
-                new Vector2(0f, 142f), new Vector2(580f, 24f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Left);
+            m_StatusText = M3.Text("Key Status", body, GroqKeyStore.StatusText(string.Empty), M3Theme.Type.LabelLarge,
+                new Vector2(0f, 142f), new Vector2(580f, 24f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Center);
             m_StatusText.textWrappingMode = TextWrappingModes.NoWrap;
 
             var fieldBorder = M3.Surface("Key Field Border", body, new Vector2(-22f, 86f),
@@ -193,8 +193,8 @@ namespace CardboardXR.Hands
                 m_ModelButtons.Add(button);
             }
 
-            M3.Button("Test Connection", body, "Test Connection", M3Button.Variant.Tonal,
-                new Vector2(0f, -126f), TestConnection, width: 200f);
+            M3.Button("Test Connection", body, "اختبار الاتصال", M3Button.Variant.Tonal,
+                new Vector2(0f, -126f), TestConnection, width: 220f);
 
             m_HintText = M3.Text("Hint", body, "Type the key with AirKeyboard. Enter saves, Esc closes.", M3Theme.Type.BodyMedium,
                 new Vector2(0f, -186f), new Vector2(600f, 22f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Left);
@@ -363,7 +363,7 @@ namespace CardboardXR.Hands
             m_Testing = false;
             if (this == null)
                 return;
-            var ok = result == "Connection OK";
+            var ok = result == AICommandController.ConnectionOk;
             if (ok)
             {
                 GroqKeyStore.MarkVerified();
@@ -388,8 +388,9 @@ namespace CardboardXR.Hands
 
         void RefreshStatus()
         {
+            var status = m_AICommands != null ? m_AICommands.ApiKeyStatusText : GroqKeyStore.StatusText(string.Empty);
             var hasKey = m_AICommands != null ? m_AICommands.HasApiKey : GroqKeyStore.HasKey(string.Empty);
-            SetStatusMessage(hasKey ? "Key: Set" : "Key: Not set", isError: false, isSet: hasKey);
+            SetStatusMessage(status, isError: false, isSet: hasKey);
         }
 
         void RefreshModelButtons()
@@ -407,7 +408,9 @@ namespace CardboardXR.Hands
         {
             if (m_StatusText == null)
                 return;
-            m_StatusText.text = message;
+            var shown = message ?? string.Empty;
+            m_StatusText.isRightToLeftText = ArabicText.ContainsArabic(shown);
+            m_StatusText.text = ArabicText.Shape(shown);
             m_StatusText.color = isError ? M3Theme.Error : (isSet ? k_OkColor : M3Theme.OnSurfaceVariant);
         }
 
