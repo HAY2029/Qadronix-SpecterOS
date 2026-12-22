@@ -160,6 +160,7 @@ jobs:
           echo "VERSION_CODE=$NEXT" >> "$GITHUB_ENV"
 
       - name: Build Android APK
+        shell: bash
         env:
           CARDBOARDXR_VERSION: ${{ env.VERSION_NAME }}
           CARDBOARDXR_VERSION_CODE: ${{ env.VERSION_CODE }}
