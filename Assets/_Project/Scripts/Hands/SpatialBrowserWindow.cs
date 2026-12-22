@@ -69,7 +69,9 @@ namespace CardboardXR.Hands
 
         RectTransform m_Surface;
         WindowManipulator m_Window;
+        SpatialWindow m_Spatial;
         SpatialAnchorWindow m_Anchor;
+        bool m_Placed;
         Image m_BodyBorder;
         Image m_BodyFill;
         Image m_UrlBarBorder;
@@ -143,8 +145,13 @@ namespace CardboardXR.Hands
             m_IsVisible = visible;
             if (m_Surface != null)
             {
-                if (visible && reposition)
+                // Only a window that has never been placed yet picks a spot: a window the user has
+                // already put somewhere keeps its pose, and no other window moves for it.
+                if (visible && reposition && !m_Placed)
+                {
                     PositionIfUnanchored(yawOffsetDegrees: 0f);
+                    m_Placed = true;
+                }
                 if (instant)
                     m_Surface.gameObject.SetActive(visible);
                 else
@@ -199,8 +206,21 @@ namespace CardboardXR.Hands
             if (m_Anchor != null && m_Anchor.IsAnchored)
                 m_Anchor.Unpin(SpatialAnchorWindow.StatusFloating);
             m_Window?.StopActiveTransition();
-            PositionRelativeToHead(yawOffsetDegrees, smooth: true);
+            PositionRelativeToHead(yawOffsetDegrees + ClearYawOffset(), smooth: true);
+            m_Placed = true;
         }
+
+        // A yaw that keeps this window clear of the other registered windows (0 when alone).
+        float ClearYawOffset()
+        {
+            if (m_Head == null)
+                ResolveReferences();
+            var offset = new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance);
+            return WindowRegistry.FindClearYaw(WindowRegistry.BrowserId, m_Head, offset, m_Distance, k_CanvasSize.x,
+                k_CanvasSize.y);
+        }
+
+        void HandleRecenterRequested() => RecenterWindow();
 
         public void NavigateHome()
         {
@@ -323,7 +343,16 @@ namespace CardboardXR.Hands
             SessionLog.KeepTag("[Browser]");
             ResolveReferences();
             BuildWindow();
-            PositionIfUnanchored(yawOffsetDegrees: 0f);
+            m_Spatial = m_Surface.gameObject.AddComponent<SpatialWindow>();
+            m_Spatial.Configure(WindowRegistry.BrowserId, m_Surface, m_Head);
+            m_Spatial.RecenterRequested += HandleRecenterRequested;
+            if (m_Spatial.TryApplySavedPose())
+                m_Placed = true;
+            else
+            {
+                PositionIfUnanchored(yawOffsetDegrees: 0f);
+                m_Placed = true;
+            }
             ApplyTheme();
             UpdateUrlFocusVisual();
             PopulateHomeCards();
@@ -917,6 +946,10 @@ namespace CardboardXR.Hands
 
         void HandleAnchorStateChanged(bool anchored, string status)
         {
+            // While pinned to a world anchor the head-relative pose is not the window's state; saved
+            // head-relative poses resume once it floats again.
+            if (m_Spatial != null)
+                m_Spatial.PersistPose = !anchored;
             if (m_PinButton != null)
                 m_PinButton.Selected = anchored;
 
@@ -1010,7 +1043,7 @@ namespace CardboardXR.Hands
         {
             if (m_Anchor != null && m_Anchor.IsAnchored)
                 return;
-            PositionRelativeToHead(yawOffsetDegrees);
+            PositionRelativeToHead(yawOffsetDegrees + ClearYawOffset());
         }
 
         void PositionRelativeToHead(float yawOffsetDegrees, bool smooth = false)

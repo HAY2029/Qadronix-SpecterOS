@@ -126,7 +126,7 @@ namespace CardboardXR.Hands
         void Awake()
         {
             if (m_Window == null)
-                m_Window = FindAnyObjectByType<WindowManipulator>();
+                m_Window = WindowRegistry.PrimaryManipulator;
             if (m_Background == null)
                 m_Background = FindAnyObjectByType<BackgroundModeController>();
             SessionLog.KeepTag("[AI]");
@@ -198,7 +198,7 @@ namespace CardboardXR.Hands
             {
                 case "resize_window":
                     if (m_Window == null)
-                        m_Window = FindAnyObjectByType<WindowManipulator>();
+                        m_Window = WindowRegistry.PrimaryManipulator;
                     if (m_Window == null)
                         return Result("Resize requested, but no WindowManipulator is available");
                     if (parameters.factor <= 0f || float.IsNaN(parameters.factor) || float.IsInfinity(parameters.factor))
@@ -208,7 +208,7 @@ namespace CardboardXR.Hands
 
                 case "move_window":
                     if (m_Window == null)
-                        m_Window = FindAnyObjectByType<WindowManipulator>();
+                        m_Window = WindowRegistry.PrimaryManipulator;
                     if (m_Window == null)
                         return Result("Move requested, but no WindowManipulator is available");
                     var offset = new Vector3(parameters.x, parameters.y, parameters.z);
@@ -221,7 +221,7 @@ namespace CardboardXR.Hands
 
                 case "recenter_window":
                     if (m_Window == null)
-                        m_Window = FindAnyObjectByType<WindowManipulator>();
+                        m_Window = WindowRegistry.PrimaryManipulator;
                     if (m_Window == null)
                         return Result("Recenter requested, but no WindowManipulator is available");
                     m_Window.RecenterInFrontOfUser();
@@ -229,7 +229,7 @@ namespace CardboardXR.Hands
 
                 case "snap_window":
                     if (m_Window == null)
-                        m_Window = FindAnyObjectByType<WindowManipulator>();
+                        m_Window = WindowRegistry.PrimaryManipulator;
                     if (m_Window == null)
                         return Result("Snap requested, but no WindowManipulator is available");
                     if (!Enum.TryParse(parameters.snap_position, true, out WindowSnapPosition snapPosition) ||

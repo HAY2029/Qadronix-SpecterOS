@@ -33,6 +33,7 @@ namespace CardboardXR.Hands
 
         readonly List<M3Button> m_ModelButtons = new();
         RectTransform m_Surface;
+        SpatialWindow m_Spatial;
         TMP_InputField m_Input;
         TMP_Text m_StatusText;
         TMP_Text m_HintText;
@@ -64,9 +65,25 @@ namespace CardboardXR.Hands
             SessionLog.KeepTag("[Key]");
             ResolveReferences();
             BuildPanel();
-            PositionRelativeToHead();
+            ConfigureSpatialWindow();
+            if (m_Spatial == null || !m_Spatial.TryApplySavedPose())
+                PositionRelativeToHead();
             SetVisible(false);
         }
+
+        void ConfigureSpatialWindow()
+        {
+            if (m_Surface == null)
+                return;
+            m_Spatial = m_Surface.GetComponent<SpatialWindow>();
+            if (m_Spatial == null)
+                m_Spatial = m_Surface.gameObject.AddComponent<SpatialWindow>();
+            m_Spatial.Configure(WindowRegistry.KeyPanelId, m_Surface, m_Head);
+            m_Spatial.RecenterRequested -= HandleRecenterRequested;
+            m_Spatial.RecenterRequested += HandleRecenterRequested;
+        }
+
+        void HandleRecenterRequested() => PositionRelativeToHead();
 
         void OnEnable()
         {
@@ -259,7 +276,9 @@ namespace CardboardXR.Hands
                 {
                     if (m_Head == null)
                         ResolveReferences();
-                    PositionRelativeToHead();
+                    // First open: a spot clear of the windows already showing. Later opens: its own pose.
+                    if (m_Spatial == null || !m_Spatial.TryApplySavedPose())
+                        PositionRelativeToHead();
                     RefreshStatus();
                     RefreshModelButtons();
                 }
@@ -422,8 +441,10 @@ namespace CardboardXR.Hands
             if (flatForward.sqrMagnitude < 1e-4f)
                 flatForward = Vector3.forward;
             flatForward.Normalize();
-            var yawRotation = Quaternion.LookRotation(flatForward, Vector3.up);
             var offset = SpatialStability.ClampHeadOffset(new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance));
+            var clearYaw = WindowRegistry.FindClearYaw(WindowRegistry.KeyPanelId, m_Head, offset, m_Distance,
+                k_CanvasSize.x, k_CanvasSize.y);
+            var yawRotation = Quaternion.LookRotation(flatForward, Vector3.up) * Quaternion.Euler(0f, clearYaw, 0f);
             var position = m_Head.position + yawRotation * offset;
             m_Surface.SetPositionAndRotation(position, yawRotation);
         }

@@ -82,6 +82,15 @@ namespace CardboardXR.UI
             transform.localScale = m_BaseScale * Mathf.Lerp(k_StartScale, 1f, eased);
         }
 
+        // Updates the resting scale the fade returns to, after a window is resized by hand. Without
+        // this, hiding and showing a resized window would put its old size back.
+        public void SetBaseScale(Vector3 scale)
+        {
+            if (scale.x <= 0f || scale.y <= 0f || scale.z <= 0f)
+                return;
+            m_BaseScale = scale;
+        }
+
         // Shows an object, fading it in if it can; cancels a fade out.
         public static void Show(GameObject target)
         {

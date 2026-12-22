@@ -1,5 +1,6 @@
 using UnityEngine;
 using CardboardXR.Stereo;
+using CardboardXR.UI;
 using System.Collections;
 
 namespace CardboardXR.Hands
@@ -42,9 +43,13 @@ namespace CardboardXR.Hands
         bool m_Settling;
         Vector3 m_SettleTarget;
         Quaternion m_SettleRotation;
+        M3Fade m_Fade;
 
         public bool IsDragging => m_Dragging;
         public event System.Action DragStarted;
+
+        /// <summary>Which registered window this belongs to (see WindowRegistry). Empty for demo objects.</summary>
+        public string WindowId { get; set; }
 
         void Awake()
         {
@@ -60,6 +65,7 @@ namespace CardboardXR.Hands
             }
             if (m_Window != null)
                 m_ReferenceScale = m_Window.localScale;
+            m_Fade = GetComponent<M3Fade>();
             SessionLog.KeepTag("[Window]");
         }
 
@@ -84,7 +90,7 @@ namespace CardboardXR.Hands
             var depth = Vector3.Dot(delta, normal);
             var scale = Mathf.Clamp(m_StartScaleFactor * Mathf.Exp(depth * m_DepthScaleSensitivity), m_MinScale,
                 Mathf.Max(m_MinScale, m_MaxScale));
-            m_Window.localScale = m_ReferenceScale * scale;
+            ApplyScale(scale);
             if (Mathf.Abs(scale - m_LastLoggedScale) >= 0.1f)
             {
                 m_LastLoggedScale = scale;
@@ -146,6 +152,30 @@ namespace CardboardXR.Hands
             m_ReferenceScale = referenceScale;
         }
 
+        /// <summary>This window's current scale relative to its reference (1x) scale.</summary>
+        public float ScaleFactor =>
+            m_Window != null && m_ReferenceScale.x != 0f ? m_Window.localScale.x / m_ReferenceScale.x : 1f;
+
+        /// <summary>Restores a saved scale factor without a log line or a drag change (used per window).</summary>
+        public void SetScaleFactor(float factor)
+        {
+            if (m_Window == null || float.IsNaN(factor) || float.IsInfinity(factor))
+                return;
+            ApplyScale(factor);
+        }
+
+        // Applies a scale factor and keeps M3Fade's resting scale in step, so hiding and showing the
+        // window never puts its old, un-resized scale back.
+        void ApplyScale(float factor)
+        {
+            if (m_Window == null)
+                return;
+            var scale = Mathf.Clamp(factor, m_MinScale, Mathf.Max(m_MinScale, m_MaxScale));
+            m_Window.localScale = m_ReferenceScale * scale;
+            if (m_Fade != null)
+                m_Fade.SetBaseScale(m_Window.localScale);
+        }
+
         /// <summary>Stops any active smooth snap animation and clears dragging state.</summary>
         public void StopActiveTransition()
         {
@@ -173,9 +203,8 @@ namespace CardboardXR.Hands
                 return;
             StopSnapTransition();
             m_Settling = false;
-            var scale = Mathf.Clamp(factor, m_MinScale, Mathf.Max(m_MinScale, m_MaxScale));
-            m_Window.localScale = m_ReferenceScale * scale;
-            Debug.Log($"[Window] Scale set to {scale:F2}x");
+            ApplyScale(factor);
+            Debug.Log($"[Window] Scale set to {Mathf.Clamp(factor, m_MinScale, Mathf.Max(m_MinScale, m_MaxScale)):F2}x");
         }
 
         /// <summary>Moves the window by a world-space offset in meters.</summary>

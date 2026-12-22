@@ -51,7 +51,6 @@ namespace CardboardXR.Demos
         public CoreState State => new(
             m_Fusion.CurrentMode == HeadPoseFusion.Mode.SixDof, m_Passthrough.IsOn, m_HandTracker.enabled);
 
-        float m_NextWindowScan;
         readonly FocusHysteresis m_FocusHysteresis = new(FocusHysteresis.None);
         bool m_RemoteSeen;
 
@@ -70,10 +69,6 @@ namespace CardboardXR.Demos
                 m_RemoteSeen = InputHub.RemoteControlEnabled;
                 RefreshKeyboardOwnership();
             }
-            if (Time.unscaledTime < m_NextWindowScan)
-                return;
-            m_NextWindowScan = Time.unscaledTime + 0.5f;
-            AttachWindowManipulators();
         }
 
         // Hysteresis keeps the typing owner from flapping while the gaze crosses between HUD and browser.
@@ -128,6 +123,7 @@ namespace CardboardXR.Demos
             m_Hud.BindBrowserState(() => m_Browser != null && m_Browser.IsVisible);
             m_Hud.AddWindowRequested += ToggleSpatialBrowser;
             m_Hud.InputFocusRequested += OnHudInputFocusRequested;
+            m_Hud.VisibilityChanged += OnHudVisibilityChanged;
             m_Browser.InputFocusChanged += OnBrowserInputFocusChanged;
             m_Browser.VisibilityChanged += OnBrowserVisibilityChanged;
             m_KeyPanel = m_InputRoot.AddComponent<GroqKeyPanel>();
@@ -146,19 +142,15 @@ namespace CardboardXR.Demos
 
         void OnBrowserVisibilityChanged(bool visible)
         {
-            if (m_Hud == null)
-                return;
-            if (visible && m_Hud.IsVisible)
-            {
-                // Frame HUD and Browser side-by-side around the user's horizon instead of stacking them.
-                m_Hud.RecenterWindow(yawOffsetDegrees: -30f);
-                if (m_Browser != null && (m_Browser.Anchor == null || !m_Browser.Anchor.IsAnchored))
-                    m_Browser.RecenterWindow(yawOffsetDegrees: 31f);
-            }
-            else if (!visible && m_Hud.IsVisible)
-            {
-                m_Hud.RecenterWindow(yawOffsetDegrees: 0f);
-            }
+            // Opening or closing the browser must not move the HUD: each registered window keeps its
+            // own pose, and the browser picks a clear spot for itself when it opens.
+            RefreshKeyboardOwnership();
+        }
+
+        void OnHudVisibilityChanged(bool visible)
+        {
+            // A hidden HUD must not keep the keyboard owned, or remote typing stops working.
+            RefreshKeyboardOwnership();
         }
 
         void OnBrowserInputFocusChanged(bool browserFocused)
@@ -223,25 +215,13 @@ namespace CardboardXR.Demos
             return true;
         }
 
-        void AttachWindowManipulators()
-        {
-            foreach (var canvas in FindObjectsByType<Canvas>(FindObjectsSortMode.None))
-            {
-                if (canvas == null || canvas.renderMode != RenderMode.WorldSpace ||
-                    canvas.GetComponent<WindowManipulator>() != null ||
-                    canvas.GetComponentInParent<AirTouchpad>() != null ||
-                    canvas.GetComponentInParent<AirKeyboard>() != null)
-                    continue;
-                canvas.gameObject.AddComponent<WindowManipulator>();
-            }
-        }
-
         void OnDestroy()
         {
             if (m_Hud != null)
             {
                 m_Hud.AddWindowRequested -= ToggleSpatialBrowser;
                 m_Hud.InputFocusRequested -= OnHudInputFocusRequested;
+                m_Hud.VisibilityChanged -= OnHudVisibilityChanged;
             }
             if (m_Browser != null)
             {

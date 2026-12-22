@@ -51,6 +51,7 @@ namespace CardboardXR.Hands
         [SerializeField, Min(0f)] float m_TapSlop = 8f;
 
         RectTransform m_Surface;
+        SpatialWindow m_Spatial;
         Image m_CursorDot;
         Image m_TouchDot;
         Image m_Ripple;
@@ -134,6 +135,11 @@ namespace CardboardXR.Hands
                 m_Gaze = FindAnyObjectByType<GazePointer>();
             Build();
             PositionSurface(instant: true);
+            m_Spatial = m_Surface.gameObject.AddComponent<SpatialWindow>();
+            m_Spatial.Configure(WindowRegistry.TouchpadId, m_Surface, m_Head);
+            // The touchpad sits fixed beside the keyboard, so it has no saved pose; it only recenters.
+            m_Spatial.PersistPose = false;
+            m_Spatial.RecenterRequested += RecenterInFrontOfUser;
             SessionLog.KeepTag("[Touchpad]");
         }
 

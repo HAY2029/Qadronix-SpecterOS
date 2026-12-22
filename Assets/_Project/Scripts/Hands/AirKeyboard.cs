@@ -28,6 +28,7 @@ namespace CardboardXR.Hands
 
         RectTransform m_Surface;
         WindowManipulator m_Window;
+        SpatialWindow m_Spatial;
         readonly Dictionary<string, M3Button> m_ModifierButtons = new();
         readonly List<PrintableKey> m_EnglishKeys = new();
         readonly List<PrintableKey> m_ArabicKeys = new();
@@ -93,8 +94,12 @@ namespace CardboardXR.Hands
             m_Surface.gameObject.AddComponent<GazeCanvas>();
             m_Window = m_Surface.gameObject.AddComponent<WindowManipulator>();
             m_Window.SetReferenceScale(Vector3.one * M3Theme.DpToMeters(1f, m_Distance));
+            m_Spatial = m_Surface.gameObject.AddComponent<SpatialWindow>();
+            m_Spatial.Configure(WindowRegistry.KeyboardId, m_Surface, m_Head);
+            m_Spatial.RecenterRequested += RecenterInFrontOfUser;
             Build();
-            PositionSurface();
+            if (!m_Spatial.TryApplySavedPose())
+                PositionSurface();
         }
 
         void Build()
@@ -312,14 +317,11 @@ namespace CardboardXR.Hands
 
         public void SetVisible(bool visible)
         {
-            var wasVisible = m_IsVisible;
+            // Showing the keyboard again keeps the pose and scale the user gave it; they are saved and
+            // restored per window, so showing it never resets it or moves another window.
             m_IsVisible = visible;
             if (m_Surface != null)
-            {
-                if (visible && !wasVisible)
-                    PositionSurface();
                 m_Surface.gameObject.SetActive(visible);
-            }
         }
 
         public void RecenterInFrontOfUser()

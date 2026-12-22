@@ -49,6 +49,7 @@ namespace CardboardXR.Hands
         Action m_OpenAppHub;
 
         RectTransform m_Surface;
+        SpatialWindow m_Spatial;
         GameObject m_DockPanel;
         GameObject m_QuickMenuPanel;
         Image m_VoiceStatusDot;
@@ -220,21 +221,11 @@ namespace CardboardXR.Hands
             RefreshStates(force: true);
         }
 
-        /// <summary>Recenters Dock directly ahead and frames HUD/Browser side-by-side when both are visible.</summary>
+        /// <summary>Recenters the Dock and every registered window. Each window moves only itself to
+        /// its own default pose, clear of the others; unregistered demo canvases stay where they are.</summary>
         public void RecenterAllWindows()
         {
-            RecenterDock();
-            var browserOpen = m_Browser != null && m_Browser.IsVisible;
-            if (browserOpen)
-            {
-                if (m_Hud != null)
-                    m_Hud.RecenterWindow(yawOffsetDegrees: -30f);
-                m_Browser.RecenterWindow(yawOffsetDegrees: 31f);
-            }
-            else if (m_Hud != null)
-            {
-                m_Hud.RecenterWindow(yawOffsetDegrees: 0f);
-            }
+            WindowRegistry.RecenterAll();
         }
 
         public void RecenterDock()
@@ -267,6 +258,11 @@ namespace CardboardXR.Hands
             if (m_Background == null)
                 m_Background = FindAnyObjectByType<BackgroundModeController>();
             BuildDock();
+            m_Spatial = m_Surface.gameObject.AddComponent<SpatialWindow>();
+            m_Spatial.Configure(WindowRegistry.DockId, m_Surface, m_Head);
+            // The dock follows the head by design, so it has no saved pose; it only recenters itself.
+            m_Spatial.PersistPose = false;
+            m_Spatial.RecenterRequested += RecenterDock;
             RecenterDock();
             SetDockVisible(m_StartVisible);
             RefreshStates(force: true);

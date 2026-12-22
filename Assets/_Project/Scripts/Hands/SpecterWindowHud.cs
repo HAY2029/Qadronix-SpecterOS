@@ -45,6 +45,7 @@ namespace CardboardXR.Hands
         [SerializeField] AirKeyboard m_Keyboard;
         [SerializeField] AICommandController m_AICommands;
         [SerializeField] WindowManipulator m_Window;
+        SpatialWindow m_Spatial;
         [SerializeField] Vector2 m_HeadOffset = new(0f, 0.16f);
         [SerializeField, Min(0.35f)] float m_Distance = 1.05f;
         [SerializeField] string m_DefaultPipelineStage = k_DefaultPipelineStage;
@@ -117,6 +118,9 @@ namespace CardboardXR.Hands
         /// <summary>Raised when the user selects this HUD's search input to reclaim keyboard focus.</summary>
         public event Action InputFocusRequested;
 
+        /// <summary>Raised when the HUD is shown or hidden, so keyboard ownership can be refreshed.</summary>
+        public event Action<bool> VisibilityChanged;
+
         /// <summary>Explicitly wires existing input and AI components without replacing their logic.</summary>
         public void Bind(AirKeyboard keyboard, AICommandController aiCommands)
         {
@@ -148,9 +152,12 @@ namespace CardboardXR.Hands
         /// <summary>Shows or hides the entire HUD window surface.</summary>
         public void SetVisible(bool visible)
         {
+            var changed = m_IsVisible != visible;
             m_IsVisible = visible;
             if (m_Surface != null)
                 M3Fade.SetShown(m_Surface.gameObject, visible);
+            if (changed)
+                VisibilityChanged?.Invoke(visible);
         }
 
         public void ToggleVisible() => SetVisible(!m_IsVisible);
@@ -235,7 +242,9 @@ namespace CardboardXR.Hands
                 ? k_DefaultPipelineStage
                 : m_DefaultPipelineStage.Trim();
             BuildHud();
-            PositionRelativeToHead(yawOffsetDegrees: 0f);
+            ConfigureSpatialWindow();
+            if (m_Spatial == null || !m_Spatial.TryApplySavedPose())
+                PositionRelativeToHead(yawOffsetDegrees: 0f);
             RefreshClock();
             RefreshNetworkStatus();
             RefreshTrackingStatus(force: true);
@@ -334,6 +343,22 @@ namespace CardboardXR.Hands
             BuildStatusBar();
             BuildWindowBody();
         }
+
+        // Registers the HUD in WindowRegistry under its own id, so it keeps its own saved pose and is
+        // never moved by another window opening.
+        void ConfigureSpatialWindow()
+        {
+            if (m_Surface == null)
+                return;
+            m_Spatial = m_Surface.GetComponent<SpatialWindow>();
+            if (m_Spatial == null)
+                m_Spatial = m_Surface.gameObject.AddComponent<SpatialWindow>();
+            m_Spatial.Configure(WindowRegistry.HudId, m_Surface, m_Head);
+            m_Spatial.RecenterRequested -= HandleRecenterRequested;
+            m_Spatial.RecenterRequested += HandleRecenterRequested;
+        }
+
+        void HandleRecenterRequested() => RecenterWindow();
 
         void BuildStatusBar()
         {
@@ -568,8 +593,13 @@ namespace CardboardXR.Hands
 
         public void RecenterWindow(float yawOffsetDegrees)
         {
+            if (m_Head == null)
+                ResolveReferences();
             m_Window?.StopActiveTransition();
-            PositionRelativeToHead(yawOffsetDegrees, smooth: true);
+            var offset = new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance);
+            var clearYaw = WindowRegistry.FindClearYaw(WindowRegistry.HudId, m_Head, offset, m_Distance, k_CanvasSize.x,
+                k_CanvasSize.y);
+            PositionRelativeToHead(yawOffsetDegrees + clearYaw, smooth: true);
         }
 
         void HandleKeyboardCommand(string command)
