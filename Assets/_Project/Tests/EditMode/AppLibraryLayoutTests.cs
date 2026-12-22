@@ -57,6 +57,14 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void IconsAreLargeColoredCircles()
+        {
+            Assert.GreaterOrEqual(AppLibrary.k_CircleSize, 96f);
+            Assert.GreaterOrEqual(AppLibrary.k_CircleIconSize, 50f);
+            Assert.Less(AppLibrary.k_CircleSize, AppLibrary.k_CellWidth);
+        }
+
+        [Test]
         public void FewerRowsMakeMorePages()
         {
             Assert.AreEqual(3, AppLibrary.PerPage(1));
