@@ -122,6 +122,63 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void HudBackgroundStylesStayDarkReadableAndSaved()
+        {
+            Assert.AreEqual(6, HudBackgrounds.Count);
+            Assert.AreEqual(HudBackgroundStyle.Glass, HudBackgrounds.Default);
+            Assert.IsFalse(HudBackgrounds.IsGenerated(HudBackgroundStyle.Glass));
+            Assert.IsFalse(HudBackgrounds.IsGenerated(HudBackgroundStyle.Dark));
+            Assert.IsTrue(HudBackgrounds.IsGenerated(HudBackgroundStyle.Gradient));
+            Assert.IsTrue(HudBackgrounds.IsGenerated(HudBackgroundStyle.Aurora));
+            Assert.IsTrue(HudBackgrounds.IsGenerated(HudBackgroundStyle.Waves));
+            Assert.IsTrue(HudBackgrounds.IsGenerated(HudBackgroundStyle.Nebula));
+
+            var gradientA = HudBackgrounds.EvaluateRgb(HudBackgroundStyle.Gradient, 0f, 0f);
+            var gradientB = HudBackgrounds.EvaluateRgb(HudBackgroundStyle.Gradient, 1f, 1f);
+            Assert.AreNotEqual(gradientA, gradientB, "gradient changes across the screen");
+
+            var styles = new[]
+            {
+                HudBackgroundStyle.Gradient, HudBackgroundStyle.Aurora,
+                HudBackgroundStyle.Waves, HudBackgroundStyle.Nebula,
+            };
+            foreach (var style in styles)
+            {
+                var sum = 0.0;
+                var count = 0;
+                for (var y = 0; y < 8; y++)
+                {
+                    for (var x = 0; x < 12; x++)
+                    {
+                        var color = HudBackgrounds.EvaluateRgb(style, (x + 0.5f) / 12f, (y + 0.5f) / 8f);
+                        Assert.That(color.r, Is.InRange(0f, 1f));
+                        Assert.That(color.g, Is.InRange(0f, 1f));
+                        Assert.That(color.b, Is.InRange(0f, 1f));
+                        Assert.AreNotEqual(Color.black, color, style + " should not be empty");
+                        sum += HudBackgrounds.Luminance(color);
+                        count++;
+                    }
+                }
+                Assert.Less(sum / count, 0.12, style + " is too bright for the light HUD text");
+            }
+
+            var previous = PlayerPrefs.GetInt(HudBackgrounds.PrefsKey, -1);
+            try
+            {
+                HudBackgrounds.Set(HudBackgroundStyle.Aurora);
+                Assert.AreEqual(HudBackgroundStyle.Aurora, HudBackgrounds.Current);
+                Assert.AreEqual((int)HudBackgroundStyle.Aurora, PlayerPrefs.GetInt(HudBackgrounds.PrefsKey, -1));
+            }
+            finally
+            {
+                if (previous < 0)
+                    PlayerPrefs.DeleteKey(HudBackgrounds.PrefsKey);
+                else
+                    PlayerPrefs.SetInt(HudBackgrounds.PrefsKey, previous);
+            }
+        }
+
+        [Test]
         public void BrowserUrlNormalizationHandlesUrlsHostsQueriesAndEmptyInput()
         {
             var empty = SpatialPipelineState.NormalizeUrl("   ");

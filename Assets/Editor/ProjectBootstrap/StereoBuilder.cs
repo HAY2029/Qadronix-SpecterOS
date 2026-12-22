@@ -910,10 +910,35 @@ namespace ProjectBootstrap
             glassSlider.Value = GlassTheme.SliderFromTransparency(GlassTheme.Transparency);
             M3.Button("Reset Glass", glassRow, "Reset", M3Button.Variant.Tonal, new Vector2(230f, 0f), extras.ResetGlass,
                 width: 112f);
+            // Main-screen background choices: glass, dark, gradient and three code-generated images.
+            // The chosen one is saved in PlayerPrefs and shown inside the HUD body only.
+            var backgroundRow = M3.Group("Background Row", panel,
+                new Vector2(0f, k_ToolbarItemY - k_ToolbarRowHeight / 2f - k_SliderRowHeight - k_BackgroundRowHeight / 2f),
+                new Vector2(660f, k_BackgroundRowHeight));
+            UnityAction[] backgroundActions =
+            {
+                extras.SelectGlassBackground, extras.SelectDarkBackground, extras.SelectGradientBackground,
+                extras.SelectAuroraBackground, extras.SelectWavesBackground, extras.SelectNebulaBackground,
+            };
+            var backgroundButtons = new M3Button[HudBackgrounds.Count];
+            const float backgroundButtonWidth = 100f;
+            const float backgroundButtonGap = 6f;
+            var backgroundStep = backgroundButtonWidth + backgroundButtonGap;
+            for (var i = 0; i < HudBackgrounds.Count; i++)
+            {
+                var x = -(HudBackgrounds.Count - 1) * backgroundStep * 0.5f + i * backgroundStep;
+                backgroundButtons[i] = M3.Button($"Background {HudBackgrounds.Names[i]}", backgroundRow,
+                    HudBackgrounds.Labels[i], M3Button.Variant.Tonal, new Vector2(x, 0f), backgroundActions[i], null,
+                    backgroundButtonWidth);
+            }
             var serializedExtras = new SerializedObject(extras);
             serializedExtras.FindProperty("m_WakeWordButton").objectReferenceValue = items[6];
             serializedExtras.FindProperty("m_TransparencySlider").objectReferenceValue = glassSlider;
             serializedExtras.FindProperty("m_TransparencyLabel").objectReferenceValue = glassLabel;
+            var backgroundArray = serializedExtras.FindProperty("m_BackgroundButtons");
+            backgroundArray.arraySize = backgroundButtons.Length;
+            for (var i = 0; i < backgroundButtons.Length; i++)
+                backgroundArray.GetArrayElementAtIndex(i).objectReferenceValue = backgroundButtons[i];
             serializedExtras.ApplyModifiedPropertiesWithoutUndo();
             BuildUpdateCard(panel);
             return (items, panel);
@@ -924,7 +949,8 @@ namespace ProjectBootstrap
         // download page only on iOS). The card is part of the panel, under the glass row.
         static void BuildUpdateCard(RectTransform panel)
         {
-            var y = k_ToolbarItemY - k_ToolbarRowHeight / 2f - k_SliderRowHeight - k_UpdateCardGap - k_UpdateCardHeight / 2f;
+            var y = k_ToolbarItemY - k_ToolbarRowHeight / 2f - k_SliderRowHeight - k_BackgroundRowHeight
+                - k_UpdateCardGap - k_UpdateCardHeight / 2f;
             var card = M3.Group("AI Update Card", panel, new Vector2(0f, y), new Vector2(576f, k_UpdateCardHeight));
             var border = M3.Surface("Update Card Border", card, Vector2.zero, new Vector2(576f, k_UpdateCardHeight),
                 M3Theme.GlassBorder, M3Theme.k_ShapePanel);
@@ -980,13 +1006,15 @@ namespace ProjectBootstrap
 
         const float k_ToolbarItemWidth = 92f;
         const float k_ToolbarPadding = 12f;
-        // The items' 76 dp and the padding around them form the upper row; the glass slider row sits below,
-        // then the AI Update card at the bottom of the panel.
+        // The items' 76 dp and the padding around them form the upper row; the glass slider row and
+        // the background choices sit below, then the AI Update card at the bottom of the panel.
         const float k_ToolbarRowHeight = 76f + 2f * k_ToolbarPadding;
         const float k_SliderRowHeight = 72f;
+        const float k_BackgroundRowHeight = 64f;
         const float k_UpdateCardGap = 2f;
         const float k_UpdateCardHeight = 190f;
-        const float k_ToolbarHeight = k_ToolbarRowHeight + k_SliderRowHeight + k_UpdateCardGap + k_UpdateCardHeight;
+        const float k_ToolbarHeight = k_ToolbarRowHeight + k_SliderRowHeight + k_BackgroundRowHeight
+            + k_UpdateCardGap + k_UpdateCardHeight;
         // Panel middle to the upper row's middle: all rows below it push it up.
         const float k_ToolbarItemY = k_ToolbarHeight / 2f - k_ToolbarRowHeight / 2f;
 

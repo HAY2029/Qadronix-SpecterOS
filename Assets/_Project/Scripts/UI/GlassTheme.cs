@@ -151,6 +151,19 @@ namespace CardboardXR.UI
 
         public static void ClearRegistered() => s_Registered.Clear();
 
+        /// <summary>Stops a surface following the glass transparency (for example when the HUD
+        /// switches from transparent glass to an opaque or generated background).</summary>
+        public static void Unregister(Image image)
+        {
+            if (image == null)
+                return;
+            for (var i = s_Registered.Count - 1; i >= 0; i--)
+            {
+                if (s_Registered[i].Image == null || ReferenceEquals(s_Registered[i].Image, image))
+                    s_Registered.RemoveAt(i);
+            }
+        }
+
         /// <summary>
         /// Adds a soft shadow behind a surface: two dark rounded Images, slightly larger and lower,
         /// so the window lifts off the real world without a blur shader.

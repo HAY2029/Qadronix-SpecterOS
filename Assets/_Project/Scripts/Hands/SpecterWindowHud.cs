@@ -89,6 +89,7 @@ namespace CardboardXR.Hands
         TMP_Text m_RecordingLabel;
         TMP_Text m_PipelineBadgeText;
         Image m_SearchBorder;
+        Image m_BodyFill;
         TMP_InputField m_SearchInput;
         M3Button m_VoiceButton;
         M3Button m_CancelButton;
@@ -282,6 +283,7 @@ namespace CardboardXR.Hands
                 ? k_DefaultPipelineStage
                 : m_DefaultPipelineStage.Trim();
             BuildHud();
+            ApplyBackground();
             ConfigureSpatialWindow();
             WindowDeck.Register(WindowRegistry.HudId, "HUD", "auto_awesome", WindowDeck.MainGroup,
                 () => m_IsVisible, () => SetVisible(true), () => SetVisible(false));
@@ -303,6 +305,8 @@ namespace CardboardXR.Hands
         {
             ResolveReferences();
             Subscribe();
+            HudBackgrounds.Changed += ApplyBackground;
+            ApplyBackground();
             RefreshClock();
             RefreshNetworkStatus();
             RefreshTrackingStatus(force: true);
@@ -313,6 +317,7 @@ namespace CardboardXR.Hands
         void OnDisable()
         {
             Unsubscribe();
+            HudBackgrounds.Changed -= ApplyBackground;
         }
 
         void OnDestroy()
@@ -493,6 +498,7 @@ namespace CardboardXR.Hands
             GlassTheme.AddSoftShadow(bodyOutline.rectTransform, M3Theme.k_ShapePanel);
             var bodyFill = M3.Surface("Window Body", bodyOutline.rectTransform, Vector2.zero,
                 new Vector2(756f, 256f), k_WindowBodyColor, M3Theme.k_ShapePanel - 1f);
+            m_BodyFill = bodyFill;
             GlassTheme.Register(bodyFill, k_WindowBodyColor);
             var body = bodyFill.rectTransform;
 
@@ -518,6 +524,40 @@ namespace CardboardXR.Hands
 
             M3.Surface("Divider", body, new Vector2(0f, -55f), new Vector2(700f, 1.5f), k_DividerColor, 0f);
             BuildFooterStatusBar(body);
+        }
+
+        // Background lives inside the screen body only: transparent glass, dark, gradient, or one of
+        // the code-generated images. The room stays visible around the rounded window.
+        void ApplyBackground()
+        {
+            if (m_BodyFill == null)
+                return;
+            var style = HudBackgrounds.Current;
+            if (style == HudBackgroundStyle.Glass)
+            {
+                M3Shapes.Apply(m_BodyFill, M3Theme.k_ShapePanel - 1f);
+                m_BodyFill.color = k_WindowBodyColor;
+                GlassTheme.Register(m_BodyFill, k_WindowBodyColor);
+            }
+            else if (style == HudBackgroundStyle.Dark)
+            {
+                GlassTheme.Unregister(m_BodyFill);
+                M3Shapes.Apply(m_BodyFill, M3Theme.k_ShapePanel - 1f);
+                m_BodyFill.color = M3Theme.Surface;
+            }
+            else
+            {
+                GlassTheme.Unregister(m_BodyFill);
+                var sprite = HudBackgrounds.SpriteFor(style);
+                if (sprite != null)
+                {
+                    m_BodyFill.sprite = sprite;
+                    m_BodyFill.type = Image.Type.Simple;
+                    m_BodyFill.fillCenter = true;
+                    m_BodyFill.pixelsPerUnitMultiplier = 1f;
+                    m_BodyFill.color = Color.white;
+                }
+            }
         }
 
         void BuildSearchBar(RectTransform body)
@@ -1130,5 +1170,188 @@ namespace CardboardXR.Hands
 
         public static float PulseValue(float unscaledTime) =>
             0.5f + 0.5f * Mathf.Sin(unscaledTime * k_PulseSpeed);
+    }
+
+    public enum HudBackgroundStyle
+    {
+        Glass = 0,
+        Dark = 1,
+        Gradient = 2,
+        Aurora = 3,
+        Waves = 4,
+        Nebula = 5,
+    }
+
+    /// <summary>
+    /// Main-screen background choices. Glass uses the transparent glass body, Dark is opaque, and
+    /// Gradient/Aurora/Waves/Nebula are generated in code as rounded sprites (no internet images).
+    /// The choice is saved in PlayerPrefs. Pure evaluation and luminance, so EditMode tests can check
+    /// that generated backgrounds stay dark enough for the light HUD text.
+    /// </summary>
+    public static class HudBackgrounds
+    {
+        public const string PrefsKey = "CardboardXR.Hud.Background";
+        public const int Count = 6;
+        public const HudBackgroundStyle Default = HudBackgroundStyle.Glass;
+        public static readonly string[] Labels = { "زجاج", "داكنة", "تدرج", "شفق", "أمواج", "سديم" };
+        public static readonly string[] Names = { "Glass", "Dark", "Gradient", "Aurora", "Waves", "Nebula" };
+
+        static Sprite[] s_Sprites;
+
+        /// <summary>Raised after the saved background changes (the HUD and settings buttons follow it).</summary>
+        public static event Action Changed;
+
+        public static HudBackgroundStyle Current =>
+            (HudBackgroundStyle)Mathf.Clamp(PlayerPrefs.GetInt(PrefsKey, (int)Default), 0, Count - 1);
+
+        public static void Set(HudBackgroundStyle style)
+        {
+            var index = Mathf.Clamp((int)style, 0, Count - 1);
+            var changed = PlayerPrefs.GetInt(PrefsKey, (int)Default) != index;
+            PlayerPrefs.SetInt(PrefsKey, index);
+            PlayerPrefs.Save();
+            if (changed)
+                Changed?.Invoke();
+        }
+
+        public static string Label(int index) => Labels[Mathf.Clamp(index, 0, Count - 1)];
+
+        public static bool IsGenerated(HudBackgroundStyle style) =>
+            (int)style >= (int)HudBackgroundStyle.Gradient;
+
+        public static bool IsDark(HudBackgroundStyle style) =>
+            style == HudBackgroundStyle.Dark || IsGenerated(style);
+
+        /// <summary>Color of a generated background at normalized u (left to right) and v (bottom to top). Pure.</summary>
+        public static Color EvaluateRgb(HudBackgroundStyle style, float u, float v)
+        {
+            u = Mathf.Clamp01(u);
+            v = Mathf.Clamp01(v);
+            Color c;
+            switch (style)
+            {
+                case HudBackgroundStyle.Gradient:
+                {
+                    var a = new Color(0.04f, 0.03f, 0.13f);
+                    var b = new Color(0.15f, 0.07f, 0.30f);
+                    var d = new Color(0.03f, 0.16f, 0.22f);
+                    var t = Mathf.Clamp01(u * 0.65f + v * 0.35f);
+                    c = t < 0.5f ? Color.Lerp(a, b, t * 2f) : Color.Lerp(b, d, (t - 0.5f) * 2f);
+                    break;
+                }
+                case HudBackgroundStyle.Aurora:
+                {
+                    c = new Color(0.02f, 0.03f, 0.07f);
+                    var bend = Mathf.Sin(u * 6.5f + Mathf.Sin(v * 5f) * 1.4f) * 0.5f + 0.5f;
+                    var band = Mathf.Exp(-Mathf.Pow((v - (0.32f + 0.25f * bend + 0.12f * u)) / 0.20f, 2f));
+                    var band2 = Mathf.Exp(-Mathf.Pow((v - (0.68f - 0.18f * bend + 0.08f * u)) / 0.16f, 2f));
+                    c += new Color(0.05f, 0.32f, 0.26f) * (band * 0.75f);
+                    c += new Color(0.20f, 0.10f, 0.38f) * (band2 * 0.65f);
+                    break;
+                }
+                case HudBackgroundStyle.Waves:
+                {
+                    c = new Color(0.02f, 0.04f, 0.09f);
+                    for (var i = 0; i < 3; i++)
+                    {
+                        var phase = v * (5.5f + i * 1.8f) - u * (3.0f + i * 2.2f) + i * 1.7f;
+                        var line = Mathf.Pow(Mathf.Clamp01(0.5f + 0.5f * Mathf.Sin(phase * 2.1f)), 6f);
+                        var tint = i == 0 ? new Color(0.05f, 0.28f, 0.36f)
+                            : i == 1 ? new Color(0.12f, 0.16f, 0.42f) : new Color(0.22f, 0.12f, 0.34f);
+                        c += tint * (line * 0.7f);
+                    }
+                    break;
+                }
+                case HudBackgroundStyle.Nebula:
+                {
+                    c = new Color(0.03f, 0.02f, 0.07f);
+                    AddBlob(ref c, u, v, 0.28f, 0.56f, 0.20f, 0.34f, new Color(0.25f, 0.10f, 0.36f));
+                    AddBlob(ref c, u, v, 0.66f, 0.42f, 0.24f, 0.40f, new Color(0.08f, 0.15f, 0.34f));
+                    AddBlob(ref c, u, v, 0.48f, 0.72f, 0.13f, 0.22f, new Color(0.22f, 0.08f, 0.22f));
+                    break;
+                }
+                default:
+                    c = M3Theme.PanelFill;
+                    break;
+            }
+            if (IsGenerated(style))
+            {
+                // Deepen generated colors so the light HUD text keeps strong contrast.
+                var deep = new Color(0.015f, 0.015f, 0.035f);
+                c = Color.Lerp(deep, c, 0.72f);
+            }
+            c.r = Mathf.Clamp01(c.r);
+            c.g = Mathf.Clamp01(c.g);
+            c.b = Mathf.Clamp01(c.b);
+            c.a = 1f;
+            return c;
+        }
+
+        static void AddBlob(ref Color c, float u, float v, float cx, float cy, float rx, float ry, Color tint)
+        {
+            var dx = (u - cx) / rx;
+            var dy = (v - cy) / ry;
+            var g = Mathf.Exp(-(dx * dx + dy * dy));
+            c += tint * g;
+        }
+
+        public static float Luminance(Color c)
+        {
+            static float Channel(float v) =>
+                v <= 0.03928f ? v / 12.92f : Mathf.Pow((v + 0.055f) / 1.055f, 2.4f);
+            return 0.2126f * Channel(c.r) + 0.7152f * Channel(c.g) + 0.0722f * Channel(c.b);
+        }
+
+        /// <summary>The generated rounded sprite for Gradient/Aurora/Waves/Nebula, cached. Null for Glass/Dark.</summary>
+        public static Sprite SpriteFor(HudBackgroundStyle style)
+        {
+            var index = Mathf.Clamp((int)style, 0, Count - 1);
+            if (!IsGenerated((HudBackgroundStyle)index))
+                return null;
+            if (s_Sprites == null)
+                s_Sprites = new Sprite[Count];
+            if (s_Sprites[index] != null)
+                return s_Sprites[index];
+            const int width = 512;
+            const int height = 176;
+            const float corner = 22f;
+            var texture = new Texture2D(width, height, TextureFormat.RGBA32, false)
+            {
+                name = "HUD Background " + Names[index],
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear,
+            };
+            var pixels = new Color32[width * height];
+            for (var y = 0; y < height; y++)
+            {
+                for (var x = 0; x < width; x++)
+                {
+                    var rgb = EvaluateRgb((HudBackgroundStyle)index, (x + 0.5f) / width, (y + 0.5f) / height);
+                    var alpha = RoundedAlpha(x + 0.5f, y + 0.5f, width, height, corner);
+                    pixels[y * width + x] = new Color32(
+                        (byte)Mathf.RoundToInt(rgb.r * 255f),
+                        (byte)Mathf.RoundToInt(rgb.g * 255f),
+                        (byte)Mathf.RoundToInt(rgb.b * 255f),
+                        (byte)Mathf.RoundToInt(alpha * 255f));
+                }
+            }
+            texture.SetPixels32(pixels);
+            texture.Apply(false, false);
+            var sprite = Sprite.Create(texture, new Rect(0, 0, width, height), new Vector2(0.5f, 0.5f), 100f, 0,
+                SpriteMeshType.FullRect);
+            sprite.name = texture.name;
+            sprite.hideFlags = texture.hideFlags = HideFlags.DontSave;
+            s_Sprites[index] = sprite;
+            return sprite;
+        }
+
+        static float RoundedAlpha(float px, float py, int width, int height, float radius)
+        {
+            var cx = Mathf.Abs(px - width * 0.5f) - (width * 0.5f - radius);
+            var cy = Mathf.Abs(py - height * 0.5f) - (height * 0.5f - radius);
+            var outside = Mathf.Sqrt(Mathf.Max(cx, 0f) * Mathf.Max(cx, 0f) + Mathf.Max(cy, 0f) * Mathf.Max(cy, 0f));
+            var distance = outside + Mathf.Min(Mathf.Max(cx, cy), 0f) - radius;
+            return Mathf.Clamp01(0.5f - distance);
+        }
     }
 }

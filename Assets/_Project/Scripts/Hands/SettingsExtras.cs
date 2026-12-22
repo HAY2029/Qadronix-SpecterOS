@@ -14,6 +14,7 @@ namespace CardboardXR.Hands
         [SerializeField] M3Button m_WakeWordButton;
         [SerializeField] M3Slider m_TransparencySlider;
         [SerializeField] TMP_Text m_TransparencyLabel;
+        [SerializeField] M3Button[] m_BackgroundButtons = new M3Button[0];
 
         public void ToggleWakeWord()
         {
@@ -25,18 +26,42 @@ namespace CardboardXR.Hands
         {
             WakeWordSettings.Changed += RefreshWakeWord;
             GlassTheme.Changed += RefreshGlass;
+            HudBackgrounds.Changed += RefreshBackground;
             if (m_TransparencySlider != null)
                 m_TransparencySlider.Clicked += OnTransparencyClicked;
             RefreshWakeWord();
             RefreshGlass();
+            RefreshBackground();
         }
 
         void OnDisable()
         {
             WakeWordSettings.Changed -= RefreshWakeWord;
             GlassTheme.Changed -= RefreshGlass;
+            HudBackgrounds.Changed -= RefreshBackground;
             if (m_TransparencySlider != null)
                 m_TransparencySlider.Clicked -= OnTransparencyClicked;
+        }
+
+        public void SelectGlassBackground() => SelectBackground(HudBackgroundStyle.Glass);
+        public void SelectDarkBackground() => SelectBackground(HudBackgroundStyle.Dark);
+        public void SelectGradientBackground() => SelectBackground(HudBackgroundStyle.Gradient);
+        public void SelectAuroraBackground() => SelectBackground(HudBackgroundStyle.Aurora);
+        public void SelectWavesBackground() => SelectBackground(HudBackgroundStyle.Waves);
+        public void SelectNebulaBackground() => SelectBackground(HudBackgroundStyle.Nebula);
+
+        public void SelectBackground(HudBackgroundStyle style) => HudBackgrounds.Set(style);
+
+        void RefreshBackground()
+        {
+            if (m_BackgroundButtons == null)
+                return;
+            var current = (int)HudBackgrounds.Current;
+            for (var i = 0; i < m_BackgroundButtons.Length; i++)
+            {
+                if (m_BackgroundButtons[i] != null)
+                    m_BackgroundButtons[i].Selected = i == current;
+            }
         }
 
         void OnTransparencyClicked(float fraction) =>
