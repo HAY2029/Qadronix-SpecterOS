@@ -16,6 +16,7 @@ namespace CardboardXR.Hands
         [SerializeField] TMP_Text m_TransparencyLabel;
         [SerializeField] M3Button[] m_BackgroundButtons = new M3Button[0];
         [SerializeField] M3Button m_RoomSetupButton;
+        [SerializeField] M3Button m_VisionButton;
 
         public void ToggleWakeWord()
         {
@@ -26,11 +27,13 @@ namespace CardboardXR.Hands
         void OnEnable()
         {
             WakeWordSettings.Changed += RefreshWakeWord;
+            VisionSettings.Changed += RefreshVision;
             GlassTheme.Changed += RefreshGlass;
             HudBackgrounds.Changed += RefreshBackground;
             if (m_TransparencySlider != null)
                 m_TransparencySlider.Clicked += OnTransparencyClicked;
             RefreshWakeWord();
+            RefreshVision();
             RefreshGlass();
             RefreshBackground();
         }
@@ -38,6 +41,7 @@ namespace CardboardXR.Hands
         void OnDisable()
         {
             WakeWordSettings.Changed -= RefreshWakeWord;
+            VisionSettings.Changed -= RefreshVision;
             GlassTheme.Changed -= RefreshGlass;
             HudBackgrounds.Changed -= RefreshBackground;
             if (m_TransparencySlider != null)
@@ -84,6 +88,28 @@ namespace CardboardXR.Hands
                 m_TransparencyLabel.text = $"Glass {Mathf.RoundToInt(GlassTheme.Transparency * 100f)}%";
             if (m_TransparencySlider != null)
                 m_TransparencySlider.Value = GlassTheme.SliderFromTransparency(GlassTheme.Transparency);
+        }
+
+        /// <summary>The "المساعد البصري (Vision AI)" toggle in settings: on by default, saved in PlayerPrefs.</summary>
+        public void ToggleVision()
+        {
+            VisionSettings.Toggle();
+            RefreshVision();
+        }
+
+        void RefreshVision()
+        {
+            if (m_VisionButton == null)
+                return;
+            var on = VisionSettings.Enabled;
+            m_VisionButton.Selected = on;
+            m_VisionButton.Icon = "visibility";
+            var label = on ? "المساعد البصري (Vision AI): مفعّل" : "المساعد البصري (Vision AI): متوقف";
+            if (m_VisionButton.Label != null)
+            {
+                m_VisionButton.Label.isRightToLeftText = ArabicText.ContainsArabic(label);
+                m_VisionButton.Label.text = ArabicText.Shape(label);
+            }
         }
 
         void RefreshWakeWord()

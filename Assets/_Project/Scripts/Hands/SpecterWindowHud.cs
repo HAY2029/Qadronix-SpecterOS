@@ -514,6 +514,9 @@ namespace CardboardXR.Hands
             m_PipelineBadgeText = M3.Text("Pipeline Text", badge, m_PipelineStage, M3Theme.Type.LabelLarge,
                 new Vector2(12f, 0f), new Vector2(260f, 26f), M3Theme.OnPrimaryContainer, TextAlignmentOptions.Center);
             m_PipelineBadgeText.textWrappingMode = TextWrappingModes.NoWrap;
+            // Vision: a small eye button that captures the screen once and asks the visual assistant.
+            M3.IconButton("Ask Vision", body, "visibility", M3Button.Variant.Tonal,
+                new Vector2(190f, 102f), AskVision, 40f);
             M3.IconButton("Minimize HUD", body, "minimize", M3Button.Variant.Text,
                 new Vector2(250f, 102f), Minimize, 40f);
             M3.IconButton("Close HUD", body, "close", M3Button.Variant.Text,
@@ -680,6 +683,17 @@ namespace CardboardXR.Hands
             m_FooterStatusText = M3.Text("Status Text", footer, k_DefaultReadyText, M3Theme.Type.BodyLarge,
                 new Vector2(14f, 0f), new Vector2(640f, 44f), M3Theme.OnSurface, TextAlignmentOptions.Left);
             m_FooterStatusText.maxVisibleLines = 2;
+        }
+
+        /// <summary>The eye button in the header: one snapshot to the vision assistant, on request only.</summary>
+        public void AskVision()
+        {
+            if (VisionAssistant.AskManual())
+                return;
+            m_VoiceStage = VoicePipelineStage.Error;
+            SetPipelineStage(SpatialPipelineState.FormatVoiceStageLabel(m_VoiceStage));
+            SetStatusText("المساعد البصري غير متاح", isProcessing: false, isResponse: false, isError: true);
+            UpdateControlStates(force: true);
         }
 
         void ToggleVoiceListening()
@@ -961,6 +975,8 @@ namespace CardboardXR.Hands
             string status, string processingText = k_DefaultProcessingText)
         {
             if (status == AICommandController.StatusThinking)
+                return (status, true, false);
+            if (status == VisionAssistant.StatusCapturing)
                 return (status, true, false);
             if (status == "Thinking...")
                 return (string.IsNullOrEmpty(processingText) ? k_DefaultProcessingText : processingText, true, false);

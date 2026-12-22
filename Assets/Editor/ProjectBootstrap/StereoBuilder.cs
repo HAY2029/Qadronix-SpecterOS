@@ -953,9 +953,17 @@ namespace ProjectBootstrap
                 new Vector2(660f, k_RoomRowHeight));
             var roomSetupButton = M3.Button("Room Setup", roomRow, "إعادة إعداد الغرفة", M3Button.Variant.Tonal,
                 Vector2.zero, extras.ResetRoomSetup, "explore", 360f);
+            // Vision AI toggle (AI section): on by default, saved in PlayerPrefs (VisionSettings).
+            var visionRow = M3.Group("Vision Row", panel,
+                new Vector2(0f, k_ToolbarItemY - k_ToolbarRowHeight / 2f - k_SliderRowHeight
+                    - k_BackgroundRowHeight - k_RoomRowGap - k_RoomRowHeight - k_VisionRowGap - k_VisionRowHeight / 2f),
+                new Vector2(660f, k_VisionRowHeight));
+            var visionButton = M3.Button("Vision Assistant", visionRow, "المساعد البصري (Vision AI): مفعّل",
+                M3Button.Variant.Tonal, Vector2.zero, extras.ToggleVision, "visibility", 420f);
             var serializedExtras = new SerializedObject(extras);
             serializedExtras.FindProperty("m_WakeWordButton").objectReferenceValue = items[6];
             serializedExtras.FindProperty("m_RoomSetupButton").objectReferenceValue = roomSetupButton;
+            serializedExtras.FindProperty("m_VisionButton").objectReferenceValue = visionButton;
             serializedExtras.FindProperty("m_TransparencySlider").objectReferenceValue = glassSlider;
             serializedExtras.FindProperty("m_TransparencyLabel").objectReferenceValue = glassLabel;
             var backgroundArray = serializedExtras.FindProperty("m_BackgroundButtons");
@@ -974,7 +982,8 @@ namespace ProjectBootstrap
         static void BuildUpdateCard(RectTransform panel)
         {
             var y = k_ToolbarItemY - k_ToolbarRowHeight / 2f - k_SliderRowHeight - k_BackgroundRowHeight
-                - k_RoomRowGap - k_RoomRowHeight - k_UpdateCardGap - k_UpdateCardHeight / 2f;
+                - k_RoomRowGap - k_RoomRowHeight - k_VisionRowGap - k_VisionRowHeight
+                - k_UpdateCardGap - k_UpdateCardHeight / 2f;
             var card = M3.Group("AI Update Card", panel, new Vector2(0f, y), new Vector2(576f, k_UpdateCardHeight));
             var border = M3.Surface("Update Card Border", card, Vector2.zero, new Vector2(576f, k_UpdateCardHeight),
                 M3Theme.GlassBorder, M3Theme.k_ShapePanel);
@@ -1033,8 +1042,8 @@ namespace ProjectBootstrap
         static void BuildRecordingCard(RectTransform panel)
         {
             var y = k_ToolbarItemY - k_ToolbarRowHeight / 2f - k_SliderRowHeight - k_BackgroundRowHeight
-                - k_RoomRowGap - k_RoomRowHeight - k_UpdateCardGap - k_UpdateCardHeight
-                - k_RecordCardGap - k_RecordCardHeight / 2f;
+                - k_RoomRowGap - k_RoomRowHeight - k_VisionRowGap - k_VisionRowHeight
+                - k_UpdateCardGap - k_UpdateCardHeight - k_RecordCardGap - k_RecordCardHeight / 2f;
             var card = M3.Group("Recording Card", panel, new Vector2(0f, y), new Vector2(576f, k_RecordCardHeight));
             var border = M3.Surface("Recording Card Border", card, Vector2.zero,
                 new Vector2(576f, k_RecordCardHeight), M3Theme.GlassBorder, M3Theme.k_ShapePanel);
@@ -1072,13 +1081,15 @@ namespace ProjectBootstrap
         const float k_BackgroundRowHeight = 64f;
         const float k_RoomRowGap = 4f;
         const float k_RoomRowHeight = 56f;
+        const float k_VisionRowGap = 4f;
+        const float k_VisionRowHeight = 56f;
         const float k_UpdateCardGap = 2f;
         const float k_UpdateCardHeight = 190f;
         const float k_RecordCardGap = 2f;
         const float k_RecordCardHeight = 136f;
         const float k_ToolbarHeight = k_ToolbarRowHeight + k_SliderRowHeight + k_BackgroundRowHeight
-            + k_RoomRowGap + k_RoomRowHeight + k_UpdateCardGap + k_UpdateCardHeight
-            + k_RecordCardGap + k_RecordCardHeight;
+            + k_RoomRowGap + k_RoomRowHeight + k_VisionRowGap + k_VisionRowHeight
+            + k_UpdateCardGap + k_UpdateCardHeight + k_RecordCardGap + k_RecordCardHeight;
         // Panel middle to the upper row's middle: all rows below it push it up.
         const float k_ToolbarItemY = k_ToolbarHeight / 2f - k_ToolbarRowHeight / 2f;
 

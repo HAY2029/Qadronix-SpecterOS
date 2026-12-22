@@ -33,6 +33,7 @@ namespace CardboardXR.Demos
         WakeWordListener m_WakeListener;
         WelcomeGreeting m_Welcome;
         ScreenRecorder m_Recorder;
+        VisionAssistant m_Vision;
 
         public static CoreServices Instance { get; private set; }
 
@@ -147,6 +148,10 @@ namespace CardboardXR.Demos
             // Android screen recording (visual only, no microphone): the settings card starts,
             // stops and sends it; a running recording stops when the Groq key panel opens.
             m_Recorder = m_InputRoot.AddComponent<ScreenRecorder>();
+            // Vision AI: one screenshot to the Groq vision model on request only (a visual keyword
+            // after Whisper or the eye button on the HUD); refused while the key panel is open.
+            m_Vision = m_InputRoot.AddComponent<VisionAssistant>();
+            m_Vision.Bind(m_AICommands, m_KeyPanel, m_Hud);
             Debug.Log("[Input] World-space air touchpad, keyboard, event hub, Specter HUD, spatial browser and dock activated");
         }
 

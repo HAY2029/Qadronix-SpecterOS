@@ -168,6 +168,9 @@ namespace CardboardXR.Hands
         public string Status { get; private set; } = "Ready";
         public event Action<string> StatusChanged;
         public static Func<bool> OpenRemoteDesktop;
+        /// <summary>Set by VisionAssistant: runs a visual request ("ماذا ترى", "اشرح", "ترجم"...)
+        /// and returns its status (StatusDone on success or ErrorPrefix + reason).</summary>
+        public static Func<string, Task<string>> VisionRequested;
 
         void Awake()
         {
@@ -193,6 +196,15 @@ namespace CardboardXR.Hands
             {
                 LogStageTimings(recordingMs, whisperMs, 0f, 0f);
                 return Result("Command is empty");
+            }
+
+            // Vision AI: on request only, when enabled: a visual question captures the screen once
+            // and asks the vision model (VisionAssistant). The image is never logged.
+            if (VisionSettings.Enabled && VisionIntent.IsVisual(text) && VisionRequested != null)
+            {
+                var visionResult = await VisionRequested(text);
+                if (!string.IsNullOrEmpty(visionResult))
+                    return visionResult;
             }
 
             // Simple open/close/enlarge/shrink commands run on the device right after Whisper; they do
@@ -461,6 +473,15 @@ namespace CardboardXR.Hands
             Debug.Log($"[AI] {message}");
             return message;
         }
+
+        /// <summary>Shows a short status on the HUD (the vision assistant's immediate states).</summary>
+        public string ReportStatus(string status) => SetStatus(status);
+
+        /// <summary>Runs a parsed local command through the existing on-device path (used by vision replies).</summary>
+        public string ExecuteLocalCommand(LocalVoiceCommand command) => ExecuteLocal(command);
+
+        /// <summary>The active Groq key for an in-app request. Never log the returned value.</summary>
+        internal string ResolveApiKey() => GroqKeyStore.ResolveKey(m_ApiKey);
 
         public void ToggleListening()
         {

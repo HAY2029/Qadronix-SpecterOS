@@ -53,7 +53,8 @@ namespace CardboardXR.Hands
                 return VoicePipelineStage.Cancelled;
             if (isListening || aiStatus == "Listening..." || aiStatus == AICommandController.StatusListening)
                 return VoicePipelineStage.Listening;
-            if (aiStatus == "Thinking..." || aiStatus == AICommandController.StatusThinking)
+            if (aiStatus == "Thinking..." || aiStatus == AICommandController.StatusThinking ||
+                aiStatus == VisionAssistant.StatusCapturing)
                 return VoicePipelineStage.Processing;
             if (aiStatus == AICommandController.StatusDone)
                 return VoicePipelineStage.Completed;
@@ -89,7 +90,8 @@ namespace CardboardXR.Hands
                 or "RemoteDesktop is not available in the demo catalog")
                 return true;
 
-            return status.StartsWith("Command not understood:", StringComparison.OrdinalIgnoreCase) ||
+            return status.StartsWith(VisionAssistant.ErrorPrefix, StringComparison.OrdinalIgnoreCase) ||
+                   status.StartsWith("Command not understood:", StringComparison.OrdinalIgnoreCase) ||
                    status.StartsWith("Cannot process command: Groq API key is missing", StringComparison.OrdinalIgnoreCase) ||
                    status.StartsWith("Groq key missing", StringComparison.OrdinalIgnoreCase) ||
                    status.StartsWith("Resize requested,", StringComparison.OrdinalIgnoreCase) ||
