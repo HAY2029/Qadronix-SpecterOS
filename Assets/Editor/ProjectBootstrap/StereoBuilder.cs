@@ -94,6 +94,7 @@ namespace ProjectBootstrap
                 return;
             }
             var keyInjected = InjectBuildKey();
+            var buildInfoInjected = InjectBuildInfo();
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
             {
                 scenes = scenePaths,
@@ -102,6 +103,7 @@ namespace ProjectBootstrap
                 options = development ? BuildOptions.Development : BuildOptions.None,
             });
             RemoveInjectedKey(keyInjected);
+            RemoveInjectedBuildInfo(buildInfoInjected);
             // Not left in ProjectSettings, so local builds go back to Unity's debug key.
             PlayerSettings.bundleVersion = version;
             PlayerSettings.Android.bundleVersionCode = versionCode;
@@ -122,6 +124,13 @@ namespace ProjectBootstrap
         // The key in Resources is extractable from the built APK; use only a limited or personal key.
         static bool InjectBuildKey()
         {
+            // Published builds never carry a key: QADRONIX_RELEASE=1 disables injection even if the
+            // environment happens to have GROQ_API_KEY. The user enters their key in settings.
+            if (System.Environment.GetEnvironmentVariable("QADRONIX_RELEASE") == "1")
+            {
+                Debug.Log("[Build] Release build: no Groq key injected");
+                return false;
+            }
             var key = System.Environment.GetEnvironmentVariable("GROQ_API_KEY");
             if (string.IsNullOrWhiteSpace(key))
             {
@@ -132,6 +141,40 @@ namespace ProjectBootstrap
             System.IO.File.WriteAllText(System.IO.Path.Combine(BuildKeyFolder, CardboardXR.Hands.GroqKeyStore.BuildKeyResource + ".txt"), key.Trim());
             Debug.Log("[Build] Groq API key injected into the build resources");
             return true;
+        }
+
+        // Writes this build's branch, commit and public releases repo into Resources for the update
+        // card only (the folder is in .gitignore). Workflow runs supply the values as environment
+        // variables; local builds fall back to "local" and "dev".
+        static bool InjectBuildInfo()
+        {
+            var branch = System.Environment.GetEnvironmentVariable("GITHUB_REF_NAME");
+            var commit = System.Environment.GetEnvironmentVariable("GITHUB_SHA");
+            var repo = System.Environment.GetEnvironmentVariable("QADRONIX_RELEASES_REPO");
+            if (string.IsNullOrWhiteSpace(branch))
+                branch = CardboardXR.Hands.QadronixBuildInfo.UnknownBranch;
+            if (string.IsNullOrWhiteSpace(commit))
+                commit = CardboardXR.Hands.QadronixBuildInfo.UnknownCommit;
+            else if (commit.Trim().Length > 7)
+                commit = commit.Trim().Substring(0, 7);
+            System.IO.Directory.CreateDirectory(BuildKeyFolder);
+            var content = $"branch={branch.Trim()}\ncommit={commit.Trim()}\nreleasesRepo={(repo ?? string.Empty).Trim()}\n";
+            System.IO.File.WriteAllText(System.IO.Path.Combine(BuildKeyFolder, CardboardXR.Hands.QadronixBuildInfo.ResourceName + ".txt"), content);
+            Debug.Log($"[Build] Build info: {branch.Trim()} @ {commit.Trim()}");
+            return true;
+        }
+
+        static void RemoveInjectedBuildInfo(bool injected)
+        {
+            if (!injected)
+                return;
+            var path = System.IO.Path.Combine(BuildKeyFolder, CardboardXR.Hands.QadronixBuildInfo.ResourceName + ".txt");
+            if (System.IO.File.Exists(path))
+                System.IO.File.Delete(path);
+            if (System.IO.File.Exists(path + ".meta"))
+                System.IO.File.Delete(path + ".meta");
+            if (System.IO.File.Exists(BuildKeyFolder + ".meta"))
+                System.IO.File.Delete(BuildKeyFolder + ".meta");
         }
 
         static void RemoveInjectedKey(bool injected)
@@ -168,6 +211,20 @@ namespace ProjectBootstrap
                 PlayerSettings.bundleVersion = version.Trim();
                 PlayerSettings.Android.bundleVersionCode = major * 10000 + minor * 100 + patch;
                 Debug.Log($"[Build] Version {PlayerSettings.bundleVersion} ({PlayerSettings.Android.bundleVersionCode})");
+            }
+
+            // An explicit code (the publish workflow increments it every run) overrides the
+            // major.minor.patch formula. CARDBOARDXR_VERSION_CODE must be a positive integer.
+            var codeText = System.Environment.GetEnvironmentVariable("CARDBOARDXR_VERSION_CODE");
+            if (!string.IsNullOrWhiteSpace(codeText))
+            {
+                if (!int.TryParse(codeText.Trim(), out var explicitCode) || explicitCode <= 0)
+                {
+                    Debug.LogError($"[Build] CARDBOARDXR_VERSION_CODE {codeText} isn't a positive integer");
+                    return false;
+                }
+                PlayerSettings.Android.bundleVersionCode = explicitCode;
+                Debug.Log($"[Build] Version {PlayerSettings.bundleVersion} ({explicitCode})");
             }
 
             var keystore = System.Environment.GetEnvironmentVariable("CARDBOARDXR_KEYSTORE");
@@ -860,17 +917,80 @@ namespace ProjectBootstrap
             serializedExtras.FindProperty("m_TransparencySlider").objectReferenceValue = glassSlider;
             serializedExtras.FindProperty("m_TransparencyLabel").objectReferenceValue = glassLabel;
             serializedExtras.ApplyModifiedPropertiesWithoutUndo();
+            BuildUpdateCard(panel);
             return (items, panel);
+        }
+
+        // Settings > AI section: the Update card. Shows this build's version, branch and commit;
+        // Check reads the public version.json; Download opens the APK link in the browser (the
+        // download page only on iOS). The card is part of the panel, under the glass row.
+        static void BuildUpdateCard(RectTransform panel)
+        {
+            var y = k_ToolbarItemY - k_ToolbarRowHeight / 2f - k_SliderRowHeight - k_UpdateCardGap - k_UpdateCardHeight / 2f;
+            var card = M3.Group("AI Update Card", panel, new Vector2(0f, y), new Vector2(576f, k_UpdateCardHeight));
+            var border = M3.Surface("Update Card Border", card, Vector2.zero, new Vector2(576f, k_UpdateCardHeight),
+                GlassTheme.BorderColor(new Color(0.82f, 0.74f, 1f)), M3Theme.k_ShapePanel);
+            GlassTheme.ApplyRing(border, M3Theme.k_ShapePanel);
+            GlassTheme.AddSoftShadow(border.rectTransform, M3Theme.k_ShapePanel);
+            var fill = M3.Surface("Update Card Body", border.rectTransform, Vector2.zero,
+                new Vector2(572f, k_UpdateCardHeight - 4f), M3Theme.SurfaceContainer, M3Theme.k_ShapePanel - 1f);
+            GlassTheme.Register(fill, M3Theme.SurfaceContainer);
+            var body = fill.rectTransform;
+
+            M3.Icon("AI Icon", body, "auto_awesome", 20f, new Vector2(-250f, 72f), M3Theme.Primary);
+            var aiLabel = M3.Text("AI Label", body, "AI", M3Theme.Type.LabelLarge, new Vector2(-210f, 72f),
+                new Vector2(60f, 24f), M3Theme.Primary, TextAlignmentOptions.Left);
+            aiLabel.textWrappingMode = TextWrappingModes.NoWrap;
+            var title = M3.Text("Update Title", body, "التحديث", M3Theme.Type.TitleMedium, new Vector2(0f, 72f),
+                new Vector2(520f, 28f), M3Theme.OnSurface, TextAlignmentOptions.Center);
+            title.textWrappingMode = TextWrappingModes.NoWrap;
+
+            TMP_Text InfoRow(string name, float rowY, string labelText)
+            {
+                var label = M3.Text(name + " Label", body, labelText, M3Theme.Type.BodyMedium,
+                    new Vector2(186f, rowY), new Vector2(140f, 20f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Center);
+                label.textWrappingMode = TextWrappingModes.NoWrap;
+                var value = M3.Text(name + " Value", body, "-", M3Theme.Type.BodyMedium,
+                    new Vector2(-64f, rowY), new Vector2(320f, 20f), M3Theme.OnSurface, TextAlignmentOptions.Left);
+                value.textWrappingMode = TextWrappingModes.NoWrap;
+                value.overflowMode = TextOverflowModes.Ellipsis;
+                return value;
+            }
+
+            var versionText = InfoRow("Version", 42f, "الإصدار");
+            var branchText = InfoRow("Branch", 20f, "الفرع");
+            var commitText = InfoRow("Commit", -2f, "المراجعة");
+            var statusText = M3.Text("Update Status", body, UpdateChecker.MessageIdle, M3Theme.Type.BodyMedium,
+                new Vector2(0f, -22f), new Vector2(520f, 20f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Center);
+            statusText.textWrappingMode = TextWrappingModes.NoWrap;
+
+            var handler = card.gameObject.AddComponent<UpdateCard>();
+            var check = M3.Button("Check Update", body, "تحقق من التحديث", M3Button.Variant.Tonal,
+                new Vector2(-94f, -62f), handler.CheckForUpdate, "refresh", 300f);
+            var download = M3.Button("Download Update", body, "تحميل", M3Button.Variant.Filled,
+                new Vector2(154f, -62f), handler.Download, "cloud_download", 180f);
+
+            var serialized = new SerializedObject(handler);
+            serialized.FindProperty("m_VersionText").objectReferenceValue = versionText;
+            serialized.FindProperty("m_BranchText").objectReferenceValue = branchText;
+            serialized.FindProperty("m_CommitText").objectReferenceValue = commitText;
+            serialized.FindProperty("m_StatusText").objectReferenceValue = statusText;
+            serialized.FindProperty("m_CheckButton").objectReferenceValue = check;
+            serialized.FindProperty("m_DownloadButton").objectReferenceValue = download;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
         const float k_ToolbarItemWidth = 92f;
         const float k_ToolbarPadding = 12f;
-        // The items' 76 dp and the padding around them form the upper row; the glass slider row sits below.
+        // The items' 76 dp and the padding around them form the upper row; the glass slider row sits below,
+        // then the AI Update card at the bottom of the panel.
         const float k_ToolbarRowHeight = 76f + 2f * k_ToolbarPadding;
         const float k_SliderRowHeight = 72f;
-        // Panel middle to the upper row's middle: half the slider row above it.
-        const float k_ToolbarItemY = k_SliderRowHeight / 2f;
-        const float k_ToolbarHeight = k_ToolbarRowHeight + k_SliderRowHeight;
+        const float k_UpdateCardGap = 2f;
+        const float k_UpdateCardHeight = 190f;
+        const float k_ToolbarHeight = k_ToolbarRowHeight + k_SliderRowHeight + k_UpdateCardGap + k_UpdateCardHeight;
+        // Panel middle to the upper row's middle: all rows below it push it up.
+        const float k_ToolbarItemY = k_ToolbarHeight / 2f - k_ToolbarRowHeight / 2f;
 
         static M3Button ToolbarItem(RectTransform panel, string name, string icon, string label, UnityAction onClick) =>
             M3.ToolbarItem(name, panel, icon, label, new Vector2(0f, k_ToolbarItemY), k_ToolbarItemWidth, onClick);

@@ -1,14 +1,32 @@
-name: Build Android APK
+name: Build and Publish Android APK
+
+# Manual build on the branch chosen in the GitHub "Run workflow" branch picker (any branch, not
+# only main). Every run increments versionCode, signs the APK with the keystore from Actions
+# secrets, builds WITHOUT any Groq key (the user enters their key in settings), and publishes only
+# Qadronix-SpecterOS.apk and version.json to the separate public releases repository.
+#
+# Required Actions secrets (Settings > Secrets and variables > Actions):
+#   UNITY_EMAIL, UNITY_PASSWORD
+#   ANDROID_KEYSTORE_BASE64   base64 of the release keystore (reuse the same one for every release)
+#   ANDROID_KEYSTORE_PASSWORD keystore and key password (PKCS12)
+#   ANDROID_KEY_ALIAS         key alias (optional; defaults to cardboardxr)
+#   RELEASES_REPO             owner/repo of the separate public releases repository
+#   RELEASES_TOKEN            token with contents: write on RELEASES_REPO (never put in the app)
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
+    inputs:
+      version_name:
+        description: 'Version name x.y.z (empty keeps ProjectSettings bundleVersion)'
+        required: false
+        default: ''
 
 jobs:
   build:
-    name: Build for Android
+    name: Build and publish for Android
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     container:
       image: unityci/editor:ubuntu-6000.6.8f1-android-3
       options: --user root --shm-size=1025m
@@ -18,15 +36,29 @@ jobs:
         with:
           lfs: true
 
+      - name: Check required secrets
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          RELEASES_REPO: ${{ secrets.RELEASES_REPO }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          set -eu
+          test -n "$UNITY_EMAIL" || { echo "::error::Set the UNITY_EMAIL Actions secret."; exit 1; }
+          test -n "$UNITY_PASSWORD" || { echo "::error::Set the UNITY_PASSWORD Actions secret."; exit 1; }
+          test -n "$KEYSTORE_BASE64" || { echo "::error::Set the ANDROID_KEYSTORE_BASE64 Actions secret (base64 of the release keystore)."; exit 1; }
+          test -n "$KEYSTORE_PASSWORD" || { echo "::error::Set the ANDROID_KEYSTORE_PASSWORD Actions secret."; exit 1; }
+          test -n "$RELEASES_REPO" || { echo "::error::Set the RELEASES_REPO Actions secret (owner/repo of the public releases repository)."; exit 1; }
+          test -n "$RELEASES_TOKEN" || { echo "::error::Set the RELEASES_TOKEN Actions secret (contents: write on RELEASES_REPO)."; exit 1; }
+
       - name: Activate Unity Personal seat
         env:
           UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         run: |
           set -eu
-          test -n "$UNITY_EMAIL" || { echo "::error::Set the UNITY_EMAIL Actions secret."; exit 1; }
-          test -n "$UNITY_PASSWORD" || { echo "::error::Set the UNITY_PASSWORD Actions secret."; exit 1; }
-
           license_file="$HOME/.config/unity3d/Unity/licenses/UnityEntitlementLicense.xml"
           attempt=1
           while [ "$attempt" -le 3 ]; do
@@ -59,17 +91,128 @@ jobs:
           echo "::error::Unity Personal activation failed or did not write a non-empty entitlement file under HOME=$HOME."
           exit 1
 
+      - name: Prepare signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -eu
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          chmod 600 "$RUNNER_TEMP/release.keystore"
+          echo "CARDBOARDXR_KEYSTORE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+
+      - name: Resolve version name
+        env:
+          INPUT_VERSION: ${{ inputs.version_name }}
+        run: |
+          set -eu
+          VERSION="${INPUT_VERSION:-}"
+          if [ -z "$VERSION" ]; then
+            VERSION=$(awk '/^  bundleVersion:/ {print $2; exit}' ProjectSettings/ProjectSettings.asset)
+          fi
+          test -n "$VERSION" || { echo "::error::No version name"; exit 1; }
+          echo "Version name: $VERSION"
+          echo "VERSION_NAME=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Increment version code
+        env:
+          RELEASES_REPO: ${{ secrets.RELEASES_REPO }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          set -eu
+          PREV=""
+          if [ -n "${RELEASES_REPO:-}" ] && [ -n "${RELEASES_TOKEN:-}" ]; then
+            tmp=$(mktemp -d)
+            AUTH=$(printf 'x-access-token:%s' "$RELEASES_TOKEN" | base64 -w0)
+            if git -c http.extraheader="AUTHORIZATION: basic $AUTH" clone --quiet --depth 1 \
+              "https://github.com/$RELEASES_REPO.git" "$tmp/repo" 2>/dev/null; then
+              if [ -f "$tmp/repo/version.json" ]; then
+                PREV=$(grep -oE '"versionCode"[[:space:]]*:[[:space:]]*[0-9]+' "$tmp/repo/version.json" |
+                  grep -oE '[0-9]+' | head -1 || true)
+              fi
+            fi
+            rm -rf "$tmp"
+          fi
+          if [ -n "$PREV" ]; then
+            NEXT=$((PREV + 1))
+          else
+            NEXT=$((10000 + GITHUB_RUN_NUMBER))
+          fi
+          echo "Previous versionCode: ${PREV:-none}; next: $NEXT"
+          echo "VERSION_CODE=$NEXT" >> "$GITHUB_ENV"
+
       - name: Build Android APK
         env:
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          CARDBOARDXR_VERSION: ${{ env.VERSION_NAME }}
+          CARDBOARDXR_VERSION_CODE: ${{ env.VERSION_CODE }}
+          CARDBOARDXR_KEYSTORE: ${{ env.CARDBOARDXR_KEYSTORE }}
+          CARDBOARDXR_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CARDBOARDXR_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          # Published builds never include a Groq key; the user enters it in Settings.
+          QADRONIX_RELEASE: '1'
+          QADRONIX_RELEASES_REPO: ${{ secrets.RELEASES_REPO }}
         run: |
+          set -euo pipefail
+          test -n "$CARDBOARDXR_KEYSTORE_PASS" || { echo "::error::Keystore password secret is empty."; exit 1; }
+          rm -f Assets/Resources/GroqBuildKey.txt Assets/Resources/GroqBuildKey.txt.meta
           mkdir -p Builds
           /opt/unity/Editor/Unity \
             -batchmode -nographics -quit \
             -logFile /dev/stdout \
             -projectPath "$GITHUB_WORKSPACE" \
             -buildTarget Android \
-            -executeMethod ProjectBootstrap.StereoBuilder.BuildAndroid
+            -executeMethod ProjectBootstrap.StereoBuilder.BuildAndroid 2>&1 | tee build.log
+          test -s Builds/CardboardXR.apk
+          grep -Fq "[Build] Release build: no Groq key injected" build.log ||
+            { echo "::error::Release build did not confirm key injection is disabled."; exit 1; }
+          ! grep -Fq "Groq API key injected" build.log ||
+            { echo "::error::A Groq key was injected into a published build."; exit 1; }
+
+      - name: Verify APK is signed
+        run: |
+          set -eu
+          test -s Builds/CardboardXR.apk
+          APKSIGNER=$(find /opt /usr/local -path '*build-tools*/apksigner' -type f 2>/dev/null | sort | tail -1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose Builds/CardboardXR.apk
+          else
+            echo "apksigner not found; checking for signature files"
+            unzip -Z1 Builds/CardboardXR.apk | grep -qE '^META-INF/.*\.(RSA|EC|DSA)$'
+          fi
+
+      - name: Publish APK and version.json to releases repository
+        env:
+          RELEASES_REPO: ${{ secrets.RELEASES_REPO }}
+          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          VERSION_NAME: ${{ env.VERSION_NAME }}
+          VERSION_CODE: ${{ env.VERSION_CODE }}
+        run: |
+          set -eu
+          workdir=$(mktemp -d)
+          AUTH=$(printf 'x-access-token:%s' "$RELEASES_TOKEN" | base64 -w0)
+          git -c http.extraheader="AUTHORIZATION: basic $AUTH" clone --quiet \
+            "https://github.com/$RELEASES_REPO.git" "$workdir/repo"
+          cd "$workdir/repo"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config http.extraheader "AUTHORIZATION: basic $AUTH"
+          # Only the APK and version.json stay in the public releases repository.
+          git rm -r --quiet --ignore-unmatch . || true
+          find . -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          cp "$GITHUB_WORKSPACE/Builds/CardboardXR.apk" Qadronix-SpecterOS.apk
+          cat > version.json <<EOF
+          {
+            "version": "${VERSION_NAME}",
+            "versionCode": ${VERSION_CODE},
+            "branch": "${GITHUB_REF_NAME}",
+            "commit": "${GITHUB_SHA:0:7}",
+            "apkUrl": "https://github.com/${RELEASES_REPO}/raw/main/Qadronix-SpecterOS.apk",
+            "pageUrl": "https://github.com/${RELEASES_REPO}",
+            "publishedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          }
+          EOF
+          git add Qadronix-SpecterOS.apk version.json
+          git commit -m "Android ${VERSION_NAME} (${VERSION_CODE}) from ${GITHUB_REF_NAME} ${GITHUB_SHA:0:7}"
+          git push origin HEAD:main
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
