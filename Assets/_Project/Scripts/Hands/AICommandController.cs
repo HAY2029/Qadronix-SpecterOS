@@ -45,8 +45,18 @@ namespace CardboardXR.Hands
         [SerializeField, Min(3)] int m_MaxRecordingSeconds = 15;
 
         const string k_TranscriptionEndpoint = "https://api.groq.com/openai/v1/audio/transcriptions";
+        const float kWakeCommandMaxSeconds = 8f;
+        const float kWakeCommandSilenceSeconds = 1.2f;
+        const int kWakeCommandFrequency = 16000;
+        const int kWakeAnalysisChunk = 1600;
         AudioClip m_Recording;
         bool m_IsRecording;
+        bool m_WakeCapture;
+        bool m_WakeSpeechSeen;
+        float m_WakeSilenceSeconds;
+        float m_WakeCaptureStartedAt;
+        int m_WakeReadPosition;
+        float[] m_WakeChunkBuffer;
         bool m_RequestingMicrophonePermission;
         int m_VoiceSequence;
         public bool IsListening => m_IsRecording;
@@ -135,7 +145,8 @@ namespace CardboardXR.Hands
         public async Task<string> ProcessCommand(string userText)
         {
             SessionLog.KeepTag("[AI]");
-            Debug.Log($"[AI] Command received: {userText}");
+            // Never write the spoken words to the log: only that a command arrived and its length.
+            Debug.Log($"[AI] Command received ({userText.Length} chars)");
             if (string.IsNullOrWhiteSpace(userText))
                 return Result("Command is empty");
 
@@ -314,6 +325,8 @@ namespace CardboardXR.Hands
             }
             try
             {
+                WakeWordListener.NotifyMicrophoneRequested();
+                m_WakeCapture = false;
                 m_Recording = Microphone.Start(null, false, Mathf.Clamp(m_MaxRecordingSeconds, 3, 60), 16000);
                 if (m_Recording == null)
                 {
@@ -347,6 +360,7 @@ namespace CardboardXR.Hands
         public void CancelListening()
         {
             m_VoiceSequence++;
+            m_WakeCapture = false;
             if (m_IsRecording)
             {
                 var clip = m_Recording;
@@ -363,6 +377,7 @@ namespace CardboardXR.Hands
         {
             if (!m_IsRecording || m_Recording == null)
                 return SetStatus("Not listening");
+            m_WakeCapture = false;
             var sequence = m_VoiceSequence;
             var clip = m_Recording;
             var frames = Mathf.Clamp(Microphone.GetPosition(null), 0, clip.samples);
@@ -404,7 +419,8 @@ namespace CardboardXR.Hands
                 var transcription = JsonUtility.FromJson<TranscriptionResponse>(request.downloadHandler.text);
                 if (transcription == null || string.IsNullOrWhiteSpace(transcription.text))
                     return SetStatus("No speech recognized");
-                SetStatus(transcription.text);
+                // Shown on the HUD, but never written to the log.
+                SetStatusQuiet(transcription.text);
                 var result = await ProcessCommand(transcription.text);
                 if (this == null || sequence != m_VoiceSequence)
                     return "Cancelled";
@@ -421,6 +437,218 @@ namespace CardboardXR.Hands
             {
                 if (clip != null) Destroy(clip);
             }
+        }
+
+        // While a wake-word command is recording: reads new microphone samples and stops at 1.2 s of
+        // silence after speech started, or at 8 s.
+        void Update()
+        {
+            if (!m_WakeCapture || !m_IsRecording || m_Recording == null)
+                return;
+            var position = Microphone.GetPosition(null);
+            if (position < m_WakeReadPosition)
+                return;
+            var available = position - m_WakeReadPosition;
+            if (available > 0)
+            {
+                if (m_WakeChunkBuffer == null)
+                    m_WakeChunkBuffer = new float[kWakeAnalysisChunk];
+                while (available > 0 && m_WakeCapture)
+                {
+                    var count = Mathf.Min(available, kWakeAnalysisChunk);
+                    m_Recording.GetData(m_WakeChunkBuffer, m_WakeReadPosition);
+                    m_WakeReadPosition += count;
+                    available -= count;
+                    var rms = WakeWordVad.Rms(m_WakeChunkBuffer, 0, count);
+                    if (rms >= WakeWordVad.SpeechRms)
+                    {
+                        m_WakeSpeechSeen = true;
+                        m_WakeSilenceSeconds = 0f;
+                    }
+                    else if (m_WakeSpeechSeen && rms <= WakeWordVad.SilenceRms)
+                    {
+                        m_WakeSilenceSeconds += count / (float)kWakeCommandFrequency;
+                    }
+                    if (m_WakeSpeechSeen && m_WakeSilenceSeconds >= kWakeCommandSilenceSeconds)
+                    {
+                        _ = StopAndTranscribeWakeAsync();
+                        return;
+                    }
+                }
+            }
+            if (Time.unscaledTime - m_WakeCaptureStartedAt >= kWakeCommandMaxSeconds)
+                _ = StopAndTranscribeWakeAsync();
+        }
+
+        /// <summary>Starts recording a command after the wake word: until 1.2 s of silence after speech,
+        /// or 8 s at most. The HUD shows Listening and its Cancel button stops it.</summary>
+        public void BeginWakeCommand()
+        {
+            if (m_IsRecording)
+                return;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (!Application.HasUserAuthorization(UserAuthorization.Microphone))
+            {
+                if (!m_RequestingMicrophonePermission)
+                    StartCoroutine(RequestMicrophonePermission());
+                SetStatus("Microphone permission");
+                return;
+            }
+#endif
+            if (Microphone.devices == null || Microphone.devices.Length == 0)
+            {
+                SetStatus("No microphone");
+                return;
+            }
+            try
+            {
+                WakeWordListener.NotifyMicrophoneRequested();
+                m_VoiceSequence++;
+                m_Recording = Microphone.Start(null, false, Mathf.CeilToInt(kWakeCommandMaxSeconds) + 1,
+                    kWakeCommandFrequency);
+                if (m_Recording == null)
+                {
+                    SetStatus("Microphone unavailable");
+                    return;
+                }
+                m_IsRecording = true;
+                m_WakeCapture = true;
+                m_WakeSpeechSeen = false;
+                m_WakeSilenceSeconds = 0f;
+                m_WakeCaptureStartedAt = Time.unscaledTime;
+                m_WakeReadPosition = 0;
+                SetStatus("Listening...");
+            }
+            catch (Exception e)
+            {
+                m_WakeCapture = false;
+                Debug.LogWarning("[AI] Microphone start failed: " + e.Message);
+                SetStatus("Microphone unavailable");
+            }
+        }
+
+        // Transcribes the wake command's clip: cancel words stop it without running a command; any
+        // other words go through the existing ProcessCommand. Speech text is never logged.
+        async Task<string> StopAndTranscribeWakeAsync()
+        {
+            if (!m_IsRecording || m_Recording == null)
+                return "Not listening";
+            m_WakeCapture = false;
+            var sequence = m_VoiceSequence;
+            var clip = m_Recording;
+            var frames = Mathf.Clamp(Microphone.GetPosition(null), 0, clip.samples);
+            Microphone.End(null);
+            m_IsRecording = false;
+            m_Recording = null;
+            if (frames < 1600)
+            {
+                Destroy(clip);
+                return SetStatus("No speech recorded");
+            }
+            try
+            {
+                var samples = new float[clip.samples * clip.channels];
+                clip.GetData(samples, 0);
+                var wav = EncodeWav(samples, frames, clip.channels, clip.frequency);
+                Destroy(clip);
+                clip = null;
+                SetStatus("Thinking...");
+                var key = GroqKeyStore.ResolveKey(m_ApiKey);
+                if (string.IsNullOrWhiteSpace(key))
+                    key = m_ApiKey;
+                if (string.IsNullOrWhiteSpace(key))
+                    return SetStatus("Groq key missing. Open Dock > Quick > AI Key to enter it.");
+                using var request = BuildTranscriptionRequest(wav, key);
+                await request.SendWebRequest();
+                if (this == null || sequence != m_VoiceSequence)
+                    return "Cancelled";
+                if (request.result != UnityWebRequest.Result.Success)
+                {
+                    Debug.LogWarning($"[AI] Wake command transcription failed ({request.responseCode})");
+                    return SetStatus("Transcription failed");
+                }
+                var transcription = JsonUtility.FromJson<TranscriptionResponse>(request.downloadHandler.text);
+                if (transcription == null || string.IsNullOrWhiteSpace(transcription.text))
+                    return SetStatus("No speech recognized");
+                var text = transcription.text.Trim();
+                if (WakeWordMatcher.IsCancel(text))
+                {
+                    m_VoiceSequence++;
+                    return SetStatus("Cancelled");
+                }
+                // Show the words on the HUD, but never write speech text to the log.
+                SetStatusQuiet(text);
+                var result = await ProcessCommand(text);
+                if (this == null || sequence != m_VoiceSequence)
+                    return "Cancelled";
+                return SetStatus(result);
+            }
+            catch (Exception e)
+            {
+                if (this == null || sequence != m_VoiceSequence)
+                    return "Cancelled";
+                Debug.LogWarning("[AI] Wake command failed: " + e.Message);
+                return SetStatus("Voice command failed");
+            }
+            finally
+            {
+                if (clip != null)
+                    Destroy(clip);
+            }
+        }
+
+        /// <summary>Sends a short clip (at most 2 s) to the existing Whisper endpoint for the wake word
+        /// check and returns its text, or an empty string on failure. The text is never logged.</summary>
+        public async Task<string> TranscribeClipAsync(float[] samples, int frames, int frequency)
+        {
+            if (samples == null || frames <= 0 || frequency <= 0)
+                return string.Empty;
+            var key = GroqKeyStore.ResolveKey(m_ApiKey);
+            if (string.IsNullOrWhiteSpace(key))
+                key = m_ApiKey;
+            if (string.IsNullOrWhiteSpace(key))
+                return string.Empty;
+            try
+            {
+                var length = Mathf.Min(frames, samples.Length);
+                var wav = EncodeWav(samples, length, 1, frequency);
+                using var request = BuildTranscriptionRequest(wav, key);
+                await request.SendWebRequest();
+                if (this == null)
+                    return string.Empty;
+                if (request.result != UnityWebRequest.Result.Success)
+                {
+                    Debug.LogWarning($"[AI] Wake check transcription failed ({request.responseCode})");
+                    return string.Empty;
+                }
+                var transcription = JsonUtility.FromJson<TranscriptionResponse>(request.downloadHandler.text);
+                return transcription != null && transcription.text != null ? transcription.text : string.Empty;
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[AI] Wake check transcription error: " + e.Message);
+                return string.Empty;
+            }
+        }
+
+        UnityWebRequest BuildTranscriptionRequest(byte[] wav, string key)
+        {
+            var form = new WWWForm();
+            form.AddField("model", string.IsNullOrWhiteSpace(m_TranscriptionModel) ? "whisper-large-v3-turbo" : m_TranscriptionModel);
+            form.AddField("response_format", "json");
+            form.AddBinaryData("file", wav, "command.wav", "audio/wav");
+            var request = UnityWebRequest.Post(k_TranscriptionEndpoint, form);
+            request.timeout = k_TimeoutSeconds;
+            request.SetRequestHeader("Authorization", $"Bearer {key}");
+            return request;
+        }
+
+        // Shows a status on the HUD without writing its text to the log (used for spoken words).
+        string SetStatusQuiet(string status)
+        {
+            Status = status;
+            StatusChanged?.Invoke(status);
+            return status;
         }
 
         string SetStatus(string status)

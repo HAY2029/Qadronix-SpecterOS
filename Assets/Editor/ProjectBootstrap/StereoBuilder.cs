@@ -831,7 +831,7 @@ namespace ProjectBootstrap
 
             // The view switch isn't here: it's on the screen itself, in the settings menu, since it's
             // pressed with the phone in hand where this panel can't be reached.
-            var items = new M3Button[6];
+            var items = new M3Button[7];
             // Apps shows the app library above the panel (BuildLibrary), the way to the lobby and
             // between demos.
             var library = demos.gameObject.AddComponent<AppLibrary>();
@@ -839,6 +839,12 @@ namespace ProjectBootstrap
             items[1] = ToolbarItem(panel, "Recenter", "my_location", "Recenter", fusion.Recenter);
             items[2] = ToolbarItem(panel, "Tracking Mode", "view_in_ar", "6DoF", fusion.ToggleMode);
             items[3] = ToolbarItem(panel, "Passthrough", "visibility", "Passthrough", passthrough.Toggle);
+            // Wake Word toggle: off by default, saved in PlayerPrefs (WakeWordSettings).
+            var extras = panel.gameObject.AddComponent<SettingsExtras>();
+            items[6] = ToolbarItem(panel, "Wake Word", "bolt", "Wake Word", extras.ToggleWakeWord);
+            var serializedExtras = new SerializedObject(extras);
+            serializedExtras.FindProperty("m_WakeWordButton").objectReferenceValue = items[6];
+            serializedExtras.ApplyModifiedPropertiesWithoutUndo();
             return (items, panel);
         }
 
@@ -913,8 +919,8 @@ namespace ProjectBootstrap
         static void ArrangeToolbar(RectTransform panel, M3Button[] items)
         {
             // Apps | Recenter, Reset Hand, Scan Room | 6DoF, Passthrough.
-            var order = new[] { items[0], items[1], items[5], items[4], items[2], items[3] };
-            var groups = new[] { 0, 1, 1, 1, 2, 2 };
+            var order = new[] { items[0], items[1], items[5], items[4], items[2], items[3], items[6] };
+            var groups = new[] { 0, 1, 1, 1, 2, 2, 2 };
             var dividers = new Image[3];
             for (var g = 1; g < dividers.Length; g++)
             {

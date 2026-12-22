@@ -30,6 +30,7 @@ namespace CardboardXR.Demos
         SpatialBrowserWindow m_Browser;
         SpecterDockBar m_Dock;
         GroqKeyPanel m_KeyPanel;
+        WakeWordListener m_WakeListener;
 
         public static CoreServices Instance { get; private set; }
 
@@ -131,6 +132,9 @@ namespace CardboardXR.Demos
             m_KeyPanel.VisibilityChanged += OnKeyPanelVisibilityChanged;
             m_Dock = m_InputRoot.AddComponent<SpecterDockBar>();
             m_Dock.Bind(m_AICommands, m_Passthrough, m_Rig, m_Hud, m_Browser, keyboard, OpenAppHub);
+            // Off by default (WakeWordSettings); listens locally for "Qadronix" only while enabled.
+            m_WakeListener = m_InputRoot.AddComponent<WakeWordListener>();
+            m_WakeListener.Bind(m_AICommands, m_Hud, m_Dock);
             Debug.Log("[Input] World-space air touchpad, keyboard, event hub, Specter HUD, spatial browser and dock activated");
         }
 
