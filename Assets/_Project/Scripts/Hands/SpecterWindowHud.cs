@@ -21,7 +21,30 @@ namespace CardboardXR.Hands
         const float k_NetworkRefreshSeconds = 2f;
         const float k_PulseSpeed = 6f;
 
-        static readonly Vector2 k_CanvasSize = new(760f, 312f);
+        public const float HudWidthDp = 760f;
+        public const float HudHeightDp = 312f;
+        static readonly Vector2 k_CanvasSize = new(HudWidthDp, HudHeightDp);
+
+        // One button cycles the three main-screen sizes: Normal covers about 60 degrees at 1.5 m,
+        // Large and Cinema enlarge the same layout uniformly so no text or button is clipped.
+        public const int HudSizePresetCount = 3;
+        public const string HudSizePrefsKey = "CardboardXR.Hud.Size";
+        public const string HudLayoutVersionKey = "CardboardXR.Window.hud.layoutVersion";
+        public const int HudLayoutVersion = 2;
+        public static readonly float[] HudSizeScales = { 1.1f, 1.25f, 1.4f };
+        public static readonly string[] HudSizeLabels = { "عادي", "كبير", "سينما" };
+
+        public static float HudAngularWidthDegrees(float scale) =>
+            2f * Mathf.Atan(M3Theme.DpToMeters(HudWidthDp * scale, WindowLayout.HudDistance) * 0.5f /
+                WindowLayout.HudDistance) * Mathf.Rad2Deg;
+
+        public static float HudAngularHeightDegrees(float scale) =>
+            2f * Mathf.Atan(M3Theme.DpToMeters(HudHeightDp * scale, WindowLayout.HudDistance) * 0.5f /
+                WindowLayout.HudDistance) * Mathf.Rad2Deg;
+
+        /// <summary>Older builds saved a smaller HUD pose and scale; clear it once so the new big
+        /// default size is not overridden by the old saved size. Pure.</summary>
+        public static bool NeedsHudLayoutMigration(int savedVersion) => savedVersion < HudLayoutVersion;
         static readonly Color k_StatusBarColor = M3Theme.SurfaceBar;
         static readonly Color k_StatusBarBorderColor = M3Theme.GlassBorder;
         static readonly Color k_WindowBorderColor = M3Theme.GlassBorder;
@@ -59,6 +82,8 @@ namespace CardboardXR.Hands
         Image m_NetworkDot;
         Image m_AddButtonFill;
         TMP_Text m_AddButtonLabel;
+        Image m_SizeButtonFill;
+        TMP_Text m_SizeButtonLabel;
         GameObject m_RecordingIndicator;
         Image m_RecordingDot;
         TMP_Text m_RecordingLabel;
@@ -89,6 +114,7 @@ namespace CardboardXR.Hands
         int m_CommandSequence;
         float m_LastSubmitTime = float.NegativeInfinity;
         VoicePipelineStage m_VoiceStage = VoicePipelineStage.Idle;
+        int m_HudSizePreset;
 
         // Cached visual state to avoid per-frame M3Button.Apply() calls and GC allocations.
         bool m_ControlsInitialized;
@@ -260,8 +286,11 @@ namespace CardboardXR.Hands
             WindowDeck.Register(WindowRegistry.HudId, "HUD", "auto_awesome", WindowDeck.MainGroup,
                 () => m_IsVisible, () => SetVisible(true), () => SetVisible(false));
             WindowDeck.NotifyVisibility(WindowRegistry.HudId, m_IsVisible);
+            EnsureHudLayoutVersion();
+            m_HudSizePreset = Mathf.Clamp(PlayerPrefs.GetInt(HudSizePrefsKey, 0), 0, HudSizePresetCount - 1);
             if (m_Spatial == null || !m_Spatial.TryApplySavedPose())
                 PositionRelativeToHead(yawOffsetDegrees: 0f);
+            ApplyHudSizePreset(m_HudSizePreset, save: false);
             RefreshClock();
             RefreshNetworkStatus();
             RefreshTrackingStatus(force: true);
@@ -436,6 +465,24 @@ namespace CardboardXR.Hands
             m_AddButtonLabel = M3.Text("Plus Label", m_AddButtonFill.rectTransform, "+ Web", M3Theme.Type.LabelLarge,
                 Vector2.zero, new Vector2(92f, 24f), M3Theme.OnPrimaryContainer, TextAlignmentOptions.Center);
             m_AddButtonLabel.textWrappingMode = TextWrappingModes.NoWrap;
+
+            // One size button between the recording pill and the network status: cycles Normal,
+            // Large and Cinema for the main screen.
+            m_SizeButtonFill = M3.Surface("HUD Size Button", bar, new Vector2(47f, 0f), new Vector2(80f, 28f),
+                k_BadgeFillColor, M3Theme.k_ShapeFull, raycastTarget: true);
+            var sizeBtn = m_SizeButtonFill.gameObject.AddComponent<Button>();
+            sizeBtn.transition = Selectable.Transition.None;
+            sizeBtn.targetGraphic = m_SizeButtonFill;
+            sizeBtn.onClick.AddListener(CycleHudSize);
+            var sizeStateLayer = M3.Surface("State Layer", m_SizeButtonFill.rectTransform, Vector2.zero,
+                new Vector2(80f, 28f), Color.clear, M3Theme.k_ShapeFull);
+            m_SizeButtonFill.gameObject.AddComponent<M3StateLayer>()
+                .Initialize(sizeStateLayer, sizeBtn, M3Theme.OnPrimaryContainer);
+            m_SizeButtonLabel = M3.Text("Size Label", m_SizeButtonFill.rectTransform, HudSizeLabels[0],
+                M3Theme.Type.LabelLarge, Vector2.zero, new Vector2(70f, 24f), M3Theme.OnPrimaryContainer,
+                TextAlignmentOptions.Center);
+            m_SizeButtonLabel.textWrappingMode = TextWrappingModes.NoWrap;
+            m_SizeButtonLabel.overflowMode = TextOverflowModes.Overflow;
         }
 
         void BuildWindowBody()
@@ -638,9 +685,56 @@ namespace CardboardXR.Hands
                 ResolveReferences();
             m_Window?.StopActiveTransition();
             var offset = new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance);
-            var clearYaw = WindowRegistry.FindClearYaw(WindowRegistry.HudId, m_Head, offset, m_Distance, k_CanvasSize.x,
-                k_CanvasSize.y);
+            var scale = HudSizeScales[Mathf.Clamp(m_HudSizePreset, 0, HudSizePresetCount - 1)];
+            var clearYaw = WindowRegistry.FindClearYaw(WindowRegistry.HudId, m_Head, offset, m_Distance,
+                k_CanvasSize.x * scale, k_CanvasSize.y * scale);
             PositionRelativeToHead(yawOffsetDegrees + clearYaw, smooth: true);
+        }
+
+        /// <summary>The one size button: Normal -> Large -> Cinema -> Normal, saved for next launch.</summary>
+        public void CycleHudSize()
+        {
+            ApplyHudSizePreset((m_HudSizePreset + 1) % HudSizePresetCount, save: true);
+        }
+
+        public void ApplyHudSizePreset(int preset, bool save)
+        {
+            m_HudSizePreset = Mathf.Clamp(preset, 0, HudSizePresetCount - 1);
+            if (m_Window == null && m_Surface != null)
+                m_Window = m_Surface.GetComponent<WindowManipulator>();
+            var scale = HudSizeScales[m_HudSizePreset];
+            if (m_Window != null)
+                m_Window.Resize(scale);
+            if (save)
+            {
+                PlayerPrefs.SetInt(HudSizePrefsKey, m_HudSizePreset);
+                PlayerPrefs.Save();
+                Debug.Log($"[HUD] Size preset {HudSizeLabels[m_HudSizePreset]} ({scale:F2}x, " +
+                    $"{HudAngularWidthDegrees(scale):F0} deg wide)");
+            }
+            UpdateSizeButtonLabel();
+        }
+
+        void UpdateSizeButtonLabel()
+        {
+            if (m_SizeButtonLabel == null)
+                return;
+            var label = HudSizeLabels[Mathf.Clamp(m_HudSizePreset, 0, HudSizePresetCount - 1)];
+            m_SizeButtonLabel.isRightToLeftText = ArabicText.ContainsArabic(label);
+            m_SizeButtonLabel.text = ArabicText.Shape(label);
+        }
+
+        void EnsureHudLayoutVersion()
+        {
+            var saved = PlayerPrefs.GetInt(HudLayoutVersionKey, 0);
+            if (!NeedsHudLayoutMigration(saved))
+                return;
+            // The old default canvas was smaller and closer. Drop the old saved HUD pose and scale
+            // once so the new big default layout and Normal preset take effect.
+            SpatialWindow.ClearSavedPose(WindowRegistry.HudId);
+            PlayerPrefs.SetInt(HudLayoutVersionKey, HudLayoutVersion);
+            PlayerPrefs.Save();
+            Debug.Log("[HUD] Cleared old saved HUD size for the new large-screen layout");
         }
 
         void HandleKeyboardCommand(string command)

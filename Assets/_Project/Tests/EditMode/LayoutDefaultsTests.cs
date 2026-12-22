@@ -18,7 +18,9 @@ namespace CardboardXR.Stereo.Tests
             return Rect.MinMaxRect(yaw - halfWidth, pitch - halfHeight, yaw + halfWidth, pitch + halfHeight);
         }
 
-        static Rect Hud() => AngularRect(0f, WindowLayout.HudOffsetY, WindowLayout.HudDistance, 760f, 312f);
+        static Rect Hud(float scale) => AngularRect(0f, WindowLayout.HudOffsetY, WindowLayout.HudDistance,
+            SpecterWindowHud.HudWidthDp * scale, SpecterWindowHud.HudHeightDp * scale);
+        static Rect Hud() => Hud(SpecterWindowHud.HudSizeScales[0]);
         static Rect Keyboard() => AngularRect(0f, WindowLayout.KeyboardOffsetY, WindowLayout.KeyboardDistance, 760f, 452f);
         static Rect Touchpad() => AngularRect(0f, WindowLayout.TouchpadOffsetY, WindowLayout.TouchpadDistance, 340f, 240f);
 
@@ -36,6 +38,43 @@ namespace CardboardXR.Stereo.Tests
             var hud = Hud();
             var pitch = (hud.yMin + hud.yMax) * 0.5f;
             Assert.LessOrEqual(Mathf.Abs(pitch), 15f, "HUD is in front of the eye, not far above it");
+        }
+
+        [Test]
+        public void DefaultHudCoversAboutSixtyDegreesAtOnePointFiveMeters()
+        {
+            Assert.That(WindowLayout.HudDistance, Is.InRange(1.45f, 1.55f));
+            var normalWidth = SpecterWindowHud.HudAngularWidthDegrees(SpecterWindowHud.HudSizeScales[0]);
+            Assert.That(normalWidth, Is.InRange(58f, 62f));
+            Assert.Greater(SpecterWindowHud.HudAngularWidthDegrees(SpecterWindowHud.HudSizeScales[1]), normalWidth);
+            Assert.Greater(SpecterWindowHud.HudAngularWidthDegrees(SpecterWindowHud.HudSizeScales[2]),
+                SpecterWindowHud.HudAngularWidthDegrees(SpecterWindowHud.HudSizeScales[1]));
+            Assert.AreEqual(3, SpecterWindowHud.HudSizeScales.Length);
+        }
+
+        [Test]
+        public void EveryHudSizeStaysClearOfKeyboardTouchpadAndDock()
+        {
+            foreach (var scale in SpecterWindowHud.HudSizeScales)
+            {
+                var hud = Hud(scale);
+                var keyboard = Keyboard();
+                var touchpad = Touchpad();
+                var dock = DockPill();
+                Assert.IsFalse(Overlap(hud, keyboard), $"HUD scale {scale} overlaps keyboard");
+                Assert.IsFalse(Overlap(hud, touchpad), $"HUD scale {scale} overlaps touchpad");
+                Assert.IsFalse(Overlap(hud, dock), $"HUD scale {scale} overlaps dock");
+                Assert.Less(keyboard.yMax, hud.yMin, $"HUD scale {scale} covers keyboard");
+                Assert.Less(dock.yMax, hud.yMin, $"HUD scale {scale} covers dock");
+            }
+        }
+
+        [Test]
+        public void OldSavedHudSizeIsMigratedOnce()
+        {
+            Assert.IsTrue(SpecterWindowHud.NeedsHudLayoutMigration(0));
+            Assert.IsTrue(SpecterWindowHud.NeedsHudLayoutMigration(SpecterWindowHud.HudLayoutVersion - 1));
+            Assert.IsFalse(SpecterWindowHud.NeedsHudLayoutMigration(SpecterWindowHud.HudLayoutVersion));
         }
 
         [Test]

@@ -31,11 +31,13 @@ namespace CardboardXR.Hands
         public const float MinScale = 0.5f;
         public const float MaxScale = 2.5f;
 
-        // Default poses, in meters relative to the head (y up) and metres to the canvas. The HUD sits
-        // in front of the eye, the keyboard and touchpad just under it, and the Dock's pill at the
-        // bottom; with these values no two default panels overlap (see LayoutDefaultsTests).
-        public const float HudOffsetY = 0.18f;
-        public const float HudDistance = 1.05f;
+        // Default poses, in meters relative to the head (y up) and metres to the canvas. The main
+        // HUD is a big screen at about 1.5 m: its default preset (1.1x of the 760 dp canvas) covers
+        // about 60 degrees horizontally. It sits high enough that its largest preset stays clear of
+        // the keyboard and touchpad below it; the Dock's pill is at the bottom. With these values no
+        // two default panels overlap (see LayoutDefaultsTests).
+        public const float HudOffsetY = 0.36f;
+        public const float HudDistance = 1.5f;
         public const float BrowserOffsetY = 0.18f;
         public const float BrowserDistance = 1.32f;
         public const float KeyboardOffsetY = -0.36f;
