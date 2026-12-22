@@ -22,14 +22,14 @@ namespace CardboardXR.Hands
         const float k_PulseSpeed = 6f;
 
         static readonly Vector2 k_CanvasSize = new(656f, 416f);
-        static readonly Color k_DockBorder = new(0.82f, 0.74f, 1f, 0.42f);
-        static readonly Color k_DockFill = new(0.06f, 0.07f, 0.10f, 0.92f);
-        static readonly Color k_PopoverFill = new(0.07f, 0.08f, 0.12f, 0.96f);
-        static readonly Color k_CancelPillFill = new(0.28f, 0.12f, 0.13f, 0.94f);
-        static readonly Color k_CancelPillDisabled = new(0.16f, 0.17f, 0.21f, 0.70f);
-        static readonly Color k_RecordingColor = new(1f, 0.45f, 0.42f, 1f);
-        static readonly Color k_ConnectedColor = new(0.43f, 0.84f, 0.55f, 1f);
-        static readonly Color k_WarningColor = new(0.98f, 0.78f, 0.35f, 1f);
+        static readonly Color k_DockBorder = M3Theme.GlassBorder;
+        static readonly Color k_DockFill = M3Theme.PanelFill;
+        static readonly Color k_PopoverFill = M3Theme.PanelFillStrong;
+        static readonly Color k_CancelPillFill = M3Theme.CancelFill;
+        static readonly Color k_CancelPillDisabled = M3Theme.DisabledFill;
+        static readonly Color k_RecordingColor = M3Theme.Recording;
+        static readonly Color k_ConnectedColor = M3Theme.Connected;
+        static readonly Color k_WarningColor = M3Theme.Warning;
 
         [SerializeField] Transform m_Head;
         [SerializeField] HeadPoseFusion m_Fusion;

@@ -46,6 +46,52 @@ namespace CardboardXR.UI
         public static readonly Color InverseSurface = Hex(0xE6E0E9);
         public static readonly Color InverseOnSurface = Hex(0x322F35);
 
+        // Shared glass, panel, field, card and status colors. Every window (HUD, browser, dock,
+        // keyboard, touchpad, settings, key panel and app library) takes its colors from these
+        // tokens instead of repeating color literals.
+        public const float k_GlassBorderAlpha = 0.42f;
+        public const float k_GlassBorderSoftAlpha = 0.26f;
+        public const float k_GlassBorderStrongAlpha = 0.95f;
+        public static readonly Color GlassBorder = WithAlpha(Primary, k_GlassBorderAlpha);
+        public static readonly Color GlassBorderSoft = WithAlpha(Primary, k_GlassBorderSoftAlpha);
+        public static readonly Color GlassBorderStrong = WithAlpha(Primary, k_GlassBorderStrongAlpha);
+        public static readonly Color PanelFill = new(0.06f, 0.07f, 0.10f, 0.92f);
+        public static readonly Color PanelFillSoft = new(0.06f, 0.07f, 0.10f, 0.85f);
+        public static readonly Color PanelFillStrong = new(0.07f, 0.08f, 0.12f, 0.96f);
+        public static readonly Color SurfaceBar = new(0.05f, 0.06f, 0.09f, 0.92f);
+        public static readonly Color SurfaceFooter = new(0.04f, 0.05f, 0.08f, 0.86f);
+        public static readonly Color SurfaceFooterSoft = new(0.04f, 0.04f, 0.07f, 0.80f);
+        public static readonly Color SurfaceCard = new(0.11f, 0.12f, 0.17f, 0.94f);
+        public static readonly Color SurfaceCardSelected = new(0.28f, 0.22f, 0.48f, 0.94f);
+        public static readonly Color FieldFill = new(0.14f, 0.15f, 0.20f, 0.97f);
+        public static readonly Color ChipFill = new(0.14f, 0.15f, 0.21f, 0.95f);
+        public static readonly Color ChipFillMuted = new(0.18f, 0.20f, 0.26f, 0.92f);
+        public static readonly Color BadgeFill = new(0.24f, 0.18f, 0.44f, 0.94f);
+        public static readonly Color KeyboardSurface = new(0.08f, 0.09f, 0.13f, 1f);
+        public static readonly Color NightBorder = new(0.45f, 0.80f, 1f, 0.42f);
+        public static readonly Color NightBody = new(0.01f, 0.01f, 0.02f, 0.97f);
+        public static readonly Color NightCard = new(0.05f, 0.06f, 0.09f, 0.97f);
+        public static readonly Color NightFieldFill = new(0.08f, 0.09f, 0.14f, 0.98f);
+        public static readonly Color NightChipFill = new(0.08f, 0.10f, 0.15f, 0.96f);
+        public static readonly Color NightFooter = new(0.01f, 0.01f, 0.02f, 0.95f);
+        public static readonly Color BorderSubtle = new(1f, 1f, 1f, 0.20f);
+        public static readonly Color BorderUnfocused = new(1f, 1f, 1f, 0.18f);
+        public static readonly Color Divider = new(1f, 1f, 1f, 0.12f);
+        public static readonly Color DividerStrong = new(1f, 1f, 1f, 0.14f);
+        public static readonly Color Recording = new(1f, 0.45f, 0.42f, 1f);
+        public static readonly Color RecordingFill = new(0.28f, 0.08f, 0.08f, 0.94f);
+        public static readonly Color CancelFill = new(0.28f, 0.12f, 0.13f, 0.94f);
+        public static readonly Color DisabledFill = new(0.16f, 0.17f, 0.21f, 0.70f);
+        public static readonly Color Connected = new(0.43f, 0.84f, 0.55f, 1f);
+        public static readonly Color ConnectedFill = new(0.14f, 0.30f, 0.20f, 0.94f);
+        public static readonly Color Warning = new(0.98f, 0.78f, 0.35f, 1f);
+        public static readonly Color WarningFill = new(0.28f, 0.22f, 0.09f, 0.94f);
+        public static readonly Color TrackingFill = new(0.14f, 0.16f, 0.22f, 0.94f);
+        public static readonly Color TouchHighlight = new(1f, 1f, 1f, 0.35f);
+        public static readonly Color PrimaryRipple = WithAlpha(Primary, 0.45f);
+        public static readonly Color FocusBorder = WithAlpha(Primary, 0.95f);
+        public static readonly Color IconShade = new(0f, 0f, 0f, 0.12f);
+
         // State layers: the content color at these opacities over the container. Twice Material's 8% and
         // 10%: through a phone in a viewer, at about half a headset's pixels per degree, those were
         // too faint to tell hovered from not.
@@ -62,6 +108,31 @@ namespace CardboardXR.UI
         public const float k_ShapeLarge = 16f;
         public const float k_ShapeCard = 12f;
         public const float k_ShapeSmall = 8f;
+        public const float k_ShapeExtraSmall = 4f;
+
+        // Shared spacing and border widths, in dp.
+        public const float k_GapSmall = 4f;
+        public const float k_GapKey = 5f;
+        public const float k_Gap = 8f;
+        public const float k_PaddingSmall = 12f;
+        public const float k_Padding = 16f;
+        public const float k_PaddingLarge = 24f;
+        public const float k_BorderWidth = 1f;
+        public const float k_BorderWidthFocus = 1.5f;
+
+        // Shared icon sizes, in dp: one scale for every screen, window, dock, keyboard, touchpad,
+        // settings button and app tile.
+        public const float k_IconSmall = 16f;
+        public const float k_IconCompact = 18f;
+        public const float k_IconMedium = 20f;
+        public const float k_IconLarge = 24f;
+        public const float k_IconToolbar = 24f;
+        public const float k_IconButtonScale = 0.45f;
+        public const float k_IconButtonSmall = 40f;
+        public const float k_IconButton = 44f;
+        public const float k_AppIconCircle = 96f;
+        public const float k_IconApp = 50f;
+        public const float k_IndicatorDot = 6f;
 
         // Spatial elevation, in dp toward the viewer.
         public const float k_ElevationOrbiter = 16f;

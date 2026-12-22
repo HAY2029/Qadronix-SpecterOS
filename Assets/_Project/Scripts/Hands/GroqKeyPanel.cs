@@ -18,11 +18,11 @@ namespace CardboardXR.Hands
     public class GroqKeyPanel : MonoBehaviour
     {
         static readonly Vector2 k_CanvasSize = new(660f, 420f);
-        static readonly Color k_BorderColor = new(0.82f, 0.74f, 1f, 0.26f);
-        static readonly Color k_BodyColor = new(0.06f, 0.07f, 0.10f, 0.93f);
-        static readonly Color k_FieldBorderColor = new(1f, 1f, 1f, 0.20f);
-        static readonly Color k_FieldFillColor = new(0.14f, 0.15f, 0.20f, 0.97f);
-        static readonly Color k_OkColor = new(0.43f, 0.84f, 0.55f, 1f);
+        static readonly Color k_BorderColor = M3Theme.Primary;
+        static readonly Color k_BodyColor = M3Theme.PanelFill;
+        static readonly Color k_FieldBorderColor = M3Theme.BorderSubtle;
+        static readonly Color k_FieldFillColor = M3Theme.FieldFill;
+        static readonly Color k_OkColor = M3Theme.Connected;
 
         [SerializeField] Transform m_Head;
         [SerializeField] HeadPoseFusion m_Fusion;

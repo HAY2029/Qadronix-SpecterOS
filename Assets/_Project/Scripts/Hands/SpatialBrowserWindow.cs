@@ -29,30 +29,30 @@ namespace CardboardXR.Hands
         const float k_PulseSpeed = 6f;
 
         static readonly Vector2 k_CanvasSize = new(880f, 520f);
-        static readonly Color k_DarkBorder = new(0.82f, 0.74f, 1f, 0.42f);
-        static readonly Color k_DarkBody = new(0.06f, 0.07f, 0.10f, 0.92f);
-        static readonly Color k_DarkCard = new(0.11f, 0.12f, 0.17f, 0.94f);
-        static readonly Color k_DarkUrlFill = new(0.15f, 0.16f, 0.22f, 0.96f);
-        static readonly Color k_DarkChipFill = new(0.14f, 0.15f, 0.21f, 0.95f);
-        static readonly Color k_DarkFooter = new(0.04f, 0.05f, 0.08f, 0.86f);
+        static readonly Color k_DarkBorder = M3Theme.GlassBorder;
+        static readonly Color k_DarkBody = M3Theme.PanelFill;
+        static readonly Color k_DarkCard = M3Theme.SurfaceCard;
+        static readonly Color k_DarkUrlFill = M3Theme.FieldFill;
+        static readonly Color k_DarkChipFill = M3Theme.ChipFill;
+        static readonly Color k_DarkFooter = M3Theme.SurfaceFooter;
 
-        static readonly Color k_NightBorder = new(0.45f, 0.80f, 1f, 0.42f);
-        static readonly Color k_NightBody = new(0.01f, 0.01f, 0.02f, 0.97f);
-        static readonly Color k_NightCard = new(0.05f, 0.06f, 0.09f, 0.97f);
-        static readonly Color k_NightUrlFill = new(0.08f, 0.09f, 0.14f, 0.98f);
-        static readonly Color k_NightChipFill = new(0.08f, 0.10f, 0.15f, 0.96f);
-        static readonly Color k_NightFooter = new(0.01f, 0.01f, 0.02f, 0.95f);
+        static readonly Color k_NightBorder = M3Theme.NightBorder;
+        static readonly Color k_NightBody = M3Theme.NightBody;
+        static readonly Color k_NightCard = M3Theme.NightCard;
+        static readonly Color k_NightUrlFill = M3Theme.NightFieldFill;
+        static readonly Color k_NightChipFill = M3Theme.NightChipFill;
+        static readonly Color k_NightFooter = M3Theme.NightFooter;
 
-        static readonly Color k_SelectedCardTint = new(0.28f, 0.22f, 0.48f, 0.94f);
-        static readonly Color k_FocusBorderColor = new(0.82f, 0.74f, 1f, 0.95f);
-        static readonly Color k_UnfocusedUrlBorder = new(1f, 1f, 1f, 0.18f);
-        static readonly Color k_AccentBar = new(0.82f, 0.74f, 1f, 1f);
-        static readonly Color k_AnchorActive = new(0.43f, 0.84f, 0.55f, 1f);
-        static readonly Color k_AnchorActiveFill = new(0.14f, 0.30f, 0.20f, 0.94f);
-        static readonly Color k_AnchorWarning = new(0.98f, 0.78f, 0.35f, 1f);
-        static readonly Color k_AnchorWarningFill = new(0.28f, 0.22f, 0.09f, 0.94f);
-        static readonly Color k_AnchorNeutralFill = new(0.18f, 0.20f, 0.26f, 0.92f);
-        static readonly Color k_DividerColor = new(1f, 1f, 1f, 0.14f);
+        static readonly Color k_SelectedCardTint = M3Theme.SurfaceCardSelected;
+        static readonly Color k_FocusBorderColor = M3Theme.FocusBorder;
+        static readonly Color k_UnfocusedUrlBorder = M3Theme.BorderUnfocused;
+        static readonly Color k_AccentBar = M3Theme.Primary;
+        static readonly Color k_AnchorActive = M3Theme.Connected;
+        static readonly Color k_AnchorActiveFill = M3Theme.ConnectedFill;
+        static readonly Color k_AnchorWarning = M3Theme.Warning;
+        static readonly Color k_AnchorWarningFill = M3Theme.WarningFill;
+        static readonly Color k_AnchorNeutralFill = M3Theme.ChipFillMuted;
+        static readonly Color k_DividerColor = M3Theme.DividerStrong;
 
         [SerializeField] Transform m_Head;
         [SerializeField] AirKeyboard m_Keyboard;
@@ -505,7 +505,7 @@ namespace CardboardXR.Hands
             GlassTheme.Register(m_UrlBarFill, k_NightUrlFill);
             var urlPill = m_UrlBarFill.rectTransform;
 
-            M3.Icon("URL Icon", urlPill, "auto_awesome", 18f, new Vector2(-188f, 0f), M3Theme.OnSurfaceVariant);
+            M3.Icon("URL Icon", urlPill, "auto_awesome", M3Theme.k_IconCompact, new Vector2(-188f, 0f), M3Theme.OnSurfaceVariant);
             m_UrlInput = CreateUrlInput(urlPill, new Vector2(-26f, 0f), new Vector2(288f, 36f));
             M3.IconButton("Clear URL", urlPill, "close", M3Button.Variant.Text,
                 new Vector2(142f, 0f), ClearUrlBar, 34f);
@@ -667,7 +667,7 @@ namespace CardboardXR.Hands
                     new Vector2(-10f, -13f), new Vector2(732f, 36f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Left);
                 snippet.maxVisibleLines = 2;
 
-                var actionIcon = M3.Icon("Action Icon", card.rectTransform, "chevron_right", 20f,
+                var actionIcon = M3.Icon("Action Icon", card.rectTransform, "chevron_right", M3Theme.k_IconMedium,
                     new Vector2(378f, 0f), M3Theme.OnSurfaceVariant);
 
                 m_Cards.Add(new CardView

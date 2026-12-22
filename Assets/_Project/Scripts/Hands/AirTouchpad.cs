@@ -31,13 +31,13 @@ namespace CardboardXR.Hands
         const float k_RecenterRate = 12f;
 
         static readonly Vector2 k_CanvasSize = new(340f, 240f);
-        static readonly Color k_BorderColor = new(0.82f, 0.74f, 1f, 0.42f);
-        static readonly Color k_FillColor = new(0.06f, 0.07f, 0.10f, 0.85f);
-        static readonly Color k_StripColor = new(0.14f, 0.15f, 0.21f, 0.90f);
-        static readonly Color k_ThumbColor = new(0.82f, 0.74f, 1f, 0.95f);
-        static readonly Color k_CursorColor = new(0.82f, 0.74f, 1f, 0.95f);
-        static readonly Color k_TouchColor = new(1f, 1f, 1f, 0.35f);
-        static readonly Color k_RippleColor = new(0.82f, 0.74f, 1f, 0.45f);
+        static readonly Color k_BorderColor = M3Theme.GlassBorder;
+        static readonly Color k_FillColor = M3Theme.PanelFillSoft;
+        static readonly Color k_StripColor = M3Theme.ChipFill;
+        static readonly Color k_ThumbColor = M3Theme.FocusBorder;
+        static readonly Color k_CursorColor = M3Theme.FocusBorder;
+        static readonly Color k_TouchColor = M3Theme.TouchHighlight;
+        static readonly Color k_RippleColor = M3Theme.PrimaryRipple;
 
         [SerializeField] HandTracker m_Tracker;
         [SerializeField] Transform m_Head;

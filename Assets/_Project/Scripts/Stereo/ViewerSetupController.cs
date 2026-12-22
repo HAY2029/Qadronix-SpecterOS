@@ -244,9 +244,13 @@ namespace CardboardXR.Stereo
             // the viewer's two eye views and one view filling the screen. Both are here rather than on
             // the gaze panel because they're pressed with the phone in hand, out of the viewer, where a
             // world-space panel can't be reached.
-            var corner = Frame("Corner", root, new Vector2(1f, 1f), new Vector2(-12f, -12f), new Vector2(40f, 40f));
-            m_SettingsButton = M3.IconButton("Settings", corner, "settings", M3Button.Variant.Tonal, Vector2.zero, ToggleMenu, 40f).gameObject;
-            var menuFrame = Frame("Menu Frame", root, new Vector2(1f, 1f), new Vector2(-12f, -60f), new Vector2(200f, 188f));
+            var corner = Frame("Corner", root, new Vector2(1f, 1f),
+                new Vector2(-M3Theme.k_PaddingSmall, -M3Theme.k_PaddingSmall),
+                new Vector2(M3Theme.k_IconButtonSmall, M3Theme.k_IconButtonSmall));
+            m_SettingsButton = M3.IconButton("Settings", corner, "settings", M3Button.Variant.Tonal, Vector2.zero, ToggleMenu,
+                M3Theme.k_IconButtonSmall).gameObject;
+            var menuFrame = Frame("Menu Frame", root, new Vector2(1f, 1f),
+                new Vector2(-M3Theme.k_PaddingSmall, -60f), new Vector2(200f, 188f));
             var menu = M3.Surface("Menu", menuFrame, Vector2.zero, new Vector2(200f, 188f), M3Theme.SurfaceContainer, M3Theme.k_ShapeSmall);
             M3.Button("Set viewer", menu.rectTransform, "Set viewer", M3Button.Variant.Text, new Vector2(0f, 60f), ChooseSetViewer,
                 "qr_code_scanner", 184f);
@@ -275,18 +279,18 @@ namespace CardboardXR.Stereo
             m_PreviewFitter.aspectMode = AspectRatioFitter.AspectMode.FitInParent;
 
             var scanRect = (RectTransform)m_ScanPanel.transform;
-            var top = Frame("Top", scanRect, new Vector2(0.5f, 1f), new Vector2(0f, -16f), new Vector2(600f, 64f));
+            var top = Frame("Top", scanRect, new Vector2(0.5f, 1f), new Vector2(0f, -M3Theme.k_Padding), new Vector2(600f, 64f));
             var statusBar = M3.Surface("Status Bar", top, Vector2.zero, new Vector2(600f, 64f), M3Theme.SurfaceContainerHigh,
                 M3Theme.k_ShapeLarge);
             m_Status = M3.Text("Status", statusBar.rectTransform, "", M3Theme.Type.BodyLarge, Vector2.zero, new Vector2(568f, 56f));
-            var actions = Frame("Actions", scanRect, new Vector2(0.5f, 0f), new Vector2(0f, 16f), new Vector2(420f, 56f));
+            var actions = Frame("Actions", scanRect, new Vector2(0.5f, 0f), new Vector2(0f, M3Theme.k_Padding), new Vector2(420f, 56f));
             M3.Button("Cancel", actions, "Cancel", M3Button.Variant.Tonal, new Vector2(-110f, 0f), () => SetScanning(false), "close", 180f);
             M3.Button("Use Cardboard v1", actions, "Use Cardboard v1", M3Button.Variant.Filled, new Vector2(100f, 0f), UseCardboardV1,
                 null, 210f);
 
             // A Material snackbar: inverse colors, low on the screen.
             var bottom = Frame("Snackbar Frame", root, new Vector2(0.5f, 0f), new Vector2(0f, 72f), new Vector2(560f, 56f));
-            var snackbar = M3.Surface("Snackbar", bottom, Vector2.zero, new Vector2(560f, 56f), M3Theme.InverseSurface, 4f);
+            var snackbar = M3.Surface("Snackbar", bottom, Vector2.zero, new Vector2(560f, 56f), M3Theme.InverseSurface, M3Theme.k_ShapeExtraSmall);
             m_Toast = M3.Text("Message", snackbar.rectTransform, "", M3Theme.Type.BodyMedium, Vector2.zero, new Vector2(528f, 48f),
                 M3Theme.InverseOnSurface, TextAlignmentOptions.Left);
             m_Snackbar = snackbar.gameObject;

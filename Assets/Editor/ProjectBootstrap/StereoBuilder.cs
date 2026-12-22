@@ -902,7 +902,7 @@ namespace ProjectBootstrap
             var glassRow = M3.Group("Glass Row", panel,
                 new Vector2(0f, k_ToolbarItemY - k_ToolbarRowHeight / 2f - k_SliderRowHeight / 2f),
                 new Vector2(660f, k_SliderRowHeight));
-            M3.Icon("Glass Icon", glassRow, "palette", 22f, new Vector2(-296f, 0f), M3Theme.OnSurfaceVariant);
+            M3.Icon("Glass Icon", glassRow, "palette", M3Theme.k_IconMedium, new Vector2(-296f, 0f), M3Theme.OnSurfaceVariant);
             var glassLabel = M3.Text("Glass Label", glassRow,
                 $"Glass {Mathf.RoundToInt(GlassTheme.DefaultTransparency * 100f)}%", M3Theme.Type.LabelLarge,
                 new Vector2(-224f, 0f), new Vector2(118f, 32f), M3Theme.OnSurface, TextAlignmentOptions.Left);
@@ -927,7 +927,7 @@ namespace ProjectBootstrap
             var y = k_ToolbarItemY - k_ToolbarRowHeight / 2f - k_SliderRowHeight - k_UpdateCardGap - k_UpdateCardHeight / 2f;
             var card = M3.Group("AI Update Card", panel, new Vector2(0f, y), new Vector2(576f, k_UpdateCardHeight));
             var border = M3.Surface("Update Card Border", card, Vector2.zero, new Vector2(576f, k_UpdateCardHeight),
-                GlassTheme.BorderColor(new Color(0.82f, 0.74f, 1f)), M3Theme.k_ShapePanel);
+                M3Theme.GlassBorder, M3Theme.k_ShapePanel);
             GlassTheme.ApplyRing(border, M3Theme.k_ShapePanel);
             GlassTheme.AddSoftShadow(border.rectTransform, M3Theme.k_ShapePanel);
             var fill = M3.Surface("Update Card Body", border.rectTransform, Vector2.zero,
@@ -935,7 +935,7 @@ namespace ProjectBootstrap
             GlassTheme.Register(fill, M3Theme.SurfaceContainer);
             var body = fill.rectTransform;
 
-            M3.Icon("AI Icon", body, "auto_awesome", 20f, new Vector2(-250f, 72f), M3Theme.Primary);
+            M3.Icon("AI Icon", body, "auto_awesome", M3Theme.k_IconMedium, new Vector2(-250f, 72f), M3Theme.Primary);
             var aiLabel = M3.Text("AI Label", body, "AI", M3Theme.Type.LabelLarge, new Vector2(-210f, 72f),
                 new Vector2(60f, 24f), M3Theme.Primary, TextAlignmentOptions.Left);
             aiLabel.textWrappingMode = TextWrappingModes.NoWrap;

@@ -17,9 +17,9 @@ namespace CardboardXR.UI
         public const float k_ButtonHeight = M3Theme.k_Target;
         // A two-line list row, as Material's list items.
         public const float k_ListItemHeight = 64f;
-        const float k_ButtonPadding = 24f;
-        const float k_IconSize = 20f;
-        const float k_IconGap = 8f;
+        const float k_ButtonPadding = M3Theme.k_PaddingLarge;
+        const float k_IconSize = M3Theme.k_IconMedium;
+        const float k_IconGap = M3Theme.k_Gap;
 
         // A world-space canvas whose units are dp at the distance, with an optional rounded surface.
         public static RectTransform Canvas(string name, Transform parent, Vector2 size, float distance,
@@ -171,7 +171,7 @@ namespace CardboardXR.UI
         {
             var (root, button, container, outline) = ButtonBase(name, parent, position, new Vector2(size, size), M3Theme.k_ShapeFull,
                 variant == M3Button.Variant.Outlined);
-            var iconText = Icon("Icon", root, icon, size * 0.45f, Vector2.zero, M3Theme.OnSurface);
+            var iconText = Icon("Icon", root, icon, size * M3Theme.k_IconButtonScale, Vector2.zero, M3Theme.OnSurface);
             return Finish(root, variant, button, container, outline, null, iconText, onClick, Color.white);
         }
 
@@ -191,7 +191,7 @@ namespace CardboardXR.UI
             var indicator = Surface("Indicator", root, new Vector2(0f, 14f), new Vector2(64f, 36f), Color.clear, M3Theme.k_ShapeFull);
             var stateImage = Surface("State Layer", indicator.rectTransform, Vector2.zero, new Vector2(64f, 36f), Color.clear,
                 M3Theme.k_ShapeFull);
-            var iconText = Icon("Icon", root, icon, 24f, new Vector2(0f, 14f), M3Theme.OnSurfaceVariant);
+            var iconText = Icon("Icon", root, icon, M3Theme.k_IconToolbar, new Vector2(0f, 14f), M3Theme.OnSurfaceVariant);
             var labelText = Text("Label", root, label, M3Theme.Type.LabelLarge, new Vector2(0f, -22f), new Vector2(width, 24f));
             labelText.textWrappingMode = TextWrappingModes.NoWrap;
             labelText.overflowMode = TextOverflowModes.Overflow;
@@ -209,7 +209,7 @@ namespace CardboardXR.UI
         public static M3Button[] Segments(string name, RectTransform parent, string[] labels, Vector2 position, float segmentWidth,
             System.Action<int> onPick)
         {
-            const float gap = 4f;
+            const float gap = M3Theme.k_GapSmall;
             var row = Group(name, parent, position, new Vector2(labels.Length * (segmentWidth + gap) - gap, k_ButtonHeight));
             var buttons = new M3Button[labels.Length];
             for (var i = 0; i < labels.Length; i++)
@@ -230,8 +230,8 @@ namespace CardboardXR.UI
         public static (M3Button item, TMP_Text supporting) ListItem(string name, RectTransform parent, string icon, Vector2 position,
             float width, UnityAction onClick)
         {
-            const float padding = 16f;
-            const float iconSize = 24f;
+            const float padding = M3Theme.k_Padding;
+            const float iconSize = M3Theme.k_IconLarge;
             var size = new Vector2(width, k_ListItemHeight);
             var (root, button, container, outline) = ButtonBase(name, parent, position, size, M3Theme.k_ShapeLarge, false);
             var iconText = Icon("Icon", root, icon, iconSize, new Vector2(-width / 2f + padding + iconSize / 2f, 0f), M3Theme.OnSurfaceVariant);

@@ -22,23 +22,23 @@ namespace CardboardXR.Hands
         const float k_PulseSpeed = 6f;
 
         static readonly Vector2 k_CanvasSize = new(760f, 312f);
-        static readonly Color k_StatusBarColor = new(0.05f, 0.06f, 0.09f, 0.92f);
-        static readonly Color k_StatusBarBorderColor = new(0.82f, 0.74f, 1f, 0.42f);
-        static readonly Color k_WindowBorderColor = new(0.82f, 0.74f, 1f, 0.42f);
-        static readonly Color k_WindowBodyColor = new(0.06f, 0.07f, 0.10f, 0.92f);
-        static readonly Color k_BadgeFillColor = new(0.24f, 0.18f, 0.44f, 0.94f);
-        static readonly Color k_TrackingPillColor = new(0.14f, 0.16f, 0.22f, 0.94f);
-        static readonly Color k_TrackingArFillColor = new(0.13f, 0.28f, 0.19f, 0.94f);
-        static readonly Color k_TrackingWarnFillColor = new(0.28f, 0.22f, 0.09f, 0.94f);
-        static readonly Color k_SearchBorderColor = new(1f, 1f, 1f, 0.20f);
-        static readonly Color k_SearchFocusBorderColor = new(0.82f, 0.74f, 1f, 0.95f);
-        static readonly Color k_SearchFillColor = new(0.14f, 0.15f, 0.20f, 0.97f);
-        static readonly Color k_DividerColor = new(1f, 1f, 1f, 0.12f);
-        static readonly Color k_FooterFillColor = new(0.04f, 0.04f, 0.07f, 0.80f);
-        static readonly Color k_RecordingColor = new(1f, 0.45f, 0.42f, 1f);
-        static readonly Color k_RecordingPillColor = new(0.28f, 0.08f, 0.08f, 0.94f);
-        static readonly Color k_ConnectedColor = new(0.43f, 0.84f, 0.55f, 1f);
-        static readonly Color k_WarningColor = new(0.98f, 0.78f, 0.35f, 1f);
+        static readonly Color k_StatusBarColor = M3Theme.SurfaceBar;
+        static readonly Color k_StatusBarBorderColor = M3Theme.GlassBorder;
+        static readonly Color k_WindowBorderColor = M3Theme.GlassBorder;
+        static readonly Color k_WindowBodyColor = M3Theme.PanelFill;
+        static readonly Color k_BadgeFillColor = M3Theme.BadgeFill;
+        static readonly Color k_TrackingPillColor = M3Theme.TrackingFill;
+        static readonly Color k_TrackingArFillColor = M3Theme.ConnectedFill;
+        static readonly Color k_TrackingWarnFillColor = M3Theme.WarningFill;
+        static readonly Color k_SearchBorderColor = M3Theme.BorderSubtle;
+        static readonly Color k_SearchFocusBorderColor = M3Theme.FocusBorder;
+        static readonly Color k_SearchFillColor = M3Theme.FieldFill;
+        static readonly Color k_DividerColor = M3Theme.Divider;
+        static readonly Color k_FooterFillColor = M3Theme.SurfaceFooterSoft;
+        static readonly Color k_RecordingColor = M3Theme.Recording;
+        static readonly Color k_RecordingPillColor = M3Theme.RecordingFill;
+        static readonly Color k_ConnectedColor = M3Theme.Connected;
+        static readonly Color k_WarningColor = M3Theme.Warning;
 
         [SerializeField] Transform m_Head;
         [SerializeField] HeadPoseFusion m_Fusion;
@@ -457,7 +457,7 @@ namespace CardboardXR.Hands
 
             var badge = M3.Surface("Pipeline Badge", body, new Vector2(0f, 102f),
                 new Vector2(316f, 30f), k_BadgeFillColor, M3Theme.k_ShapeFull).rectTransform;
-            M3.Icon("Badge Icon", badge, "auto_awesome", 16f, new Vector2(-134f, 0f), M3Theme.OnPrimaryContainer);
+            M3.Icon("Badge Icon", badge, "auto_awesome", M3Theme.k_IconSmall, new Vector2(-134f, 0f), M3Theme.OnPrimaryContainer);
             m_PipelineBadgeText = M3.Text("Pipeline Text", badge, m_PipelineStage, M3Theme.Type.LabelLarge,
                 new Vector2(12f, 0f), new Vector2(260f, 26f), M3Theme.OnPrimaryContainer, TextAlignmentOptions.Center);
             m_PipelineBadgeText.textWrappingMode = TextWrappingModes.NoWrap;
@@ -483,7 +483,7 @@ namespace CardboardXR.Hands
             GlassTheme.Register(pillFill, k_SearchFillColor);
             var pill = pillFill.rectTransform;
 
-            M3.Icon("Search Icon", pill, "auto_awesome", 22f, new Vector2(-316f, 0f), M3Theme.Primary);
+            M3.Icon("Search Icon", pill, "auto_awesome", M3Theme.k_IconMedium, new Vector2(-316f, 0f), M3Theme.Primary);
             m_SearchInput = CreateInputField(pill, new Vector2(-36f, 0f), new Vector2(514f, 44f));
 
             M3.IconButton("Clear Search", pill, "close", M3Button.Variant.Text,

@@ -19,8 +19,8 @@ namespace CardboardXR.UI
         [Tooltip("Stretched to the toolbar's inner width, such as a status line above the items.")]
         [SerializeField] RectTransform[] m_FullWidth = new RectTransform[0];
         [SerializeField] float m_ItemWidth = 92f;
-        [SerializeField] float m_Padding = 12f;
-        [SerializeField] float m_DividerGap = 16f;
+        [SerializeField] float m_Padding = M3Theme.k_PaddingSmall;
+        [SerializeField] float m_DividerGap = M3Theme.k_Padding;
         [SerializeField] float m_ItemY;
 
         bool[] m_Shown;
@@ -126,7 +126,7 @@ namespace CardboardXR.UI
                 var show = !float.IsNaN(dividerX[g]);
                 m_Dividers[g].gameObject.SetActive(show);
                 if (show)
-                    m_Dividers[g].rectTransform.anchoredPosition = new Vector2(left + dividerX[g], m_ItemY + 8f);
+                    m_Dividers[g].rectTransform.anchoredPosition = new Vector2(left + dividerX[g], m_ItemY + M3Theme.k_Gap);
             }
             foreach (var line in m_FullWidth)
             {

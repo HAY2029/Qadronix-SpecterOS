@@ -104,6 +104,24 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void ThemeHasSingleSharedColorSpacingAndIconTokens()
+        {
+            Assert.AreEqual(M3Theme.k_GlassBorderAlpha, M3Theme.GlassBorder.a, 0.0001f);
+            Assert.AreEqual(0.42f, M3Theme.k_GlassBorderAlpha, 0.0001f);
+            Assert.AreEqual(0.7f, AICommandController.DefaultWakeCommandSilenceSeconds, 0.001f);
+            Assert.Greater(M3Theme.k_IconLarge, M3Theme.k_IconMedium);
+            Assert.Greater(M3Theme.k_IconMedium, M3Theme.k_IconSmall);
+            Assert.AreEqual(M3Theme.k_IconLarge, M3Theme.k_IconToolbar, 0.0001f);
+            Assert.AreEqual(M3Theme.k_Gap, 2f * M3Theme.k_GapSmall, 0.0001f);
+            Assert.AreEqual(M3Theme.k_Padding, 2f * M3Theme.k_Gap, 0.0001f);
+            Assert.AreEqual(1f, M3Theme.Connected.a, 0.0001f);
+            Assert.AreEqual(M3Theme.SurfaceCardSelected.a, M3Theme.SurfaceCard.a, 0.0001f);
+            Assert.AreEqual(M3Theme.GlassBorder.a, M3Theme.k_GlassBorderAlpha, 0.0001f);
+            Assert.AreEqual(M3Theme.KeyboardSurface.a, 1f, 0.0001f);
+            Assert.AreEqual(M3Theme.k_IndicatorDot, 6f, 0.0001f);
+        }
+
+        [Test]
         public void BrowserUrlNormalizationHandlesUrlsHostsQueriesAndEmptyInput()
         {
             var empty = SpatialPipelineState.NormalizeUrl("   ");

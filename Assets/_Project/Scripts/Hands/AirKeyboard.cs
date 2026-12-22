@@ -15,14 +15,14 @@ namespace CardboardXR.Hands
     /// </summary>
     public class AirKeyboard : MonoBehaviour
     {
-        const float Gap = 5f;
+        const float Gap = M3Theme.k_GapKey;
         const float k_ShiftDoubleTapSeconds = 0.4f;
         const string k_DigitKeys = "1234567890";
         const string k_DigitShiftedKeys = "!@#$%^&*()";
         /// <summary>Every letter face on the keyboard, English and Arabic, for font coverage tests.</summary>
         public const string EnglishKeyLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
         public const string ArabicKeyLetters = "ضصثقفغعهخجدشسيبلاتنمكطئءؤرلاىةوزظ";
-        static readonly Color k_GlassSurface = new(0.08f, 0.09f, 0.13f, 1f);
+        static readonly Color k_GlassSurface = M3Theme.KeyboardSurface;
 
         [SerializeField] Transform m_Head;
         [SerializeField] Vector2 m_HeadOffset = new(0f, WindowLayout.KeyboardOffsetY);
@@ -100,7 +100,7 @@ namespace CardboardXR.Hands
             if (surfaceImage != null)
                 GlassTheme.Register(surfaceImage, k_GlassSurface);
             var frame = M3.Surface("Keyboard Border", m_Surface, Vector2.zero, new Vector2(760f, 452f),
-                GlassTheme.BorderColor(new Color(0.82f, 0.74f, 1f)), M3Theme.k_ShapePanel);
+                M3Theme.GlassBorder, M3Theme.k_ShapePanel);
             GlassTheme.ApplyRing(frame, M3Theme.k_ShapePanel);
             m_Surface.gameObject.AddComponent<GazeCanvas>();
             m_Window = m_Surface.gameObject.AddComponent<WindowManipulator>();
@@ -169,7 +169,7 @@ namespace CardboardXR.Hands
 
         void BuildArabicRow(RectTransform parent, string[] keys, float y, float width)
         {
-            const float gap = 4f;
+            const float gap = M3Theme.k_GapSmall;
             var total = keys.Length * width + (keys.Length - 1) * gap;
             var x = -total * 0.5f + width * 0.5f;
             for (var i = 0; i < keys.Length; i++)

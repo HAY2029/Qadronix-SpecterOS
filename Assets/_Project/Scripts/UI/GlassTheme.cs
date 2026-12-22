@@ -20,7 +20,7 @@ namespace CardboardXR.UI
         // 45% see-through: dark enough that text stays easy to read against the real world.
         public const float DefaultTransparency = 0.45f;
         public const string PrefsKey = "CardboardXR.GlassTransparency";
-        public const float BorderAlpha = 0.42f;
+        public const float BorderAlpha = M3Theme.k_GlassBorderAlpha;
         public const float ShadowOpacity = 0.30f;
         public const float SelectedButtonFloor = 0.35f;
 

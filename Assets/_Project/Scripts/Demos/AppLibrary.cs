@@ -28,11 +28,12 @@ namespace CardboardXR.Demos
         public const float k_CellWidth = 128f;
         // Kept short, so it sits at eye level with the settings panel close below it.
         public const float k_CellHeight = 124f;
-        // Orion-like round icons: one large colored circle with the glyph in its middle.
-        public const float k_CircleSize = 96f;
-        public const float k_CircleIconSize = 50f;
-        const float k_Gap = 8f;
-        const float k_Padding = 16f;
+        // One uniform round icon tile per app: the same circle, Material icon style and glyph size
+        // from M3Theme, with the app name under it.
+        public const float k_CircleSize = M3Theme.k_AppIconCircle;
+        public const float k_CircleIconSize = M3Theme.k_IconApp;
+        const float k_Gap = M3Theme.k_Gap;
+        const float k_Padding = M3Theme.k_Padding;
         const float k_TaglineHeight = 28f;
         public const int k_Columns = 3;
         // Rows a page: two keep the library short enough to sit at eye level with the settings panel
@@ -297,8 +298,8 @@ namespace CardboardXR.Demos
                 m_Tagline.text = k_Prompt;
         }
 
-        // One app: an icon on a colored rounded square over its name, the whole cell the target, with
-        // a state layer behind it for the gaze, and a dot under the name while it's running.
+        // One app: one Material icon on a colored circle with the app name under it, the whole cell
+        // the target, with a state layer behind it for the gaze, and a dot under the name while it's running.
         void Tile(int index, int apps, DemoCatalog.Entry entry, string title, string tagline, string icon, Color tint)
         {
             var cell = M3.Group($"App {title}", m_Grid, CellPosition(index, apps, m_Rows), new Vector2(k_CellWidth, k_CellHeight));
@@ -314,11 +315,11 @@ namespace CardboardXR.Demos
             var tile = M3.Surface("Icon Tile", cell, new Vector2(0f, 12f), new Vector2(k_CircleSize, k_CircleSize), tint,
                 M3Theme.k_ShapeFull);
             M3.Surface("Icon Shade", tile.rectTransform, Vector2.zero, new Vector2(k_CircleSize, k_CircleSize),
-                new Color(0f, 0f, 0f, 0.12f), M3Theme.k_ShapeFull);
+                M3Theme.IconShade, M3Theme.k_ShapeFull);
             M3.Icon("Icon", tile.rectTransform, icon, k_CircleIconSize, Vector2.zero, Color.white);
             var name = M3.Text("Name", cell, title, M3Theme.Type.LabelLarge, new Vector2(0f, -46f), new Vector2(k_CellWidth - 8f, 20f));
             name.textWrappingMode = TextWrappingModes.NoWrap;
-            var running = M3.Surface("Running", cell, new Vector2(0f, -58f), new Vector2(6f, 6f), M3Theme.Primary, M3Theme.k_ShapeFull)
+            var running = M3.Surface("Running", cell, new Vector2(0f, -58f), Vector2.one * M3Theme.k_IndicatorDot, M3Theme.Primary, M3Theme.k_ShapeFull)
                 .gameObject;
             running.SetActive(false);
             cell.gameObject.AddComponent<AppTileGaze>().Initialize(m_Tagline, string.IsNullOrEmpty(tagline) ? title : tagline, k_Prompt, index);
