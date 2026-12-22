@@ -163,10 +163,15 @@ namespace CardboardXR.Hands
             {
                 Debug.Log($"[Browser] {(visible ? "Shown" : "Hidden")}");
                 VisibilityChanged?.Invoke(visible);
+                WindowDeck.NotifyVisibility(WindowRegistry.BrowserId, visible);
             }
         }
 
         public void ToggleVisible() => SetVisible(!m_IsVisible);
+
+        public void Minimize() => SetVisible(false);
+
+        public void Close() => SetVisible(false);
 
         public void SetInputFocus(bool focused)
         {
@@ -346,6 +351,9 @@ namespace CardboardXR.Hands
             m_Spatial = m_Surface.gameObject.AddComponent<SpatialWindow>();
             m_Spatial.Configure(WindowRegistry.BrowserId, m_Surface, m_Head);
             m_Spatial.RecenterRequested += HandleRecenterRequested;
+            WindowDeck.Register(WindowRegistry.BrowserId, "Browser", "open_with", WindowDeck.MainGroup,
+                () => m_IsVisible, () => SetVisible(true), () => SetVisible(false));
+            WindowDeck.NotifyVisibility(WindowRegistry.BrowserId, m_IsVisible);
             if (m_Spatial.TryApplySavedPose())
                 m_Placed = true;
             else
@@ -372,6 +380,11 @@ namespace CardboardXR.Hands
         void OnDisable()
         {
             Unsubscribe();
+        }
+
+        void OnDestroy()
+        {
+            WindowDeck.Unregister(WindowRegistry.BrowserId);
         }
 
         void Update()
@@ -498,13 +511,15 @@ namespace CardboardXR.Hands
                 new Vector2(186f, 0f), SubmitUrlBar, 34f);
 
             m_PinButton = M3.IconButton("Spatial Pin", bar, "my_location", M3Button.Variant.Tonal,
-                new Vector2(242f, 0f), ToggleSpatialPin, 44f);
+                new Vector2(232f, 0f), ToggleSpatialPin, 40f);
             m_ThemeButton = M3.IconButton("Night Mode", bar, "visibility", M3Button.Variant.Tonal,
-                new Vector2(292f, 0f), ToggleNightMode, 44f);
+                new Vector2(276f, 0f), ToggleNightMode, 40f);
             M3.IconButton("Recenter Browser", bar, "open_with", M3Button.Variant.Text,
-                new Vector2(342f, 0f), RecenterWindow, 44f);
+                new Vector2(320f, 0f), RecenterWindow, 40f);
+            M3.IconButton("Minimize Browser", bar, "minimize", M3Button.Variant.Text,
+                new Vector2(364f, 0f), Minimize, 40f);
             M3.IconButton("Close Browser", bar, "close", M3Button.Variant.Text,
-                new Vector2(396f, 0f), () => SetVisible(false), 44f);
+                new Vector2(408f, 0f), Close, 40f);
         }
 
         void BuildChipRow(RectTransform body)

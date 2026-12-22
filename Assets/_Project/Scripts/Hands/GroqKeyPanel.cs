@@ -81,6 +81,13 @@ namespace CardboardXR.Hands
             m_Spatial.Configure(WindowRegistry.KeyPanelId, m_Surface, m_Head);
             m_Spatial.RecenterRequested -= HandleRecenterRequested;
             m_Spatial.RecenterRequested += HandleRecenterRequested;
+            WindowDeck.Register(WindowRegistry.KeyPanelId, "AI Key", "key", string.Empty,
+                () => m_IsVisible, () => SetVisible(true), () => SetVisible(false));
+        }
+
+        void OnDestroy()
+        {
+            WindowDeck.Unregister(WindowRegistry.KeyPanelId);
         }
 
         void HandleRecenterRequested() => PositionRelativeToHead();
@@ -169,11 +176,13 @@ namespace CardboardXR.Hands
                 new Vector2(276f, 86f), InsertUnderscore, width: 64f);
 
             M3.Button("Save Key", body, "Save", M3Button.Variant.Filled,
-                new Vector2(-180f, 10f), SaveCurrentKey, "check", width: 156f);
+                new Vector2(-204f, 10f), SaveCurrentKey, "check", width: 128f);
             M3.Button("Clear Key", body, "Clear", M3Button.Variant.Outlined,
-                new Vector2(0f, 10f), ClearSavedKey, width: 156f);
+                new Vector2(-68f, 10f), ClearSavedKey, width: 128f);
+            M3.Button("Minimize Key Panel", body, "Min", M3Button.Variant.Outlined,
+                new Vector2(68f, 10f), Minimize, width: 128f);
             M3.Button("Close Key Panel", body, "Close", M3Button.Variant.Text,
-                new Vector2(180f, 10f), Close, width: 156f);
+                new Vector2(204f, 10f), Close, width: 128f);
 
             var models = AICommandController.AvailableModels;
             for (var i = 0; i < models.Length && i < 3; i++)
@@ -291,10 +300,15 @@ namespace CardboardXR.Hands
                 M3Fade.SetShown(m_Surface.gameObject, visible);
             }
             if (changed)
+            {
                 VisibilityChanged?.Invoke(visible);
+                WindowDeck.NotifyVisibility(WindowRegistry.KeyPanelId, visible);
+            }
         }
 
         public void ToggleVisible() => SetVisible(!m_IsVisible);
+
+        public void Minimize() => SetVisible(false);
 
         public void Close() => SetVisible(false);
 

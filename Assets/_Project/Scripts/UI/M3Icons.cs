@@ -54,6 +54,10 @@ namespace CardboardXR.UI
             ["front_hand"] = 0xe769,
             ["apps"] = 0xe5c3,
             ["bolt"] = 0xea0b,
+            ["remove"] = 0xe15b,
+            ["minimize"] = 0xe931,
+            ["key"] = 0xe73c,
+            ["grid_view"] = 0xe9b0,
         };
 
         // The icon's character, for a TMP text set in the icon font; empty for an unknown name.

@@ -64,7 +64,7 @@ namespace CardboardXR.Hands
         bool m_Dragged;
         bool m_MouseDownSent;
         bool m_ScrollDrag;
-        bool m_IsVisible = true;
+        bool m_IsVisible;
         float m_PinchStartedAt;
         float m_PendingTapAt = -1f;
         float m_ScrollAccumulator;
@@ -140,7 +140,16 @@ namespace CardboardXR.Hands
             // The touchpad sits fixed beside the keyboard, so it has no saved pose; it only recenters.
             m_Spatial.PersistPose = false;
             m_Spatial.RecenterRequested += RecenterInFrontOfUser;
+            WindowDeck.Register(WindowRegistry.TouchpadId, "Touchpad", "touch_app", WindowDeck.InputGroup,
+                () => m_IsVisible, () => SetVisible(true), () => SetVisible(false));
+            // Starts minimized to its Dock icon: the keyboard takes the space under the main window.
+            SetVisible(false);
             SessionLog.KeepTag("[Touchpad]");
+        }
+
+        void OnDestroy()
+        {
+            WindowDeck.Unregister(WindowRegistry.TouchpadId);
         }
 
         void Build()
@@ -175,6 +184,10 @@ namespace CardboardXR.Hands
 
             M3.Button("Right Click", m_Surface, "R-Click", M3Button.Variant.Tonal, new Vector2(96f, -100f),
                 RightClick, width: 104f);
+            M3.IconButton("Touchpad Minimize", m_Surface, "minimize", M3Button.Variant.Tonal,
+                new Vector2(-132f, 98f), Minimize, 36f);
+            M3.IconButton("Touchpad Close", m_Surface, "close", M3Button.Variant.Tonal,
+                new Vector2(-90f, 98f), Close, 36f);
             UpdateCursorVisual(0f);
         }
 
@@ -447,6 +460,7 @@ namespace CardboardXR.Hands
 
         public void SetVisible(bool visible)
         {
+            var changed = m_IsVisible != visible;
             m_IsVisible = visible;
             if (m_Surface != null)
             {
@@ -467,7 +481,13 @@ namespace CardboardXR.Hands
                     m_Gaze.RayOverride = null;
                 m_RayOverridden = false;
             }
+            if (changed)
+                WindowDeck.NotifyVisibility(WindowRegistry.TouchpadId, visible);
         }
+
+        public void Minimize() => SetVisible(false);
+
+        public void Close() => SetVisible(false);
 
         public void RecenterInFrontOfUser()
         {

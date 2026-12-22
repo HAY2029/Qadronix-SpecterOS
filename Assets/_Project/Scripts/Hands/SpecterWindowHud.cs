@@ -157,10 +157,17 @@ namespace CardboardXR.Hands
             if (m_Surface != null)
                 M3Fade.SetShown(m_Surface.gameObject, visible);
             if (changed)
+            {
                 VisibilityChanged?.Invoke(visible);
+                WindowDeck.NotifyVisibility(WindowRegistry.HudId, visible);
+            }
         }
 
         public void ToggleVisible() => SetVisible(!m_IsVisible);
+
+        public void Minimize() => SetVisible(false);
+
+        public void Close() => SetVisible(false);
 
         /// <summary>Enables or pauses AirKeyboard typing into this window (e.g., while another window owns focus).</summary>
         public void SetAcceptKeyboardInput(bool accept)
@@ -243,6 +250,9 @@ namespace CardboardXR.Hands
                 : m_DefaultPipelineStage.Trim();
             BuildHud();
             ConfigureSpatialWindow();
+            WindowDeck.Register(WindowRegistry.HudId, "HUD", "auto_awesome", WindowDeck.MainGroup,
+                () => m_IsVisible, () => SetVisible(true), () => SetVisible(false));
+            WindowDeck.NotifyVisibility(WindowRegistry.HudId, m_IsVisible);
             if (m_Spatial == null || !m_Spatial.TryApplySavedPose())
                 PositionRelativeToHead(yawOffsetDegrees: 0f);
             RefreshClock();
@@ -267,6 +277,11 @@ namespace CardboardXR.Hands
         void OnDisable()
         {
             Unsubscribe();
+        }
+
+        void OnDestroy()
+        {
+            WindowDeck.Unregister(WindowRegistry.HudId);
         }
 
         void Update()
@@ -439,6 +454,10 @@ namespace CardboardXR.Hands
             m_PipelineBadgeText = M3.Text("Pipeline Text", badge, m_PipelineStage, M3Theme.Type.LabelLarge,
                 new Vector2(12f, 0f), new Vector2(260f, 26f), M3Theme.OnPrimaryContainer, TextAlignmentOptions.Center);
             m_PipelineBadgeText.textWrappingMode = TextWrappingModes.NoWrap;
+            M3.IconButton("Minimize HUD", body, "minimize", M3Button.Variant.Text,
+                new Vector2(250f, 102f), Minimize, 40f);
+            M3.IconButton("Close HUD", body, "close", M3Button.Variant.Text,
+                new Vector2(304f, 102f), Close, 40f);
 
             BuildSearchBar(body);
             BuildQuickControls(body);

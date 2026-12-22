@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using CardboardXR.Interaction;
 using CardboardXR.Stereo;
 using CardboardXR.UI;
@@ -95,6 +96,13 @@ namespace CardboardXR.Hands
         bool m_LastHasApiKey;
         SpatialTrackingFallback m_LastTracking;
         VoicePipelineStage m_LastVoiceStage;
+
+        // Minimized windows: one icon per window not showing, in a row between the dock pill and
+        // the quick menu. Rebuilt only when the set of windows changes, so no per-frame allocations.
+        RectTransform m_Tray;
+        readonly List<M3Button> m_TrayButtons = new();
+        readonly List<WindowDeck.Entry> m_TrayEntries = new();
+        int m_TrayLayoutVersion = -1;
 
         public bool IsDockVisible => m_DockVisible;
         public bool IsQuickMenuOpen => m_QuickMenuOpen;
@@ -228,6 +236,20 @@ namespace CardboardXR.Hands
             WindowRegistry.RecenterAll();
         }
 
+        /// <summary>Returns every window to its default pose, clear of the others (the Arrange button).</summary>
+        public void ArrangeWindows()
+        {
+            WindowDeck.ArrangeAll();
+            RefreshStates(force: true);
+        }
+
+        /// <summary>Hides every window; each becomes an icon in the Dock tray (the Close All button).</summary>
+        public void CloseAllWindows()
+        {
+            WindowDeck.CloseAll();
+            RefreshStates(force: true);
+        }
+
         public void RecenterDock()
         {
             if (m_Head == null)
@@ -272,6 +294,7 @@ namespace CardboardXR.Hands
         {
             RefreshStates(force: false);
             UpdateVoiceDotPulse();
+            RefreshTray();
         }
 
         void LateUpdate()
@@ -314,10 +337,10 @@ namespace CardboardXR.Hands
             m_Surface.gameObject.AddComponent<GazeCanvas>();
 
             // Floating Quick Menu popover raised slightly toward the viewer above the dock bar.
-            var popBorder = M3.Surface("Quick Menu Border", m_Surface, new Vector2(0f, 116f),
+            var popBorder = M3.Surface("Quick Menu Border", m_Surface, new Vector2(0f, 140f),
                 new Vector2(628f, 272f), k_DockBorder, M3Theme.k_ShapeDialog);
             GlassTheme.ApplyRing(popBorder, M3Theme.k_ShapeDialog);
-            popBorder.rectTransform.localPosition = new Vector3(0f, 116f, -M3Theme.k_ElevationPopup);
+            popBorder.rectTransform.localPosition = new Vector3(0f, 140f, -M3Theme.k_ElevationPopup);
             GlassTheme.AddSoftShadow(popBorder.rectTransform, M3Theme.k_ShapeDialog);
             var popFillImage = M3.Surface("Quick Menu", popBorder.rectTransform, Vector2.zero,
                 new Vector2(624f, 268f), k_PopoverFill, M3Theme.k_ShapeDialog - 1f);
@@ -341,7 +364,11 @@ namespace CardboardXR.Hands
             m_MuteButton = M3.Button("Quick Mute", popFill, "Mute Mic", M3Button.Variant.Outlined,
                 new Vector2(196f, -30f), ToggleMicMute, "stop", 184f);
             m_AiKeyButton = M3.Button("Quick AI Key", popFill, "AI / Voice", M3Button.Variant.Tonal,
-                new Vector2(-196f, -100f), ToggleAiKeyPanel, "edit", 184f);
+                new Vector2(-196f, -100f), ToggleAiKeyPanel, "key", 184f);
+            M3.Button("Quick Arrange", popFill, "Arrange", M3Button.Variant.Outlined,
+                new Vector2(0f, -100f), ArrangeWindows, "grid_view", 184f);
+            M3.Button("Quick Close All", popFill, "Close All", M3Button.Variant.Outlined,
+                new Vector2(196f, -100f), CloseAllWindows, "close", 184f);
             m_QuickMenuPanel.SetActive(false);
 
             // Main floating dock pill.
@@ -366,7 +393,73 @@ namespace CardboardXR.Hands
             // Show/hide handle stays accessible even when the dock is hidden.
             m_DockToggleButton = M3.Button("Dock Handle", m_Surface, "Hide Dock", M3Button.Variant.Tonal,
                 new Vector2(0f, -164f), ToggleDockVisible, width: 152f);
+            m_Tray = M3.Group("Minimized Windows", m_Surface, new Vector2(0f, -16f), new Vector2(600f, 32f));
             WireClickFeedback();
+            RefreshTray();
+        }
+
+        // Shows an icon for each window that is minimized or closed, in the order windows registered,
+        // centred above the dock pill. Clicking one opens that window (minimizing the other of its group).
+        void RefreshTray()
+        {
+            if (m_Tray == null)
+                return;
+            if (m_TrayLayoutVersion != WindowDeck.LayoutVersion)
+            {
+                m_TrayLayoutVersion = WindowDeck.LayoutVersion;
+                for (var i = 0; i < m_TrayButtons.Count; i++)
+                {
+                    if (m_TrayButtons[i] != null)
+                        Destroy(m_TrayButtons[i].gameObject);
+                }
+                m_TrayButtons.Clear();
+                m_TrayEntries.Clear();
+                var entries = WindowDeck.Entries;
+                for (var i = 0; i < entries.Count; i++)
+                {
+                    var entry = entries[i];
+                    var id = entry.Id;
+                    var button = M3.IconButton("Tray " + entry.Title, m_Tray, entry.Icon, M3Button.Variant.Tonal,
+                        Vector2.zero, () => WindowDeck.Open(id), 32f);
+                    if (button != null && button.Button != null)
+                    {
+                        var target = button;
+                        button.Button.onClick.AddListener(() =>
+                        {
+                            target.Flash();
+                            if (m_ClickSound)
+                                ClickFeedback.Play();
+                        });
+                    }
+                    m_TrayButtons.Add(button);
+                    m_TrayEntries.Add(entry);
+                }
+            }
+            var visible = 0;
+            for (var i = 0; i < m_TrayEntries.Count; i++)
+            {
+                var entry = m_TrayEntries[i];
+                if (entry != null && entry.IsOpen != null && !entry.IsOpen())
+                    visible++;
+            }
+            const float spacing = 38f;
+            var total = visible * spacing - spacing;
+            var slot = 0;
+            for (var i = 0; i < m_TrayButtons.Count && i < m_TrayEntries.Count; i++)
+            {
+                var button = m_TrayButtons[i];
+                if (button == null)
+                    continue;
+                var entry = m_TrayEntries[i];
+                var show = entry != null && entry.IsOpen != null && !entry.IsOpen();
+                if (button.gameObject.activeSelf != show)
+                    button.gameObject.SetActive(show);
+                if (!show)
+                    continue;
+                ((RectTransform)button.transform).anchoredPosition =
+                    new Vector2(-total * 0.5f + slot * spacing, 0f);
+                slot++;
+            }
         }
 
         // Adds the visual flash and optional click sound to every dock and quick menu button.

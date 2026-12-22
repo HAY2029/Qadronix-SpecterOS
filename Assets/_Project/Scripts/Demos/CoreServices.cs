@@ -135,6 +135,7 @@ namespace CardboardXR.Demos
             // Off by default (WakeWordSettings); listens locally for "Qadronix" only while enabled.
             m_WakeListener = m_InputRoot.AddComponent<WakeWordListener>();
             m_WakeListener.Bind(m_AICommands, m_Hud, m_Dock);
+            WindowDeck.NotifyVisibility(WindowRegistry.HudId, true);
             Debug.Log("[Input] World-space air touchpad, keyboard, event hub, Specter HUD, spatial browser and dock activated");
         }
 
@@ -240,6 +241,7 @@ namespace CardboardXR.Demos
                 m_InputRoot = null;
             }
             InputHub.LocalKeyboardOwned = false;
+            WindowDeck.Clear();
             if (Instance == this)
             {
                 Instance = null;

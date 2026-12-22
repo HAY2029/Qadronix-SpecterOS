@@ -108,6 +108,9 @@ namespace CardboardXR.Hands
             m_Spatial = m_Surface.gameObject.AddComponent<SpatialWindow>();
             m_Spatial.Configure(WindowRegistry.KeyboardId, m_Surface, m_Head);
             m_Spatial.RecenterRequested += RecenterInFrontOfUser;
+            WindowDeck.Register(WindowRegistry.KeyboardId, "Keyboard", "edit", WindowDeck.InputGroup,
+                () => m_IsVisible, () => SetVisible(true), () => SetVisible(false));
+            WindowDeck.NotifyVisibility(WindowRegistry.KeyboardId, m_IsVisible);
             Build();
             if (!m_Spatial.TryApplySavedPose())
                 PositionSurface();
@@ -333,9 +336,17 @@ namespace CardboardXR.Hands
         {
             // Showing the keyboard again keeps the pose and scale the user gave it; they are saved and
             // restored per window, so showing it never resets it or moves another window.
+            var changed = m_IsVisible != visible;
             m_IsVisible = visible;
             if (m_Surface != null)
                 m_Surface.gameObject.SetActive(visible);
+            if (changed)
+                WindowDeck.NotifyVisibility(WindowRegistry.KeyboardId, visible);
+        }
+
+        void OnDestroy()
+        {
+            WindowDeck.Unregister(WindowRegistry.KeyboardId);
         }
 
         public void Minimize() => SetVisible(false);
