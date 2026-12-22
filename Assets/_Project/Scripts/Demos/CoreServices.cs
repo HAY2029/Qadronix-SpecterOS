@@ -31,6 +31,7 @@ namespace CardboardXR.Demos
         SpecterDockBar m_Dock;
         GroqKeyPanel m_KeyPanel;
         WakeWordListener m_WakeListener;
+        WelcomeGreeting m_Welcome;
 
         public static CoreServices Instance { get; private set; }
 
@@ -113,6 +114,8 @@ namespace CardboardXR.Demos
             // reach outer buttons and keyboard keys; the dock lazily follows yaw with a deadzone.
             m_InputRoot = new GameObject("App Air Input");
             m_InputRoot.AddComponent<AirTouchpad>();
+            m_Welcome = m_InputRoot.AddComponent<WelcomeGreeting>();
+            m_Welcome.Bind(m_Fusion.transform);
             var keyboard = m_InputRoot.AddComponent<AirKeyboard>();
             m_InputRoot.AddComponent<InputHub>();
             m_AICommands = m_InputRoot.AddComponent<AICommandController>();
@@ -137,6 +140,13 @@ namespace CardboardXR.Demos
             m_WakeListener.Bind(m_AICommands, m_Hud, m_Dock);
             WindowDeck.NotifyVisibility(WindowRegistry.HudId, true);
             Debug.Log("[Input] World-space air touchpad, keyboard, event hub, Specter HUD, spatial browser and dock activated");
+        }
+
+        void Start()
+        {
+            // After a successful Test Connection, greet on this launch and every later launch.
+            if (m_Welcome != null && GroqKeyStore.IsVerified)
+                m_Welcome.ShowGreeting();
         }
 
         void ToggleSpatialBrowser()

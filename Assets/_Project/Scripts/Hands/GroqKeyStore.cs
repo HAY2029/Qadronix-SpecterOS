@@ -15,6 +15,7 @@ namespace CardboardXR.Hands
     public static class GroqKeyStore
     {
         public const string PrefsKey = "CardboardXR.GroqApiKey";
+        public const string VerifiedPrefsKey = "CardboardXR.GroqVerified";
         public const string EnvironmentVariable = "GROQ_API_KEY";
         /// <summary>Resources asset name the build writes the key into; see StereoBuilder.InjectBuildKey.</summary>
         public const string BuildKeyResource = "GroqBuildKey";
@@ -54,6 +55,27 @@ namespace CardboardXR.Hands
         /// <summary>True when a key is saved on the device in PlayerPrefs.</summary>
         public static bool HasStoredKey => !string.IsNullOrWhiteSpace(PlayerPrefs.GetString(PrefsKey, string.Empty));
 
+        /// <summary>True after the Test Connection button succeeded with the current key; the welcome
+        /// greeting shows on every launch while it is true. Never stores the key itself here.</summary>
+        public static bool IsVerified => PlayerPrefs.GetInt(VerifiedPrefsKey, 0) == 1;
+
+        public static void MarkVerified()
+        {
+            if (IsVerified)
+                return;
+            PlayerPrefs.SetInt(VerifiedPrefsKey, 1);
+            PlayerPrefs.Save();
+            Debug.Log("[Key] Groq connection verified");
+        }
+
+        public static void ClearVerified()
+        {
+            if (PlayerPrefs.GetInt(VerifiedPrefsKey, 0) == 0)
+                return;
+            PlayerPrefs.DeleteKey(VerifiedPrefsKey);
+            PlayerPrefs.Save();
+        }
+
         /// <summary>Saves a trimmed key in PlayerPrefs. An empty or blank key clears the saved key.</summary>
         public static void Save(string key)
         {
@@ -64,12 +86,15 @@ namespace CardboardXR.Hands
                 return;
             }
             PlayerPrefs.SetString(PrefsKey, value);
+            // A new key has not passed Test Connection yet.
+            PlayerPrefs.DeleteKey(VerifiedPrefsKey);
             PlayerPrefs.Save();
         }
 
         public static void Clear()
         {
             PlayerPrefs.DeleteKey(PrefsKey);
+            PlayerPrefs.DeleteKey(VerifiedPrefsKey);
             PlayerPrefs.Save();
         }
 

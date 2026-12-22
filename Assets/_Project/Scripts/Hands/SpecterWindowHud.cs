@@ -145,7 +145,10 @@ namespace CardboardXR.Hands
             var value = string.IsNullOrWhiteSpace(stage) ? k_DefaultPipelineStage : stage.Trim();
             m_PipelineStage = value;
             if (m_PipelineBadgeText != null)
-                m_PipelineBadgeText.text = value;
+            {
+                m_PipelineBadgeText.isRightToLeftText = ArabicText.ContainsArabic(value);
+                m_PipelineBadgeText.text = ArabicText.Shape(value);
+            }
             Debug.Log($"[HUD] Pipeline stage: {value}");
         }
 
@@ -210,7 +213,11 @@ namespace CardboardXR.Hands
             m_HasResponse = isResponse;
             m_IsError = isError;
             if (m_FooterStatusText != null)
-                m_FooterStatusText.text = string.IsNullOrEmpty(text) ? k_DefaultReadyText : text;
+            {
+                var shown = string.IsNullOrEmpty(text) ? k_DefaultReadyText : text;
+                m_FooterStatusText.isRightToLeftText = ArabicText.ContainsArabic(shown);
+                m_FooterStatusText.text = ArabicText.Shape(shown);
+            }
             UpdateFooterDot();
         }
 

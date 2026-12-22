@@ -291,6 +291,9 @@ namespace CardboardXR.Hands
                 {
                     if (m_Head == null)
                         ResolveReferences();
+                    // Typing the key needs the keyboard; opening it minimizes the touchpad.
+                    if (m_Keyboard != null && !m_Keyboard.IsVisible)
+                        m_Keyboard.SetVisible(true);
                     // First open: a spot clear of the windows already showing. Later opens: its own pose.
                     if (m_Spatial == null || !m_Spatial.TryApplySavedPose())
                         PositionRelativeToHead();
@@ -360,7 +363,15 @@ namespace CardboardXR.Hands
             m_Testing = false;
             if (this == null)
                 return;
-            SetStatusMessage(result, isError: result != "Connection OK", isSet: result == "Connection OK");
+            var ok = result == "Connection OK";
+            if (ok)
+            {
+                GroqKeyStore.MarkVerified();
+                var welcome = FindAnyObjectByType<WelcomeGreeting>();
+                if (welcome != null)
+                    welcome.ShowGreeting();
+            }
+            SetStatusMessage(result, isError: !ok, isSet: ok);
         }
 
         void SelectModel(string model)

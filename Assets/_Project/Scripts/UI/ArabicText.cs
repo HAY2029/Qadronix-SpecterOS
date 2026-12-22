@@ -76,7 +76,7 @@ namespace CardboardXR.UI
 
         static bool JoinsForward(char c) => s_Forms.TryGetValue(c, out var f) && f.ini != '\0';
 
-        static bool JoinsBackward(char c) => s_Forms.TryGetValue(c, out var f) && (f.fin != '\0' || f.iso != '\0');
+        static bool JoinsBackward(char c) => s_Forms.TryGetValue(c, out var f) && f.fin != '\0';
 
         static bool IsLamAlefPartner(char c) => c is '\u0627' or '\u0622' or '\u0623' or '\u0625';
 
