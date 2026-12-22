@@ -34,7 +34,7 @@ namespace CardboardXR.Hands
 
 #if UNITY_ANDROID && !UNITY_EDITOR
         AndroidJavaObject m_Tts;
-        AndroidJavaObject m_TtsListener;
+        AndroidJavaProxy m_TtsListener;
 #endif
 
         public void Bind(Transform head) => m_Head = head;

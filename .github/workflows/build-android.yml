@@ -184,16 +184,29 @@ jobs:
             echo "Demo build: signing with Unity's default debug keystore."
           fi
           rm -f Assets/Resources/GroqBuildKey.txt Assets/Resources/GroqBuildKey.txt.meta
-          mkdir -p Builds
+          log_file="Library/Logs/android-build.log"
+          mkdir -p Builds Library/Logs
+          rm -f "$log_file"
+          dump_failure_log() {
+            if [ -f "$log_file" ]; then
+              echo "=== Matching error/failure lines in $log_file ==="
+              grep -E 'error CS|ERROR:|FAILURE:|Exception|Error building Player|Scripts have compiler errors' "$log_file" || true
+              echo "=== Last 120 lines of $log_file ==="
+              tail -n 120 "$log_file" || true
+            else
+              echo "No Unity log file found at $log_file"
+            fi
+          }
+          trap 'rc=$?; if [ "$rc" -ne 0 ]; then dump_failure_log; fi' EXIT
           /opt/unity/Editor/Unity \
             -batchmode -nographics -quit \
-            -logFile /dev/stdout \
+            -logFile "$log_file" \
             -projectPath "$GITHUB_WORKSPACE" \
             -buildTarget Android \
-            -executeMethod ProjectBootstrap.StereoBuilder.BuildAndroid 2>&1 | tee build.log
+            -executeMethod ProjectBootstrap.StereoBuilder.BuildAndroid
           test -s Builds/CardboardXR.apk
           if [ "${PUBLISH:-false}" = "true" ]; then
-            if grep -Fq "[Build] Groq API key injected" build.log; then
+            if grep -Fq "[Build] Groq API key injected" "$log_file"; then
               echo "::error::A public publish build injected the Groq key."; exit 1
             fi
             if [ -n "${GROQ_API_KEY:-}" ]; then
@@ -201,7 +214,7 @@ jobs:
             fi
             echo "Verified: public publish build has no Groq key."
           elif [ -n "${GROQ_API_KEY:-}" ]; then
-            grep -Fq "[Build] Groq API key injected" build.log ||
+            grep -Fq "[Build] Groq API key injected" "$log_file" ||
               { echo "::error::GROQ_API_KEY was set but the build did not inject it."; exit 1; }
           fi
           test ! -f Assets/Resources/GroqBuildKey.txt ||
