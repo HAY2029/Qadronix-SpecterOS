@@ -35,6 +35,23 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void PublishBuildsNeverInjectTheKey()
+        {
+            Assert.IsFalse(GroqKeyStore.ShouldInjectBuildKey(publishBuild: true, "gsk_example"));
+            Assert.IsTrue(GroqKeyStore.ShouldInjectBuildKey(publishBuild: false, "gsk_example"));
+            Assert.IsFalse(GroqKeyStore.ShouldInjectBuildKey(publishBuild: false, ""));
+            Assert.IsFalse(GroqKeyStore.ShouldInjectBuildKey(publishBuild: false, null));
+            Assert.IsTrue(GroqKeyStore.IsPublishValue("true"));
+            Assert.IsTrue(GroqKeyStore.IsPublishValue("TRUE"));
+            Assert.IsTrue(GroqKeyStore.IsPublishValue("1"));
+            Assert.IsTrue(GroqKeyStore.IsPublishValue("yes"));
+            Assert.IsFalse(GroqKeyStore.IsPublishValue("false"));
+            Assert.IsFalse(GroqKeyStore.IsPublishValue("0"));
+            Assert.IsFalse(GroqKeyStore.IsPublishValue(""));
+            Assert.IsFalse(GroqKeyStore.IsPublishValue(null));
+        }
+
+        [Test]
         public void ConnectionFailureExplainsTheReasonWithoutTheKey()
         {
             Assert.AreEqual("المفتاح غير مضبوط", AICommandController.ConnectionNoKey);

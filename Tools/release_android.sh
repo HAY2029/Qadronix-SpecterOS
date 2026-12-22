@@ -34,7 +34,8 @@ COMMIT=$(git -C $WORK/src rev-parse HEAD)
 echo "== building $VERSION from ${COMMIT:0:7}"
 # A folder that doesn't exist, so make_videos.sh copies nothing in.
 CARDBOARDXR_VIDEOS=$WORK/none zsh $WORK/src/Tools/make_videos.sh
-CARDBOARDXR_VERSION=$VERSION CARDBOARDXR_KEYSTORE=$KEYSTORE CARDBOARDXR_KEYSTORE_PASS=$PASS \
+# Public release: never embed a Groq key, even if GROQ_API_KEY is set in the caller's environment.
+CARDBOARDXR_PUBLISH=true CARDBOARDXR_VERSION=$VERSION CARDBOARDXR_KEYSTORE=$KEYSTORE CARDBOARDXR_KEYSTORE_PASS=$PASS \
     $U -batchmode -projectPath $WORK/src -buildTarget Android \
     -executeMethod ProjectBootstrap.StereoBuilder.BuildAndroid -logFile $WORK/build.log || true
 grep -E "\[Build\]|error CS" $WORK/build.log | head -20

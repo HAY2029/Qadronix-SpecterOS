@@ -125,12 +125,22 @@ namespace ProjectBootstrap
         // The written file is imported synchronously so BuildPlayer packs it into Resources.
         static bool InjectBuildKey()
         {
-            var key = System.Environment.GetEnvironmentVariable("GROQ_API_KEY");
-            if (string.IsNullOrWhiteSpace(key))
+            var publish = CardboardXR.Hands.GroqKeyStore.IsPublishValue(
+                System.Environment.GetEnvironmentVariable(CardboardXR.Hands.GroqKeyStore.PublishEnvironmentVariable));
+            var key = System.Environment.GetEnvironmentVariable(CardboardXR.Hands.GroqKeyStore.EnvironmentVariable);
+            if (publish)
+            {
+                // A public publish build must never carry the key, even if the variable leaked into its env.
+                DeleteBuildKeyFile();
+                Debug.Log("[Build] Public publish build: Groq API key is never injected");
+                return false;
+            }
+            if (!CardboardXR.Hands.GroqKeyStore.ShouldInjectBuildKey(publish, key))
             {
                 Debug.Log("[Build] GROQ_API_KEY not set; no key injected");
                 return false;
             }
+            DeleteBuildKeyFile();
             System.IO.Directory.CreateDirectory(BuildKeyFolder);
             var assetPath = BuildKeyFolder + "/" + CardboardXR.Hands.GroqKeyStore.BuildKeyResource + ".txt";
             System.IO.File.WriteAllText(assetPath, key.Trim());
@@ -179,6 +189,11 @@ namespace ProjectBootstrap
         {
             if (!injected)
                 return;
+            DeleteBuildKeyFile();
+        }
+
+        static void DeleteBuildKeyFile()
+        {
             var path = System.IO.Path.Combine(BuildKeyFolder, CardboardXR.Hands.GroqKeyStore.BuildKeyResource + ".txt");
             if (System.IO.File.Exists(path))
                 System.IO.File.Delete(path);

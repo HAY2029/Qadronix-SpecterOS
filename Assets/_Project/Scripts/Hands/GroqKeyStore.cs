@@ -17,6 +17,8 @@ namespace CardboardXR.Hands
         public const string PrefsKey = "CardboardXR.GroqApiKey";
         public const string VerifiedPrefsKey = "CardboardXR.GroqVerified";
         public const string EnvironmentVariable = "GROQ_API_KEY";
+        /// <summary>Build-time flag: true/1/yes means a public publish build, which must never embed the key.</summary>
+        public const string PublishEnvironmentVariable = "CARDBOARDXR_PUBLISH";
         /// <summary>Resources asset name the build writes the key into; see StereoBuilder.InjectBuildKey.</summary>
         public const string BuildKeyResource = "GroqBuildKey";
 
@@ -79,6 +81,20 @@ namespace CardboardXR.Hands
             var asset = Resources.Load<TextAsset>(BuildKeyResource);
             return asset != null ? asset.text : string.Empty;
         }
+
+        /// <summary>Pure parse of the build publish flag. Anything except 1/true/yes is a demo build.</summary>
+        public static bool IsPublishValue(string value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return false;
+            var trimmed = value.Trim();
+            return trimmed == "1" || string.Equals(trimmed, "true", StringComparison.OrdinalIgnoreCase) ||
+                   string.Equals(trimmed, "yes", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>Demo builds may embed the key when one is supplied; public publish builds never do.</summary>
+        public static bool ShouldInjectBuildKey(bool publishBuild, string key) =>
+            !publishBuild && !string.IsNullOrWhiteSpace(key);
 
         /// <summary>True when the environment, the saved key or the serialized field gives a key.</summary>
         public static bool HasKey(string serializedKey) => !string.IsNullOrWhiteSpace(ResolveKey(serializedKey));

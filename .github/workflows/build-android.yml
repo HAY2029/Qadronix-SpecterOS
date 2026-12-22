@@ -1,18 +1,22 @@
 name: Build and Publish Android APK
 
 # Manual build on the branch chosen in the GitHub "Run workflow" branch picker (any branch, not
-# only main). Every run increments versionCode, signs the APK with the keystore from Actions
-# secrets, passes the GROQ_API_KEY secret into the build (if set; otherwise the user enters the key
-# in settings), and publishes only Qadronix-SpecterOS.apk and version.json to the separate public
-# releases repository.
+# only main). Every run increments versionCode and signs the APK with the keystore from Actions
+# secrets. The publish input chooses the result:
+#   publish=false (default): demo APK uploaded as an artifact only. It does not publish to the
+#     releases repository and does not use RELEASES_REPO / RELEASES_TOKEN. GROQ_API_KEY is embedded
+#     when the secret is set; otherwise the user enters the key in settings.
+#   publish=true: public release. It embeds NO Groq key at all (the build rejects the key), and
+#     publishes only Qadronix-SpecterOS.apk and version.json to the separate public releases repo.
 #
 # Required Actions secrets (Settings > Secrets and variables > Actions):
 #   UNITY_EMAIL, UNITY_PASSWORD
 #   ANDROID_KEYSTORE_BASE64   base64 of the release keystore (reuse the same one for every release)
 #   ANDROID_KEYSTORE_PASSWORD keystore and key password (PKCS12)
 #   ANDROID_KEY_ALIAS         key alias (optional; defaults to cardboardxr)
-#   RELEASES_REPO             owner/repo of the separate public releases repository
-#   RELEASES_TOKEN            token with contents: write on RELEASES_REPO (never put in the app)
+#   GROQ_API_KEY              optional; used only by demo builds (publish=false)
+#   RELEASES_REPO             owner/repo of the public releases repository (publish=true only)
+#   RELEASES_TOKEN            token with contents: write on RELEASES_REPO (publish=true only; never put in the app)
 
 on:
   workflow_dispatch:
@@ -21,10 +25,15 @@ on:
         description: 'Version name x.y.z (empty keeps ProjectSettings bundleVersion)'
         required: false
         default: ''
+      publish:
+        description: 'Public release without Groq key (false = demo APK artifact with key if set)'
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   build:
-    name: Build and publish for Android
+    name: Build Android APK
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -43,16 +52,22 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          RELEASES_REPO: ${{ secrets.RELEASES_REPO }}
-          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          PUBLISH: ${{ inputs.publish }}
+          RELEASES_REPO: ${{ inputs.publish && secrets.RELEASES_REPO || '' }}
+          RELEASES_TOKEN: ${{ inputs.publish && secrets.RELEASES_TOKEN || '' }}
         run: |
           set -eu
           test -n "$UNITY_EMAIL" || { echo "::error::Set the UNITY_EMAIL Actions secret."; exit 1; }
           test -n "$UNITY_PASSWORD" || { echo "::error::Set the UNITY_PASSWORD Actions secret."; exit 1; }
           test -n "$KEYSTORE_BASE64" || { echo "::error::Set the ANDROID_KEYSTORE_BASE64 Actions secret (base64 of the release keystore)."; exit 1; }
           test -n "$KEYSTORE_PASSWORD" || { echo "::error::Set the ANDROID_KEYSTORE_PASSWORD Actions secret."; exit 1; }
-          test -n "$RELEASES_REPO" || { echo "::error::Set the RELEASES_REPO Actions secret (owner/repo of the public releases repository)."; exit 1; }
-          test -n "$RELEASES_TOKEN" || { echo "::error::Set the RELEASES_TOKEN Actions secret (contents: write on RELEASES_REPO)."; exit 1; }
+          if [ "${PUBLISH:-false}" = "true" ]; then
+            test -n "$RELEASES_REPO" || { echo "::error::Set the RELEASES_REPO Actions secret (owner/repo of the public releases repository)."; exit 1; }
+            test -n "$RELEASES_TOKEN" || { echo "::error::Set the RELEASES_TOKEN Actions secret (contents: write on RELEASES_REPO)."; exit 1; }
+            echo "Publish mode: public release without Groq key."
+          else
+            echo "Demo mode: APK artifact only; release repository secrets are not used."
+          fi
 
       - name: Activate Unity Personal seat
         env:
@@ -116,8 +131,9 @@ jobs:
 
       - name: Increment version code
         env:
-          RELEASES_REPO: ${{ secrets.RELEASES_REPO }}
-          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          # Read the previous versionCode from the releases repo only for a real public publish.
+          RELEASES_REPO: ${{ inputs.publish && secrets.RELEASES_REPO || '' }}
+          RELEASES_TOKEN: ${{ inputs.publish && secrets.RELEASES_TOKEN || '' }}
         run: |
           set -eu
           PREV=""
@@ -148,9 +164,12 @@ jobs:
           CARDBOARDXR_KEYSTORE: ${{ env.CARDBOARDXR_KEYSTORE }}
           CARDBOARDXR_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           CARDBOARDXR_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          # The key from Actions secrets reaches the build; never print it or put it in code.
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-          QADRONIX_RELEASES_REPO: ${{ secrets.RELEASES_REPO }}
+          PUBLISH: ${{ inputs.publish }}
+          CARDBOARDXR_PUBLISH: ${{ inputs.publish }}
+          # Demo builds may embed the key; public publish builds never receive it.
+          GROQ_API_KEY: ${{ !inputs.publish && secrets.GROQ_API_KEY || '' }}
+          # The releases repo name is part of public build info; demo builds do not use it.
+          QADRONIX_RELEASES_REPO: ${{ inputs.publish && secrets.RELEASES_REPO || '' }}
         run: |
           set -euo pipefail
           test -n "$CARDBOARDXR_KEYSTORE_PASS" || { echo "::error::Keystore password secret is empty."; exit 1; }
@@ -163,7 +182,15 @@ jobs:
             -buildTarget Android \
             -executeMethod ProjectBootstrap.StereoBuilder.BuildAndroid 2>&1 | tee build.log
           test -s Builds/CardboardXR.apk
-          if [ -n "${GROQ_API_KEY:-}" ]; then
+          if [ "${PUBLISH:-false}" = "true" ]; then
+            if grep -Fq "[Build] Groq API key injected" build.log; then
+              echo "::error::A public publish build injected the Groq key."; exit 1
+            fi
+            if [ -n "${GROQ_API_KEY:-}" ]; then
+              echo "::error::GROQ_API_KEY must not be set for a public publish build."; exit 1
+            fi
+            echo "Verified: public publish build has no Groq key."
+          elif [ -n "${GROQ_API_KEY:-}" ]; then
             grep -Fq "[Build] Groq API key injected" build.log ||
               { echo "::error::GROQ_API_KEY was set but the build did not inject it."; exit 1; }
           fi
@@ -183,6 +210,7 @@ jobs:
           fi
 
       - name: Publish APK and version.json to releases repository
+        if: ${{ inputs.publish }}
         env:
           RELEASES_REPO: ${{ secrets.RELEASES_REPO }}
           RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
