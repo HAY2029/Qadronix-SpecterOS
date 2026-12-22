@@ -53,6 +53,7 @@ namespace CardboardXR.UI
 
         public Button Button => m_Button;
         public TMP_Text Label => m_Label;
+        public TMP_Text IconText => m_Icon;
 
         /// <summary>When true the container colour follows the glass transparency (GlassTheme), as on
         /// AirKeyboard keys, so the room shows through the key and the label stays readable.</summary>

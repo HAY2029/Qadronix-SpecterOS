@@ -210,6 +210,16 @@ namespace CardboardXR.Stereo
         {
             if (EventSystem.current == null)
                 new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
+            var system = EventSystem.current;
+            if (system == null)
+                return;
+            var module = system.GetComponent<InputSystemUIInputModule>();
+            if (module == null)
+                module = system.gameObject.AddComponent<InputSystemUIInputModule>();
+            // A module added at runtime has no input actions; without them the screen-space top
+            // buttons (Settings, Set viewer, View, Open settings, scan actions) get no clicks.
+            if (module != null && module.actionsAsset == null)
+                module.AssignDefaultActions();
         }
 
         // The phone-screen UI, for use with the phone in hand: Material tonal buttons at the top right,

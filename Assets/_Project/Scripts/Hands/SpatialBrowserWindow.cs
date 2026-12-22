@@ -97,7 +97,6 @@ namespace CardboardXR.Hands
         bool m_Subscribed;
         bool m_WindowSubscribed;
         bool m_SuppressCaretSync;
-        bool m_LastRefreshShownAsStop;
         int m_CaretIndex;
         int m_SelectedSnippetIndex = -1;
         int m_RequestSequence;
@@ -255,18 +254,12 @@ namespace CardboardXR.Hands
 
         public void Refresh()
         {
-            if (m_LoadState == BrowserLoadState.Loading)
-            {
-                // Cancel the active request cleanly when tapping the stop/refresh control mid-load.
-                m_RequestSequence++;
-                SetStatus("Load cancelled", BrowserLoadState.Idle);
-                UpdateRefreshButton();
-                return;
-            }
+            // The top update/reload button always reloads the current screen content. A second press
+            // restarts the load: LoadPageAsync bumps m_RequestSequence and discards the older result.
             var url = m_History.Current;
             UpdateUrlBar(url);
             var isSearch = SpatialPipelineState.TryExtractSearchQuery(url, out var query);
-            _ = LoadPageAsync(url, isSearch, query);
+            _ = LoadPageAsync(url, isSearch, query, isReload: true);
         }
 
         public void ClearUrlBar()
@@ -389,10 +382,19 @@ namespace CardboardXR.Hands
 
         void Update()
         {
-            if (m_LoadState == BrowserLoadState.Loading && m_StatusDot != null)
+            var loading = m_LoadState == BrowserLoadState.Loading;
+            if (loading && m_StatusDot != null)
             {
                 var pulse = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * k_PulseSpeed);
                 m_StatusDot.color = M3Theme.WithAlpha(M3Theme.Primary, Mathf.Lerp(0.35f, 1f, pulse));
+            }
+            // Visible loading indicator: the refresh icon spins while content loads.
+            var refreshIcon = m_RefreshButton != null ? m_RefreshButton.IconText : null;
+            if (refreshIcon != null)
+            {
+                refreshIcon.rectTransform.localRotation = loading
+                    ? Quaternion.Euler(0f, 0f, -Mathf.Repeat(Time.unscaledTime * 300f, 360f))
+                    : Quaternion.identity;
             }
         }
 
@@ -733,7 +735,7 @@ namespace CardboardXR.Hands
             ApplyCardHighlights();
         }
 
-        async Task LoadPageAsync(string url, bool isSearch, string query)
+        async Task LoadPageAsync(string url, bool isSearch, string query, bool isReload = false)
         {
             var sequence = ++m_RequestSequence;
             m_SelectedSnippetIndex = -1;
@@ -746,6 +748,20 @@ namespace CardboardXR.Hands
 
             if (string.Equals(url, SpatialPipelineState.DefaultHomeUrl, StringComparison.OrdinalIgnoreCase))
             {
+                if (isReload)
+                {
+                    // The home page is local: show the loading state briefly so the reload button gives
+                    // visible feedback, then a clear result.
+                    SetStatus("جارٍ تحديث الصفحة الرئيسية...", BrowserLoadState.Loading);
+                    UpdateRefreshButton();
+                    await Awaitable.WaitForSecondsAsync(0.25f);
+                    if (this == null || sequence != m_RequestSequence)
+                        return;
+                    PopulateHomeCards();
+                    SetStatus("تم تحديث الصفحة الرئيسية", BrowserLoadState.Loaded);
+                    UpdateRefreshButton();
+                    return;
+                }
                 PopulateHomeCards();
                 SetStatus("Home", BrowserLoadState.Idle);
                 UpdateRefreshButton();
@@ -792,7 +808,7 @@ namespace CardboardXR.Hands
                     SetCard(0, isSearch ? query : SpatialPipelineState.FormatDisplayHost(url),
                         $"Could not load page ({detail}). You can still open it in the system browser.",
                         url, CardAction.Navigate, "refresh");
-                    SetStatus($"Load failed ({detail})", BrowserLoadState.Error);
+                    SetStatus(isReload ? $"فشل تحديث الصفحة ({detail})" : $"Load failed ({detail})", BrowserLoadState.Error);
                     UpdateRefreshButton();
                     return;
                 }
@@ -809,7 +825,8 @@ namespace CardboardXR.Hands
                     string.Empty, CardAction.TogglePin, "my_location");
                 SetCard(2, "Open Externally", "Launch this URL in the native system browser.",
                     url, CardAction.OpenExternal, "open_with");
-                SetStatus("Loaded - " + SpatialPipelineState.FormatDisplayHost(url), BrowserLoadState.Loaded);
+                SetStatus((isReload ? "تم تحديث الصفحة - " : "Loaded - ") + SpatialPipelineState.FormatDisplayHost(url),
+                    BrowserLoadState.Loaded);
                 UpdateRefreshButton();
             }
             catch (Exception e)
@@ -820,7 +837,7 @@ namespace CardboardXR.Hands
                 SetCard(0, SpatialPipelineState.FormatDisplayHost(url),
                     "Request failed. Check connectivity or open in the system browser.",
                     url, CardAction.Navigate, "refresh");
-                SetStatus("Request failed", BrowserLoadState.Error);
+                SetStatus(isReload ? "فشل تحديث الصفحة" : "Request failed", BrowserLoadState.Error);
                 UpdateRefreshButton();
             }
         }
@@ -954,11 +971,12 @@ namespace CardboardXR.Hands
 
         void UpdateRefreshButton()
         {
-            var loading = m_LoadState == BrowserLoadState.Loading;
-            if (m_RefreshButton == null || loading == m_LastRefreshShownAsStop)
+            if (m_RefreshButton == null)
                 return;
-            m_LastRefreshShownAsStop = loading;
-            m_RefreshButton.Icon = loading ? "close" : "refresh";
+            // Keep the refresh glyph; Update() spins it while loading.
+            m_RefreshButton.Icon = "refresh";
+            if (m_LoadState != BrowserLoadState.Loading && m_RefreshButton.IconText != null)
+                m_RefreshButton.IconText.rectTransform.localRotation = Quaternion.identity;
         }
 
         void UpdateUrlFocusVisual()
@@ -1049,7 +1067,11 @@ namespace CardboardXR.Hands
         {
             m_LoadState = state;
             if (m_StatusText != null)
-                m_StatusText.text = string.IsNullOrEmpty(text) ? "Ready" : text;
+            {
+                var shown = string.IsNullOrEmpty(text) ? "Ready" : text;
+                m_StatusText.isRightToLeftText = ArabicText.ContainsArabic(shown);
+                m_StatusText.text = ArabicText.Shape(shown);
+            }
             if (m_StatusDot != null)
             {
                 m_StatusDot.color = state switch
