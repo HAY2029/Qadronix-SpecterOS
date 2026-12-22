@@ -40,6 +40,19 @@ MonoBehaviour:
       Hands: 0
       ScanSurfaces: 0
       KeepPlacedObjects: 0
+  - Id: cyber-rush
+    Title: Qadronix Cyber Rush XR
+    Description: Fast neon space action around you: look at a target to lock on and fire, blast drones, armored shells, exploding chain-reaction cores and bosses, build a combo and trigger Overdrive slow-mo.
+    Tagline: أكشن نيون: صوّب بنظرك وفجّر الرؤوس المتسلسلة
+    Icon: bolt
+    Tint: {r: 0.42, g: 0.16, b: 0.62, a: 1}
+    ScenePath: Assets/_Project/Demos/CyberRush/CyberRush.unity
+    Requirements:
+      SixDof: 2
+      Passthrough: 1
+      Hands: 2
+      ScanSurfaces: 0
+      KeepPlacedObjects: 0
   - Id: sandbox
     Title: Cube Sandbox
     Description: Your own room, through the camera. Look at a table or the floor and tap or pinch to put a cube there, then pick cubes up with your hand and move them.
