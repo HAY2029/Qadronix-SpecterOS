@@ -19,6 +19,9 @@ namespace CardboardXR.Hands
         const float k_ShiftDoubleTapSeconds = 0.4f;
         const string k_DigitKeys = "1234567890";
         const string k_DigitShiftedKeys = "!@#$%^&*()";
+        /// <summary>Every letter face on the keyboard, English and Arabic, for font coverage tests.</summary>
+        public const string EnglishKeyLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+        public const string ArabicKeyLetters = "ضصثقفغعهخجدشسيبلاتنمكطئءؤرلاىةوزظ";
         static readonly Color k_GlassSurface = new(0.08f, 0.09f, 0.13f, 1f);
 
         [SerializeField] Transform m_Head;
@@ -117,7 +120,8 @@ namespace CardboardXR.Hands
             AddModifier(top, "Alt", "ALT", -176f);
             AddModifier(top, "Win", "WIN", -90f);
             m_LanguageButton = AddKey(top, "Language", "AR", 60f, 0f, 84f, ToggleLanguage);
-            AddKey(top, "Minimize", "Hide", 274f, 0f, 84f, () => SetVisible(false));
+            AddKey(top, "Minimize", "Min", 196f, 0f, 72f, Minimize);
+            AddKey(top, "Close", "Close", 276f, 0f, 84f, Close);
 
             BuildRow(m_Surface, "1234567890", 122f, m_KeyWidth);
             m_EnglishLayout = M3.Group("English Layout", m_Surface, Vector2.zero, new Vector2(760f, 452f));
@@ -333,6 +337,10 @@ namespace CardboardXR.Hands
             if (m_Surface != null)
                 m_Surface.gameObject.SetActive(visible);
         }
+
+        public void Minimize() => SetVisible(false);
+
+        public void Close() => SetVisible(false);
 
         public void RecenterInFrontOfUser()
         {

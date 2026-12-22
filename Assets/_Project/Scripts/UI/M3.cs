@@ -92,7 +92,9 @@ namespace CardboardXR.UI
             text.textWrappingMode = TextWrappingModes.Normal;
             text.overflowMode = TextOverflowModes.Ellipsis;
             text.raycastTarget = false;
-            text.text = content;
+            // Arabic has no shaping in TextMesh Pro: show the joined presentation forms right to left.
+            text.isRightToLeftText = ArabicText.ContainsArabic(content);
+            text.text = ArabicText.Shape(content);
             return text;
         }
 
@@ -129,6 +131,15 @@ namespace CardboardXR.UI
             return Mathf.Ceil(k_ButtonPadding * 2f + labelWidth + (string.IsNullOrEmpty(icon) ? 0f : k_IconSize + k_IconGap));
         }
 
+        /// <summary>Width left for a button's label after its horizontal padding and optional icon.
+        /// Narrow keys (44-48 dp on the AirKeyboard) must still leave room for one letter. Pure.</summary>
+        public static float LabelWidth(float buttonWidth, bool hasIcon)
+        {
+            var iconWidth = hasIcon ? k_IconSize + k_IconGap : 0f;
+            var padding = Mathf.Min(k_ButtonPadding, Mathf.Max(4f, buttonWidth * 0.12f));
+            return Mathf.Max(12f, buttonWidth - 2f * padding - iconWidth + 4f);
+        }
+
         // A common button: a pill k_ButtonHeight tall, as wide as its label needs unless given a width.
         public static M3Button Button(string name, RectTransform parent, string label, M3Button.Variant variant, Vector2 position,
             UnityAction onClick, string icon = null, float width = 0f)
@@ -142,11 +153,15 @@ namespace CardboardXR.UI
             TMP_Text iconText = null;
             if (!string.IsNullOrEmpty(icon))
             {
-                var labelWidth = width - k_ButtonPadding * 2f - contentWidth;
-                iconText = Icon("Icon", root, icon, k_IconSize, new Vector2(-(labelWidth + k_IconGap) / 2f, 0f), M3Theme.OnSurface);
+                var iconLabelWidth = LabelWidth(width, true);
+                iconText = Icon("Icon", root, icon, k_IconSize, new Vector2(-(iconLabelWidth + k_IconGap) / 2f, 0f), M3Theme.OnSurface);
             }
+            var labelWidth = LabelWidth(width, !string.IsNullOrEmpty(icon));
             var labelText = Text("Label", root, label, M3Theme.Type.LabelLarge, new Vector2(contentWidth / 2f, 0f),
-                new Vector2(width - k_ButtonPadding * 2f - contentWidth + 4f, k_ButtonHeight));
+                new Vector2(labelWidth, k_ButtonHeight));
+            // Button labels are one line: never ellipsize a narrow key's single letter away.
+            labelText.textWrappingMode = TextWrappingModes.NoWrap;
+            labelText.overflowMode = TextOverflowModes.Overflow;
             return Finish(root, variant, button, container, outline, labelText, iconText, onClick, Color.white);
         }
 

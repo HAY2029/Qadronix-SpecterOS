@@ -17,6 +17,8 @@ namespace ProjectBootstrap
         const string UiFolder = "Assets/_Project/UI";
         const string FontsFolder = UiFolder + "/Fonts";
         const string ResourcesFolder = UiFolder + "/Resources";
+        const string ArabicFontFile = "Amiri-Regular.ttf";
+        const string ArabicAssetName = "Arabic SDF";
         const string TmpSettingsPath = "Assets/TextMesh Pro/Resources/TMP Settings.asset";
         const string MobileSdfShader = "TextMeshPro/Mobile/Distance Field";
 
@@ -32,6 +34,7 @@ namespace ProjectBootstrap
                 EnsureTextShadow(assets.Regular);
                 EnsureTextShadow(assets.Medium);
                 EnsureTextShadow(assets.Icons);
+                EnsureArabicFallback(assets.Regular, assets.Medium);
                 return;
             }
 
@@ -47,6 +50,7 @@ namespace ProjectBootstrap
             EnsureTextShadow(regular);
             EnsureTextShadow(medium);
             EnsureTextShadow(icons);
+            EnsureArabicFallback(regular, medium);
             assets.Set(regular, medium, icons, round);
             EditorUtility.SetDirty(assets);
             AssetDatabase.SaveAssets();
@@ -172,6 +176,36 @@ namespace ProjectBootstrap
             }
             EditorUtility.SetDirty(fontAsset);
             return fontAsset;
+        }
+
+        // Arabic needs its own font: Roboto has no Arabic letters. Amiri is used as a fallback of
+        // both Roboto assets, so any text with Arabic letters draws them with joined presentation
+        // forms while English stays in Roboto. Made once and kept as an asset.
+        static void EnsureArabicFallback(TMP_FontAsset regular, TMP_FontAsset medium)
+        {
+            var path = $"{UiFolder}/{ArabicAssetName}.asset";
+            var arabic = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(path);
+            if (arabic == null)
+                arabic = FontAsset(ArabicFontFile, ArabicAssetName, null);
+            if (arabic == null)
+                return;
+            EnsureTextShadow(arabic);
+            AddFallback(regular, arabic);
+            AddFallback(medium, arabic);
+        }
+
+        static void AddFallback(TMP_FontAsset font, TMP_FontAsset fallback)
+        {
+            if (font == null || fallback == null)
+                return;
+            if (font.fallbackFontAssetTable == null)
+                font.fallbackFontAssetTable = new System.Collections.Generic.List<TMP_FontAsset>();
+            if (font.fallbackFontAssetTable.Contains(fallback))
+                return;
+            font.fallbackFontAssetTable.Add(fallback);
+            EditorUtility.SetDirty(font);
+            AssetDatabase.SaveAssets();
+            Debug.Log($"[MaterialAssets] Added {fallback.name} as a fallback of {font.name}");
         }
 
         // A soft dark underlay behind every glyph (TextMesh Pro's SDF underlay, one pass, no extra

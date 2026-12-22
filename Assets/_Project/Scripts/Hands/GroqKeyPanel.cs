@@ -242,6 +242,8 @@ namespace CardboardXR.Hands
             input.selectionColor = M3Theme.WithAlpha(M3Theme.Primary, 0.35f);
             input.transition = Selectable.Transition.None;
             input.onSubmit.AddListener(_ => SaveCurrentKey());
+            var arabicDisplay = root.AddComponent<TMPArabicDisplay>();
+            arabicDisplay.Initialize(input, text);
             return input;
         }
 

@@ -514,6 +514,8 @@ namespace CardboardXR.Hands
             });
             input.onValueChanged.AddListener(HandleInputValueChanged);
             input.onSubmit.AddListener(_ => SubmitCurrentCommand());
+            var arabicDisplay = root.AddComponent<TMPArabicDisplay>();
+            arabicDisplay.Initialize(input, text);
             return input;
         }
 
