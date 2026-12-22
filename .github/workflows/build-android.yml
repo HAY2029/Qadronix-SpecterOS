@@ -224,6 +224,16 @@ jobs:
         run: |
           set -eu
           test -s Builds/CardboardXR.apk
+          export JAVA_HOME="/opt/unity/Editor/Data/PlaybackEngines/AndroidPlayer/OpenJDK"
+          if [ -d "$JAVA_HOME" ]; then
+            export PATH="$JAVA_HOME/bin:$PATH"
+          elif command -v java >/dev/null 2>&1; then
+            JAVA_BIN=$(readlink -f "$(command -v java)")
+            export JAVA_HOME="$(dirname "$(dirname "$JAVA_BIN")")"
+          else
+            echo "Java not found; skipping APK signature verification."
+            exit 0
+          fi
           APKSIGNER=$(find /opt /usr/local -path '*build-tools*/apksigner' -type f 2>/dev/null | sort | tail -1 || true)
           if [ -n "$APKSIGNER" ]; then
             "$APKSIGNER" verify --verbose Builds/CardboardXR.apk
