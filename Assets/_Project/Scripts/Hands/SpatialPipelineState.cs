@@ -51,10 +51,12 @@ namespace CardboardXR.Hands
         {
             if (isCancelled || string.Equals(aiStatus, "Cancelled", StringComparison.OrdinalIgnoreCase))
                 return VoicePipelineStage.Cancelled;
-            if (isListening || aiStatus == "Listening...")
+            if (isListening || aiStatus == "Listening..." || aiStatus == AICommandController.StatusListening)
                 return VoicePipelineStage.Listening;
-            if (aiStatus == "Thinking...")
+            if (aiStatus == "Thinking..." || aiStatus == AICommandController.StatusThinking)
                 return VoicePipelineStage.Processing;
+            if (aiStatus == AICommandController.StatusDone)
+                return VoicePipelineStage.Completed;
             if (string.IsNullOrWhiteSpace(aiStatus) || aiStatus == "Ready" || aiStatus == "Not listening")
                 return VoicePipelineStage.Idle;
             if (aiStatus.StartsWith("Opening ", StringComparison.OrdinalIgnoreCase) ||
@@ -99,6 +101,8 @@ namespace CardboardXR.Hands
                    status.StartsWith("Snap position must be", StringComparison.OrdinalIgnoreCase) ||
                    status.StartsWith("Background switch requested,", StringComparison.OrdinalIgnoreCase) ||
                    status.StartsWith("Background switch requested with", StringComparison.OrdinalIgnoreCase) ||
+                   status.StartsWith("Open requested,", StringComparison.OrdinalIgnoreCase) ||
+                   status.StartsWith("Close requested,", StringComparison.OrdinalIgnoreCase) ||
                    status.StartsWith("Open RemoteDesktop", StringComparison.OrdinalIgnoreCase);
         }
 

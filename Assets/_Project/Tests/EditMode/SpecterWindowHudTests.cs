@@ -61,6 +61,9 @@ namespace CardboardXR.Stereo.Tests
             Assert.AreEqual(("No microphone", false, false), SpecterWindowHud.ClassifyAIStatus("No microphone"));
             Assert.AreEqual(("Window resize applied for factor 1.50", false, true),
                 SpecterWindowHud.ClassifyAIStatus("Window resize applied for factor 1.50"));
+            Assert.AreEqual(("أسمعك", false, false), SpecterWindowHud.ClassifyAIStatus("أسمعك"));
+            Assert.AreEqual(("أفكر", true, false), SpecterWindowHud.ClassifyAIStatus("أفكر"));
+            Assert.AreEqual(("تم", false, true), SpecterWindowHud.ClassifyAIStatus("تم"));
         }
 
         [Test]

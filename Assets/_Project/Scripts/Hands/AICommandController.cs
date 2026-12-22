@@ -46,7 +46,10 @@ namespace CardboardXR.Hands
 
         const string k_TranscriptionEndpoint = "https://api.groq.com/openai/v1/audio/transcriptions";
         const float kWakeCommandMaxSeconds = 8f;
-        const float kWakeCommandSilenceSeconds = 1.2f;
+        public const float DefaultWakeCommandSilenceSeconds = 0.7f;
+        // Configurable silence wait (seconds) after speech before the capture stops; tune in the
+        // Inspector or with launch option wakeSilenceMs.
+        [SerializeField, Range(0.3f, 2f)] float m_WakeCommandSilenceSeconds = DefaultWakeCommandSilenceSeconds;
         const int kWakeCommandFrequency = 16000;
         const int kWakeAnalysisChunk = 1600;
         AudioClip m_Recording;
@@ -58,6 +61,7 @@ namespace CardboardXR.Hands
         int m_WakeReadPosition;
         float[] m_WakeChunkBuffer;
         bool m_RequestingMicrophonePermission;
+        float m_RecordStartedAt;
         int m_VoiceSequence;
         public bool IsListening => m_IsRecording;
         /// <summary>True when a Groq key is available (environment, saved on device, Inspector or build). The key itself is never exposed.</summary>
@@ -67,6 +71,18 @@ namespace CardboardXR.Hands
 
         public const string ConnectionOk = "Connection OK";
         public const string ConnectionNoKey = "المفتاح غير مضبوط";
+
+        // Immediate voice states shown on the HUD.
+        public const string StatusListening = "أسمعك";
+        public const string StatusThinking = "أفكر";
+        public const string StatusDone = "تم";
+
+        /// <summary>Silence wait in seconds after speech before a wake command stops recording (default 0.7 s).</summary>
+        public float WakeCommandSilenceSeconds
+        {
+            get => Mathf.Clamp(m_WakeCommandSilenceSeconds, 0.3f, 2f);
+            set => m_WakeCommandSilenceSeconds = Mathf.Clamp(value, 0.3f, 2f);
+        }
 
         /// <summary>The model chosen in the AI / Voice settings page, or the Inspector default.</summary>
         public string CurrentModel
@@ -159,24 +175,48 @@ namespace CardboardXR.Hands
                 m_Window = WindowRegistry.PrimaryManipulator;
             if (m_Background == null)
                 m_Background = FindAnyObjectByType<BackgroundModeController>();
+            var wakeSilenceMs = LaunchOptions.GetInt("wakeSilenceMs", 0);
+            if (wakeSilenceMs > 0)
+                m_WakeCommandSilenceSeconds = Mathf.Clamp(wakeSilenceMs / 1000f, 0.3f, 2f);
             SessionLog.KeepTag("[AI]");
         }
 
-        public async Task<string> ProcessCommand(string userText)
+        public Task<string> ProcessCommand(string userText) => ProcessCommandAsync(userText, 0f, 0f);
+
+        async Task<string> ProcessCommandAsync(string userText, float recordingMs, float whisperMs)
         {
             SessionLog.KeepTag("[AI]");
+            var text = userText ?? string.Empty;
             // Never write the spoken words to the log: only that a command arrived and its length.
-            Debug.Log($"[AI] Command received ({userText.Length} chars)");
-            if (string.IsNullOrWhiteSpace(userText))
+            Debug.Log($"[AI] Command received ({text.Length} chars)");
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                LogStageTimings(recordingMs, whisperMs, 0f, 0f);
                 return Result("Command is empty");
+            }
 
+            // Simple open/close/enlarge/shrink commands run on the device right after Whisper; they do
+            // not wait for the LLM model.
+            if (LocalVoiceCommands.TryParse(text, out var local))
+            {
+                var localStart = Time.realtimeSinceStartup;
+                var localResult = ExecuteLocal(local);
+                LogStageTimings(recordingMs, whisperMs, 0f, ElapsedMs(localStart));
+                return localResult;
+            }
+
+            var modelStart = Time.realtimeSinceStartup;
+            var modelMs = 0f;
             try
             {
                 var apiKey = GroqKeyStore.ResolveKey(m_ApiKey);
                 if (string.IsNullOrWhiteSpace(apiKey))
                     apiKey = m_ApiKey;
                 if (string.IsNullOrWhiteSpace(apiKey))
+                {
+                    LogStageTimings(recordingMs, whisperMs, 0f, 0f);
                     return Result("Cannot process command: Groq API key is missing. Open Dock > Quick > AI Key to enter it.");
+                }
 
                 var payload = new ChatRequest
                 {
@@ -184,7 +224,7 @@ namespace CardboardXR.Hands
                     messages = new[]
                     {
                         new ChatMessage { role = "system", content = k_SystemPrompt },
-                        new ChatMessage { role = "user", content = userText },
+                        new ChatMessage { role = "user", content = text },
                     },
                     response_format = StrictCommandFormat(),
                 };
@@ -198,28 +238,134 @@ namespace CardboardXR.Hands
                 request.SetRequestHeader("Content-Type", "application/json");
                 request.SetRequestHeader("Authorization", $"Bearer {apiKey}");
                 await request.SendWebRequest();
+                modelMs = ElapsedMs(modelStart);
 
                 if (request.result != UnityWebRequest.Result.Success)
                 {
                     Debug.LogWarning($"[AI] Groq request failed ({request.responseCode}): {request.error}");
+                    LogStageTimings(recordingMs, whisperMs, modelMs, 0f);
                     return Result("Groq request failed; check the network and API configuration");
                 }
 
                 var completion = JsonUtility.FromJson<CompletionResponse>(request.downloadHandler.text);
                 if (completion?.choices == null || completion.choices.Length == 0 || completion.choices[0].message == null ||
                     string.IsNullOrWhiteSpace(completion.choices[0].message.content))
+                {
+                    LogStageTimings(recordingMs, whisperMs, modelMs, 0f);
                     return Result("Groq returned an empty or invalid completion");
+                }
 
                 var command = JsonUtility.FromJson<CommandDecision>(completion.choices[0].message.content);
                 if (command == null || string.IsNullOrWhiteSpace(command.action))
+                {
+                    LogStageTimings(recordingMs, whisperMs, modelMs, 0f);
                     return Result("Groq returned invalid command JSON");
-                return Execute(command);
+                }
+                var executeStart = Time.realtimeSinceStartup;
+                var result = Execute(command);
+                LogStageTimings(recordingMs, whisperMs, modelMs, ElapsedMs(executeStart));
+                return result;
             }
             catch (Exception e)
             {
+                if (modelMs <= 0f)
+                    modelMs = ElapsedMs(modelStart);
                 Debug.LogWarning($"[AI] Command failed: {e.Message}");
+                LogStageTimings(recordingMs, whisperMs, modelMs, 0f);
                 return Result("Command could not be processed; check the AI log for details");
             }
+        }
+
+        /// <summary>Stage timings log line: recording, Whisper, model, execution. Never includes speech text.</summary>
+        public static string FormatTimingLog(float recordingMs, float whisperMs, float modelMs, float executionMs) =>
+            $"[AI] Timing recording={Mathf.RoundToInt(Mathf.Max(0f, recordingMs))}ms whisper={Mathf.RoundToInt(Mathf.Max(0f, whisperMs))}ms model={Mathf.RoundToInt(Mathf.Max(0f, modelMs))}ms execution={Mathf.RoundToInt(Mathf.Max(0f, executionMs))}ms";
+
+        static void LogStageTimings(float recordingMs, float whisperMs, float modelMs, float executionMs)
+        {
+            Debug.Log(FormatTimingLog(recordingMs, whisperMs, modelMs, executionMs));
+        }
+
+        static float ElapsedMs(float startedAt) => Mathf.Max(0f, Time.realtimeSinceStartup - startedAt) * 1000f;
+
+        string ExecuteLocal(LocalVoiceCommand command)
+        {
+            switch (command.Action)
+            {
+                case LocalVoiceAction.Enlarge:
+                case LocalVoiceAction.Shrink:
+                    if (m_Window == null)
+                        m_Window = WindowRegistry.PrimaryManipulator;
+                    if (m_Window == null)
+                        return Result("Resize requested, but no WindowManipulator is available");
+                    m_Window.ResizeBy(command.Action == LocalVoiceAction.Enlarge ? 1.25f : 0.8f);
+                    return Result(command.Action == LocalVoiceAction.Enlarge
+                        ? "Window enlarged locally" : "Window shrunk locally");
+
+                case LocalVoiceAction.Open:
+                    return OpenLocal(command.Target);
+
+                case LocalVoiceAction.Close:
+                    return CloseLocal(command.Target);
+
+                default:
+                    return Result("Command not understood: local");
+            }
+        }
+
+        string OpenLocal(LocalVoiceTarget target)
+        {
+            if (target == LocalVoiceTarget.Settings)
+            {
+                SettingsPanelHub.Open();
+                return Result("Settings opened locally");
+            }
+            var id = target switch
+            {
+                LocalVoiceTarget.Hud => WindowRegistry.HudId,
+                LocalVoiceTarget.Keyboard => WindowRegistry.KeyboardId,
+                _ => WindowRegistry.BrowserId,
+            };
+            if (!WindowDeck.TryGet(id, out var entry))
+                return Result($"Open requested, but {target} window is not available");
+            WindowDeck.Open(id);
+            return Result($"Opened {entry.Title} locally");
+        }
+
+        string CloseLocal(LocalVoiceTarget target)
+        {
+            if (target == LocalVoiceTarget.All)
+            {
+                WindowDeck.CloseAll();
+                return Result("Closed all windows locally");
+            }
+            if (target == LocalVoiceTarget.Settings)
+            {
+                var settings = FindAnyObjectByType<SettingsSummoner>();
+                if (settings == null)
+                    return Result("Close requested, but Settings window is not available");
+                settings.Close();
+                return Result("Closed Settings locally");
+            }
+            if (target == LocalVoiceTarget.Default)
+            {
+                if (WindowDeck.IsOpen(WindowRegistry.BrowserId))
+                    target = LocalVoiceTarget.Browser;
+                else if (WindowDeck.IsOpen(WindowRegistry.HudId))
+                    target = LocalVoiceTarget.Hud;
+                else
+                    return Result("Close requested, but no window is open");
+            }
+            var id = target switch
+            {
+                LocalVoiceTarget.Browser => WindowRegistry.BrowserId,
+                LocalVoiceTarget.Hud => WindowRegistry.HudId,
+                LocalVoiceTarget.Keyboard => WindowRegistry.KeyboardId,
+                _ => null,
+            };
+            if (id == null || !WindowDeck.TryGet(id, out var entry))
+                return Result($"Close requested, but {target} window is not available");
+            entry.Hide?.Invoke();
+            return Result($"Closed {entry.Title} locally");
         }
 
         string Execute(CommandDecision command)
@@ -354,7 +500,8 @@ namespace CardboardXR.Hands
                     return;
                 }
                 m_IsRecording = true;
-                SetStatus("Listening...");
+                m_RecordStartedAt = Time.realtimeSinceStartup;
+                SetStatus(StatusListening);
             }
             catch (Exception e)
             {
@@ -401,6 +548,8 @@ namespace CardboardXR.Hands
             var sequence = m_VoiceSequence;
             var clip = m_Recording;
             var frames = Mathf.Clamp(Microphone.GetPosition(null), 0, clip.samples);
+            var recordingMs = m_RecordStartedAt > 0f ? ElapsedMs(m_RecordStartedAt) : 0f;
+            m_RecordStartedAt = 0f;
             Microphone.End(null);
             m_IsRecording = false;
             m_Recording = null;
@@ -410,16 +559,22 @@ namespace CardboardXR.Hands
                 return SetStatus("No speech recorded");
             }
 
+            var whisperStart = Time.realtimeSinceStartup;
             try
             {
+                SetStatus(StatusThinking);
                 var samples = new float[clip.samples * clip.channels];
                 clip.GetData(samples, 0);
                 var wav = EncodeWav(samples, frames, clip.channels, clip.frequency);
                 Destroy(clip);
-                SetStatus("Thinking...");
+                clip = null;
                 var key = GroqKeyStore.ResolveKey(m_ApiKey);
                 if (string.IsNullOrWhiteSpace(key)) key = m_ApiKey;
-                if (string.IsNullOrWhiteSpace(key)) return SetStatus("Groq key missing. Open Dock > Quick > AI Key to enter it.");
+                if (string.IsNullOrWhiteSpace(key))
+                {
+                    LogStageTimings(recordingMs, ElapsedMs(whisperStart), 0f, 0f);
+                    return SetStatus("Groq key missing. Open Dock > Quick > AI Key to enter it.");
+                }
 
                 var form = new WWWForm();
                 form.AddField("model", string.IsNullOrWhiteSpace(m_TranscriptionModel) ? "whisper-large-v3-turbo" : m_TranscriptionModel);
@@ -429,22 +584,26 @@ namespace CardboardXR.Hands
                 request.timeout = k_TimeoutSeconds;
                 request.SetRequestHeader("Authorization", $"Bearer {key}");
                 await request.SendWebRequest();
+                var whisperMs = ElapsedMs(whisperStart);
                 if (this == null || sequence != m_VoiceSequence)
                     return "Cancelled";
                 if (request.result != UnityWebRequest.Result.Success)
                 {
                     Debug.LogWarning($"[AI] Transcription failed ({request.responseCode}): {request.error}");
+                    LogStageTimings(recordingMs, whisperMs, 0f, 0f);
                     return SetStatus("Transcription failed");
                 }
                 var transcription = JsonUtility.FromJson<TranscriptionResponse>(request.downloadHandler.text);
                 if (transcription == null || string.IsNullOrWhiteSpace(transcription.text))
+                {
+                    LogStageTimings(recordingMs, whisperMs, 0f, 0f);
                     return SetStatus("No speech recognized");
-                // Shown on the HUD, but never written to the log.
-                SetStatusQuiet(transcription.text);
-                var result = await ProcessCommand(transcription.text);
+                }
+                // Speech text is never logged. Local simple commands skip the model and finish now.
+                var result = await ProcessCommandAsync(transcription.text, recordingMs, whisperMs);
                 if (this == null || sequence != m_VoiceSequence)
                     return "Cancelled";
-                return SetStatus(result);
+                return SetStatus(SpatialPipelineState.IsErrorStatus(result) ? result : StatusDone);
             }
             catch (Exception e)
             {
@@ -459,8 +618,8 @@ namespace CardboardXR.Hands
             }
         }
 
-        // While a wake-word command is recording: reads new microphone samples and stops at 1.2 s of
-        // silence after speech started, or at 8 s.
+        // While a wake-word command is recording: reads new microphone samples and stops at the
+        // configured silence wait after speech started (default 0.7 s), or at 8 s.
         void Update()
         {
             if (!m_WakeCapture || !m_IsRecording || m_Recording == null)
@@ -489,7 +648,7 @@ namespace CardboardXR.Hands
                     {
                         m_WakeSilenceSeconds += count / (float)kWakeCommandFrequency;
                     }
-                    if (m_WakeSpeechSeen && m_WakeSilenceSeconds >= kWakeCommandSilenceSeconds)
+                    if (m_WakeSpeechSeen && m_WakeSilenceSeconds >= WakeCommandSilenceSeconds)
                     {
                         _ = StopAndTranscribeWakeAsync();
                         return;
@@ -500,8 +659,8 @@ namespace CardboardXR.Hands
                 _ = StopAndTranscribeWakeAsync();
         }
 
-        /// <summary>Starts recording a command after the wake word: until 1.2 s of silence after speech,
-        /// or 8 s at most. The HUD shows Listening and its Cancel button stops it.</summary>
+        /// <summary>Starts recording a command after the wake word: until the configured silence wait
+        /// (default 0.7 s) after speech, or 8 s at most. The HUD shows the listening state and its Cancel button stops it.</summary>
         public void BeginWakeCommand()
         {
             if (m_IsRecording)
@@ -537,7 +696,8 @@ namespace CardboardXR.Hands
                 m_WakeSilenceSeconds = 0f;
                 m_WakeCaptureStartedAt = Time.unscaledTime;
                 m_WakeReadPosition = 0;
-                SetStatus("Listening...");
+                m_RecordStartedAt = Time.realtimeSinceStartup;
+                SetStatus(StatusListening);
             }
             catch (Exception e)
             {
@@ -557,6 +717,8 @@ namespace CardboardXR.Hands
             var sequence = m_VoiceSequence;
             var clip = m_Recording;
             var frames = Mathf.Clamp(Microphone.GetPosition(null), 0, clip.samples);
+            var recordingMs = m_RecordStartedAt > 0f ? ElapsedMs(m_RecordStartedAt) : 0f;
+            m_RecordStartedAt = 0f;
             Microphone.End(null);
             m_IsRecording = false;
             m_Recording = null;
@@ -565,43 +727,52 @@ namespace CardboardXR.Hands
                 Destroy(clip);
                 return SetStatus("No speech recorded");
             }
+            var whisperStart = Time.realtimeSinceStartup;
             try
             {
+                SetStatus(StatusThinking);
                 var samples = new float[clip.samples * clip.channels];
                 clip.GetData(samples, 0);
                 var wav = EncodeWav(samples, frames, clip.channels, clip.frequency);
                 Destroy(clip);
                 clip = null;
-                SetStatus("Thinking...");
                 var key = GroqKeyStore.ResolveKey(m_ApiKey);
                 if (string.IsNullOrWhiteSpace(key))
                     key = m_ApiKey;
                 if (string.IsNullOrWhiteSpace(key))
+                {
+                    LogStageTimings(recordingMs, ElapsedMs(whisperStart), 0f, 0f);
                     return SetStatus("Groq key missing. Open Dock > Quick > AI Key to enter it.");
+                }
                 using var request = BuildTranscriptionRequest(wav, key);
                 await request.SendWebRequest();
+                var whisperMs = ElapsedMs(whisperStart);
                 if (this == null || sequence != m_VoiceSequence)
                     return "Cancelled";
                 if (request.result != UnityWebRequest.Result.Success)
                 {
                     Debug.LogWarning($"[AI] Wake command transcription failed ({request.responseCode})");
+                    LogStageTimings(recordingMs, whisperMs, 0f, 0f);
                     return SetStatus("Transcription failed");
                 }
                 var transcription = JsonUtility.FromJson<TranscriptionResponse>(request.downloadHandler.text);
                 if (transcription == null || string.IsNullOrWhiteSpace(transcription.text))
+                {
+                    LogStageTimings(recordingMs, whisperMs, 0f, 0f);
                     return SetStatus("No speech recognized");
+                }
                 var text = transcription.text.Trim();
                 if (WakeWordMatcher.IsCancel(text))
                 {
+                    LogStageTimings(recordingMs, whisperMs, 0f, 0f);
                     m_VoiceSequence++;
                     return SetStatus("Cancelled");
                 }
-                // Show the words on the HUD, but never write speech text to the log.
-                SetStatusQuiet(text);
-                var result = await ProcessCommand(text);
+                // Speech text is never logged. Local simple commands skip the model and finish now.
+                var result = await ProcessCommandAsync(text, recordingMs, whisperMs);
                 if (this == null || sequence != m_VoiceSequence)
                     return "Cancelled";
-                return SetStatus(result);
+                return SetStatus(SpatialPipelineState.IsErrorStatus(result) ? result : StatusDone);
             }
             catch (Exception e)
             {
@@ -661,14 +832,6 @@ namespace CardboardXR.Hands
             request.timeout = k_TimeoutSeconds;
             request.SetRequestHeader("Authorization", $"Bearer {key}");
             return request;
-        }
-
-        // Shows a status on the HUD without writing its text to the log (used for spoken words).
-        string SetStatusQuiet(string status)
-        {
-            Status = status;
-            StatusChanged?.Invoke(status);
-            return status;
         }
 
         string SetStatus(string status)
@@ -855,5 +1018,87 @@ namespace CardboardXR.Hands
 
         [Serializable]
         class TranscriptionResponse { public string text; }
+    }
+
+    public enum LocalVoiceAction { None, Open, Close, Enlarge, Shrink }
+
+    public enum LocalVoiceTarget { Default, Browser, Hud, Keyboard, Settings, All }
+
+    public readonly struct LocalVoiceCommand
+    {
+        public LocalVoiceAction Action { get; }
+        public LocalVoiceTarget Target { get; }
+
+        public LocalVoiceCommand(LocalVoiceAction action, LocalVoiceTarget target)
+        {
+            Action = action;
+            Target = target;
+        }
+    }
+
+    /// <summary>Pure matcher for simple commands handled on the device right after Whisper, without the LLM.</summary>
+    public static class LocalVoiceCommands
+    {
+        public static bool TryParse(string text, out LocalVoiceCommand command)
+        {
+            command = default;
+            var normalized = WakeWordMatcher.Normalize(text);
+            if (string.IsNullOrEmpty(normalized))
+                return false;
+
+            LocalVoiceAction action;
+            if (HasAny(normalized, "كبر", "تكبير", "enlarge", "bigger", "larger", "zoom in", "increase size"))
+                action = LocalVoiceAction.Enlarge;
+            else if (HasAny(normalized, "صغر", "تصغير", "shrink", "smaller", "zoom out", "reduce size"))
+                action = LocalVoiceAction.Shrink;
+            else if (HasAny(normalized, "اغلق", "اقفل", "غلق", "close", "hide"))
+                action = LocalVoiceAction.Close;
+            else if (HasAny(normalized, "افتح", "فتح", "open", "show"))
+                action = LocalVoiceAction.Open;
+            else
+                return false;
+
+            command = new LocalVoiceCommand(action, ResolveTarget(normalized));
+            return true;
+        }
+
+        static LocalVoiceTarget ResolveTarget(string normalized)
+        {
+            if (HasToken(normalized, "all", "everything", "كل", "الكل", "جميع"))
+                return LocalVoiceTarget.All;
+            if (HasAny(normalized, "الاعدادات", "اعدادات", "settings", "setting"))
+                return LocalVoiceTarget.Settings;
+            if (HasAny(normalized, "لوحه المفاتيح", "المفاتيح", "keyboard"))
+                return LocalVoiceTarget.Keyboard;
+            if (HasAny(normalized, "المتصفح", "متصفح", "browser", "الويب", "web"))
+                return LocalVoiceTarget.Browser;
+            if (HasAny(normalized, "الشاشه", "الواجهه", "hud"))
+                return LocalVoiceTarget.Hud;
+            return LocalVoiceTarget.Default;
+        }
+
+        static bool HasAny(string text, params string[] needles)
+        {
+            for (var i = 0; i < needles.Length; i++)
+            {
+                if (text.IndexOf(needles[i], StringComparison.Ordinal) >= 0)
+                    return true;
+            }
+            return false;
+        }
+
+        static bool HasToken(string text, params string[] words)
+        {
+            var tokens = text.Split(' ');
+            for (var i = 0; i < tokens.Length; i++)
+            {
+                for (var j = 0; j < words.Length; j++)
+                {
+                    if (string.Equals(tokens[i], words[j], StringComparison.Ordinal))
+                        return true;
+                }
+            }
+            return false;
+        }
     }
 }

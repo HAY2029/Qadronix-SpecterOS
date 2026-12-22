@@ -54,6 +54,56 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void VoicePipelineResolvesImmediateArabicStates()
+        {
+            Assert.AreEqual(VoicePipelineStage.Listening,
+                SpatialPipelineState.ResolveVoiceStage("أسمعك", false, false));
+            Assert.AreEqual(VoicePipelineStage.Processing,
+                SpatialPipelineState.ResolveVoiceStage("أفكر", false, false));
+            Assert.AreEqual(VoicePipelineStage.Completed,
+                SpatialPipelineState.ResolveVoiceStage("تم", false, false));
+        }
+
+        [Test]
+        public void LocalSimpleCommandsParseArabicAndEnglishWithoutModel()
+        {
+            Assert.IsTrue(LocalVoiceCommands.TryParse("افتح المتصفح", out var openBrowser));
+            Assert.AreEqual(LocalVoiceAction.Open, openBrowser.Action);
+            Assert.AreEqual(LocalVoiceTarget.Browser, openBrowser.Target);
+
+            Assert.IsTrue(LocalVoiceCommands.TryParse("أغلق النافذة", out var closeWindow));
+            Assert.AreEqual(LocalVoiceAction.Close, closeWindow.Action);
+            Assert.AreEqual(LocalVoiceTarget.Default, closeWindow.Target);
+
+            Assert.IsTrue(LocalVoiceCommands.TryParse("كبّر", out var enlarge));
+            Assert.AreEqual(LocalVoiceAction.Enlarge, enlarge.Action);
+
+            Assert.IsTrue(LocalVoiceCommands.TryParse("صغّر النافذة", out var shrink));
+            Assert.AreEqual(LocalVoiceAction.Shrink, shrink.Action);
+
+            Assert.IsTrue(LocalVoiceCommands.TryParse("open keyboard", out var openKeyboard));
+            Assert.AreEqual(LocalVoiceAction.Open, openKeyboard.Action);
+            Assert.AreEqual(LocalVoiceTarget.Keyboard, openKeyboard.Target);
+
+            Assert.IsTrue(LocalVoiceCommands.TryParse("close all", out var closeAll));
+            Assert.AreEqual(LocalVoiceAction.Close, closeAll.Action);
+            Assert.AreEqual(LocalVoiceTarget.All, closeAll.Target);
+
+            Assert.IsFalse(LocalVoiceCommands.TryParse("what is the weather", out _));
+        }
+
+        [Test]
+        public void StageTimingLogContainsAllStagesAndDefaultsToFastSilence()
+        {
+            var log = AICommandController.FormatTimingLog(120f, 450f, 780f, 2f);
+            StringAssert.Contains("recording=120ms", log);
+            StringAssert.Contains("whisper=450ms", log);
+            StringAssert.Contains("model=780ms", log);
+            StringAssert.Contains("execution=2ms", log);
+            Assert.AreEqual(0.7f, AICommandController.DefaultWakeCommandSilenceSeconds, 0.001f);
+        }
+
+        [Test]
         public void BrowserUrlNormalizationHandlesUrlsHostsQueriesAndEmptyInput()
         {
             var empty = SpatialPipelineState.NormalizeUrl("   ");

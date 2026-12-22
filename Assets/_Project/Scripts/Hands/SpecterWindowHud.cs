@@ -803,9 +803,9 @@ namespace CardboardXR.Hands
         {
             if (m_CancelPending)
             {
-                if (status != "Listening...")
+                if (status != "Listening..." && status != AICommandController.StatusListening)
                 {
-                    if (status != "Thinking...")
+                    if (status != "Thinking..." && status != AICommandController.StatusThinking)
                         m_CancelPending = false;
                     UpdateRecordingIndicator();
                     UpdateControlStates(force: true);
@@ -826,10 +826,14 @@ namespace CardboardXR.Hands
         public static (string text, bool isProcessing, bool isResponse) ClassifyAIStatus(
             string status, string processingText = k_DefaultProcessingText)
         {
+            if (status == AICommandController.StatusThinking)
+                return (status, true, false);
             if (status == "Thinking...")
                 return (string.IsNullOrEmpty(processingText) ? k_DefaultProcessingText : processingText, true, false);
-            if (status == "Listening...")
-                return ("Listening...", false, false);
+            if (status == "Listening..." || status == AICommandController.StatusListening)
+                return (status, false, false);
+            if (status == AICommandController.StatusDone)
+                return (status, false, true);
             if (IsErrorOrIdleStatus(status))
                 return (status, false, false);
             return (status, false, true);

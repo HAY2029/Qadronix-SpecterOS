@@ -207,6 +207,14 @@ namespace CardboardXR.Hands
             Debug.Log($"[Window] Scale set to {Mathf.Clamp(factor, m_MinScale, Mathf.Max(m_MinScale, m_MaxScale)):F2}x");
         }
 
+        /// <summary>Scales the window relative to its current scale, clamped to the resize limits.</summary>
+        public void ResizeBy(float multiplier)
+        {
+            if (m_Window == null || float.IsNaN(multiplier) || float.IsInfinity(multiplier) || multiplier <= 0f)
+                return;
+            Resize(ScaleFactor * multiplier);
+        }
+
         /// <summary>Moves the window by a world-space offset in meters.</summary>
         public void MoveBy(Vector3 worldOffsetMeters)
         {
