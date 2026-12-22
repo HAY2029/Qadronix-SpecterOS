@@ -90,6 +90,7 @@ namespace CardboardXR.Hands
         TMP_Text m_AnchorBadgeText;
         Image m_AnchorBadgeFill;
 
+        bool m_WebMode;
         bool m_IsVisible;
         bool m_IsInputFocused;
         BrowserLoadState m_LoadState = BrowserLoadState.Idle;
@@ -103,13 +104,14 @@ namespace CardboardXR.Hands
         float m_LastSubmitTime = float.NegativeInfinity;
 
         enum BrowserLoadState { Idle, Loading, Loaded, Error }
-        enum CardAction { None, Navigate, TogglePin, OpenExternal }
+        enum CardAction { None, Navigate, TogglePin, OpenExternal, OpenOnPc }
 
         public RectTransform Surface => m_Surface;
         public TMP_InputField UrlInput => m_UrlInput;
         public WindowManipulator Window => m_Window;
         public SpatialAnchorWindow Anchor => m_Anchor;
         public bool IsVisible => m_IsVisible;
+        public bool IsWebMode => m_WebMode;
         public bool IsNightMode => m_NightMode;
         public bool IsInputFocused => m_IsInputFocused;
         public bool IsLoading => m_LoadState == BrowserLoadState.Loading;
@@ -189,6 +191,33 @@ namespace CardboardXR.Hands
         }
 
         public void ToggleNightMode() => SetNightMode(!m_NightMode);
+
+        /// <summary>Web Mode: the home page shows the web favorites (Google search and EasyEDA), a
+        /// typed query becomes a Google search or a direct link (WebModeUrls), and a page can be
+        /// sent to the paired Windows PC's browser. Turning it off restores the normal home cards.</summary>
+        public void SetWebMode(bool webMode)
+        {
+            if (m_WebMode == webMode)
+                return;
+            Debug.Log($"[Browser] Web mode {(webMode ? "on" : "off")}");
+            SetInputFocus(false);
+            NavigateTo(SpatialPipelineState.DefaultHomeUrl);
+            m_WebMode = webMode;
+            if (string.Equals(m_History.Current, SpatialPipelineState.DefaultHomeUrl, StringComparison.OrdinalIgnoreCase))
+                PopulateHomeCards();
+        }
+
+        /// <summary>Sends the current page to the paired PC's default browser when control is connected.</summary>
+        public void OpenOnPc()
+        {
+            var command = WebModeUrls.OpenOnPcCommand(m_History.Current);
+            if (command != null && InputHub.SendRemoteCommand(command))
+            {
+                SetStatus("فتح الصفحة على الحاسوب", BrowserLoadState.Loaded);
+                return;
+            }
+            SetStatus("اربط الحاسوب من تطبيق الحاسوب أولًا (DesktopStreamer)", BrowserLoadState.Error);
+        }
 
         public void SelectSnippet(int index)
         {
@@ -304,7 +333,9 @@ namespace CardboardXR.Hands
 
         public void NavigateTo(string rawInput)
         {
-            var (url, isSearch, query) = SpatialPipelineState.NormalizeUrl(rawInput);
+            var (url, isSearch, query) = m_WebMode
+                ? WebModeUrls.Resolve(rawInput)
+                : SpatialPipelineState.NormalizeUrl(rawInput);
             m_History.Push(url);
             UpdateUrlBar(url);
             UpdateNavigationButtons();
@@ -719,11 +750,26 @@ namespace CardboardXR.Hands
                 case CardAction.OpenExternal:
                     OpenExternally();
                     break;
+                case CardAction.OpenOnPc:
+                    OpenOnPc();
+                    break;
             }
         }
 
         void PopulateHomeCards()
         {
+            if (m_WebMode)
+            {
+                SetCard(0, WebModeUrls.Favorites[0].Title, "ابحث في الويب أو اكتب عنوانًا مباشرًا في شريط العنوان.",
+                    WebModeUrls.Favorites[0].Url, CardAction.Navigate, WebModeUrls.Favorites[0].Icon);
+                SetCard(1, WebModeUrls.Favorites[1].Title, "محرر الدوائر الإلكترونية على EasyEDA",
+                    WebModeUrls.Favorites[1].Url, CardAction.Navigate, WebModeUrls.Favorites[1].Icon);
+                SetCard(2, "فتح على الحاسوب", "افتح الصفحة الحالية في متصفح الحاسوب عبر DesktopStreamer",
+                    string.Empty, CardAction.OpenOnPc, "desktop_windows");
+                m_SelectedSnippetIndex = -1;
+                ApplyCardHighlights();
+                return;
+            }
             SetCard(0, "Qadronix SpecterOS Docs", "Spatial window guide & ARCore anchoring controls.",
                 "https://github.com/HAY2029/Qadronix-SpecterOS", CardAction.Navigate, "chevron_right");
             SetCard(1, "Search Web", "Focus the URL bar, type a query with AirKeyboard, and press Enter.",

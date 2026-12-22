@@ -49,6 +49,8 @@ namespace CardboardXR.Demos
         public HandInteractorRig HandRig => m_HandRig;
         public DemoManager Demos => m_Demos;
         public SettingsSummoner Settings => m_Settings;
+        // The floating spatial browser window (WindowRegistry.BrowserId), shown by Web Mode.
+        public SpatialBrowserWindow Browser => m_Browser;
         // The head: where the user is and which way they look.
         public Transform Head => m_Fusion.transform;
 

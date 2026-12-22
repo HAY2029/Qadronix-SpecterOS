@@ -14,6 +14,19 @@ MonoBehaviour:
   m_EditorClassIdentifier: CardboardXR.Demos::CardboardXR.Demos.DemoCatalog
   m_LobbyScenePath: Assets/_Project/Demos/Lobby/Lobby.unity
   m_Demos:
+  - Id: web-mode
+    Title: وضع الويب
+    Description: Floating web browser with an address bar and keyboard input, quick Google and EasyEDA favorites, and open in the system browser or on the paired Windows PC.
+    Tagline: متصفح عائم مع مفضلة Google وEasyEDA
+    Icon: explore
+    Tint: {r: 0.13, g: 0.52, b: 0.47, a: 1}
+    ScenePath: Assets/_Project/Demos/WebMode/WebMode.unity
+    Requirements:
+      SixDof: 0
+      Passthrough: 0
+      Hands: 0
+      ScanSurfaces: 0
+      KeepPlacedObjects: 0
   - Id: sandbox
     Title: Cube Sandbox
     Description: Your own room, through the camera. Look at a table or the floor and tap or pinch to put a cube there, then pick cubes up with your hand and move them.
