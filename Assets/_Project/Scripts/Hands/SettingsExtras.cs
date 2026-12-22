@@ -15,6 +15,7 @@ namespace CardboardXR.Hands
         [SerializeField] M3Slider m_TransparencySlider;
         [SerializeField] TMP_Text m_TransparencyLabel;
         [SerializeField] M3Button[] m_BackgroundButtons = new M3Button[0];
+        [SerializeField] M3Button m_RoomSetupButton;
 
         public void ToggleWakeWord()
         {
@@ -69,6 +70,13 @@ namespace CardboardXR.Hands
 
         /// <summary>The Reset button beside the glass slider: back to the readable default.</summary>
         public void ResetGlass() => GlassTheme.ResetToDefault();
+
+        /// <summary>The "إعادة إعداد الغرفة" button: runs the first-run room setup again.</summary>
+        public void ResetRoomSetup()
+        {
+            if (!RoomSetup.RequestBegin())
+                Debug.LogWarning("[Room] Setup is not available");
+        }
 
         void RefreshGlass()
         {

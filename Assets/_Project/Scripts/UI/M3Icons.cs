@@ -58,6 +58,7 @@ namespace CardboardXR.UI
             ["minimize"] = 0xe931,
             ["key"] = 0xe73c,
             ["grid_view"] = 0xe9b0,
+            ["explore"] = 0xe87a,
         };
 
         // The icon's character, for a TMP text set in the icon font; empty for an unknown name.

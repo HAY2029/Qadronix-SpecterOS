@@ -139,6 +139,10 @@ namespace CardboardXR.Demos
             m_WakeListener = m_InputRoot.AddComponent<WakeWordListener>();
             m_WakeListener.Bind(m_AICommands, m_Hud, m_Dock);
             WindowDeck.NotifyVisibility(WindowRegistry.HudId, true);
+
+            // First-run room setup: scans, waits for the user to look where the screen should go and
+            // places every window there (RoomSetup in Hands). Skipped or defaulted when 6DoF is off.
+            m_InputRoot.AddComponent<RoomSetup>();
             Debug.Log("[Input] World-space air touchpad, keyboard, event hub, Specter HUD, spatial browser and dock activated");
         }
 

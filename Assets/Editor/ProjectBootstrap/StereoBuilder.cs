@@ -946,8 +946,16 @@ namespace ProjectBootstrap
                     HudBackgrounds.Labels[i], M3Button.Variant.Tonal, new Vector2(x, 0f), backgroundActions[i], null,
                     backgroundButtonWidth);
             }
+            // Room setup: runs the first-run room setup again (RoomSetup in Hands).
+            var roomRow = M3.Group("Room Row", panel,
+                new Vector2(0f, k_ToolbarItemY - k_ToolbarRowHeight / 2f - k_SliderRowHeight
+                    - k_BackgroundRowHeight - k_RoomRowGap - k_RoomRowHeight / 2f),
+                new Vector2(660f, k_RoomRowHeight));
+            var roomSetupButton = M3.Button("Room Setup", roomRow, "إعادة إعداد الغرفة", M3Button.Variant.Tonal,
+                Vector2.zero, extras.ResetRoomSetup, "explore", 360f);
             var serializedExtras = new SerializedObject(extras);
             serializedExtras.FindProperty("m_WakeWordButton").objectReferenceValue = items[6];
+            serializedExtras.FindProperty("m_RoomSetupButton").objectReferenceValue = roomSetupButton;
             serializedExtras.FindProperty("m_TransparencySlider").objectReferenceValue = glassSlider;
             serializedExtras.FindProperty("m_TransparencyLabel").objectReferenceValue = glassLabel;
             var backgroundArray = serializedExtras.FindProperty("m_BackgroundButtons");
@@ -965,7 +973,7 @@ namespace ProjectBootstrap
         static void BuildUpdateCard(RectTransform panel)
         {
             var y = k_ToolbarItemY - k_ToolbarRowHeight / 2f - k_SliderRowHeight - k_BackgroundRowHeight
-                - k_UpdateCardGap - k_UpdateCardHeight / 2f;
+                - k_RoomRowGap - k_RoomRowHeight - k_UpdateCardGap - k_UpdateCardHeight / 2f;
             var card = M3.Group("AI Update Card", panel, new Vector2(0f, y), new Vector2(576f, k_UpdateCardHeight));
             var border = M3.Surface("Update Card Border", card, Vector2.zero, new Vector2(576f, k_UpdateCardHeight),
                 M3Theme.GlassBorder, M3Theme.k_ShapePanel);
@@ -1022,14 +1030,17 @@ namespace ProjectBootstrap
         const float k_ToolbarItemWidth = 92f;
         const float k_ToolbarPadding = 12f;
         // The items' 76 dp and the padding around them form the upper row; the glass slider row and
-        // the background choices sit below, then the AI Update card at the bottom of the panel.
+        // the background choices sit below, then the room setup row, then the AI Update card at the
+        // bottom of the panel.
         const float k_ToolbarRowHeight = 76f + 2f * k_ToolbarPadding;
         const float k_SliderRowHeight = 72f;
         const float k_BackgroundRowHeight = 64f;
+        const float k_RoomRowGap = 4f;
+        const float k_RoomRowHeight = 56f;
         const float k_UpdateCardGap = 2f;
         const float k_UpdateCardHeight = 190f;
         const float k_ToolbarHeight = k_ToolbarRowHeight + k_SliderRowHeight + k_BackgroundRowHeight
-            + k_UpdateCardGap + k_UpdateCardHeight;
+            + k_RoomRowGap + k_RoomRowHeight + k_UpdateCardGap + k_UpdateCardHeight;
         // Panel middle to the upper row's middle: all rows below it push it up.
         const float k_ToolbarItemY = k_ToolbarHeight / 2f - k_ToolbarRowHeight / 2f;
 

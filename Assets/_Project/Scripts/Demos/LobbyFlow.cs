@@ -53,9 +53,25 @@ namespace CardboardXR.Demos
                     M3Fade.Hide(m_Panel.gameObject);
                 return;
             }
+            if (!RoomSetup.HasCompleted)
+            {
+                // The first-run room setup (RoomSetup) owns the scan and the opening of the library;
+                // open it once the setup finishes so the two panels never stack or scan together.
+                StartCoroutine(OpenAfterRoomSetup());
+                return;
+            }
             if (!m_Scanned && m_Core.Fusion.CurrentMode == HeadPoseFusion.Mode.SixDof)
                 StartCoroutine(ScanThenOpen());
             else
+                m_Library.Open();
+        }
+
+        IEnumerator OpenAfterRoomSetup()
+        {
+            var deadline = Time.unscaledTime + 25f;
+            while (!RoomSetup.HasCompleted && Time.unscaledTime < deadline)
+                yield return null;
+            if (m_Core != null && m_Library != null)
                 m_Library.Open();
         }
 
