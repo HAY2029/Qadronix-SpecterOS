@@ -964,6 +964,7 @@ namespace ProjectBootstrap
                 backgroundArray.GetArrayElementAtIndex(i).objectReferenceValue = backgroundButtons[i];
             serializedExtras.ApplyModifiedPropertiesWithoutUndo();
             BuildUpdateCard(panel);
+            BuildRecordingCard(panel);
             return (items, panel);
         }
 
@@ -1027,11 +1028,45 @@ namespace ProjectBootstrap
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
 
+        // Settings > Recording section: Android screen recording (ScreenRecorder: no microphone, at
+        // most two minutes) and "أرسل إلى الحاسوب" to the paired Desktop Streamer (RecordingCard).
+        static void BuildRecordingCard(RectTransform panel)
+        {
+            var y = k_ToolbarItemY - k_ToolbarRowHeight / 2f - k_SliderRowHeight - k_BackgroundRowHeight
+                - k_RoomRowGap - k_RoomRowHeight - k_UpdateCardGap - k_UpdateCardHeight
+                - k_RecordCardGap - k_RecordCardHeight / 2f;
+            var card = M3.Group("Recording Card", panel, new Vector2(0f, y), new Vector2(576f, k_RecordCardHeight));
+            var border = M3.Surface("Recording Card Border", card, Vector2.zero,
+                new Vector2(576f, k_RecordCardHeight), M3Theme.GlassBorder, M3Theme.k_ShapePanel);
+            GlassTheme.ApplyRing(border, M3Theme.k_ShapePanel);
+            GlassTheme.AddSoftShadow(border.rectTransform, M3Theme.k_ShapePanel);
+            var fill = M3.Surface("Recording Card Body", border.rectTransform, Vector2.zero,
+                new Vector2(572f, k_RecordCardHeight - 4f), M3Theme.SurfaceContainer, M3Theme.k_ShapePanel - 1f);
+            GlassTheme.Register(fill, M3Theme.SurfaceContainer);
+            var body = fill.rectTransform;
+            var status = M3.Text("Recording Status", body, "سجّل الشاشة (بدون ميكروفون، حتى دقيقتين)",
+                M3Theme.Type.BodyMedium, new Vector2(0f, 34f), new Vector2(532f, 22f), M3Theme.OnSurfaceVariant,
+                TextAlignmentOptions.Center);
+            status.textWrappingMode = TextWrappingModes.NoWrap;
+
+            var handler = card.gameObject.AddComponent<RecordingCard>();
+            var record = M3.Button("Record", body, "بدء التسجيل", M3Button.Variant.Filled,
+                new Vector2(-126f, -30f), handler.OnRecordPressed, "videocam", 300f);
+            var send = M3.Button("Send Recording", body, "أرسل إلى الحاسوب", M3Button.Variant.Tonal,
+                new Vector2(178f, -30f), handler.OnSendPressed, "upload", 190f);
+
+            var serialized = new SerializedObject(handler);
+            serialized.FindProperty("m_StatusText").objectReferenceValue = status;
+            serialized.FindProperty("m_RecordButton").objectReferenceValue = record;
+            serialized.FindProperty("m_SendButton").objectReferenceValue = send;
+            serialized.ApplyModifiedPropertiesWithoutUndo();
+        }
+
         const float k_ToolbarItemWidth = 92f;
         const float k_ToolbarPadding = 12f;
         // The items' 76 dp and the padding around them form the upper row; the glass slider row and
-        // the background choices sit below, then the room setup row, then the AI Update card at the
-        // bottom of the panel.
+        // the background choices sit below, then the room setup row, the AI Update card and the
+        // recording card at the bottom of the panel.
         const float k_ToolbarRowHeight = 76f + 2f * k_ToolbarPadding;
         const float k_SliderRowHeight = 72f;
         const float k_BackgroundRowHeight = 64f;
@@ -1039,8 +1074,11 @@ namespace ProjectBootstrap
         const float k_RoomRowHeight = 56f;
         const float k_UpdateCardGap = 2f;
         const float k_UpdateCardHeight = 190f;
+        const float k_RecordCardGap = 2f;
+        const float k_RecordCardHeight = 136f;
         const float k_ToolbarHeight = k_ToolbarRowHeight + k_SliderRowHeight + k_BackgroundRowHeight
-            + k_RoomRowGap + k_RoomRowHeight + k_UpdateCardGap + k_UpdateCardHeight;
+            + k_RoomRowGap + k_RoomRowHeight + k_UpdateCardGap + k_UpdateCardHeight
+            + k_RecordCardGap + k_RecordCardHeight;
         // Panel middle to the upper row's middle: all rows below it push it up.
         const float k_ToolbarItemY = k_ToolbarHeight / 2f - k_ToolbarRowHeight / 2f;
 

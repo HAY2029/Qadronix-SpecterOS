@@ -5,12 +5,21 @@ import socket
 import threading
 import time
 from collections import deque
+from pathlib import Path
 
 import mss
 from PIL import Image
 
 from control import WindowsMouseController, execute_control_command, generate_pairing_code, validate_pairing_line
 from protocol import MAX_FRAME_SIZE, encode_frame
+from uploads import (
+    default_recordings_dir,
+    log_unsafe_reason,
+    parse_upload_command,
+    read_exact,
+    unique_path,
+    write_atomic,
+)
 
 DEFAULT_PORT = 7890
 DEFAULT_CONTROL_PORT = 7891
@@ -26,6 +35,7 @@ SEND_TIMEOUT = 5.0  # seconds; a stalled client is treated as disconnected
 FPS_WINDOW = 0.5  # seconds between live FPS updates
 PAIRING_FAILURE_LIMIT = 5
 PAIRING_LOCKOUT_SECONDS = 60
+UPLOAD_TIMEOUT_SECONDS = 30.0  # seconds allowed for one upload's bytes to arrive
 
 
 def list_monitors():
@@ -141,6 +151,7 @@ class DesktopStreamer:
         quality=DEFAULT_QUALITY,
         scale=DEFAULT_SCALE,
         pairing_code=None,
+        recordings_dir=None,
     ):
         if not (1 <= int(port) <= 65535):
             raise ValueError("port must be 1-65535")
@@ -169,6 +180,9 @@ class DesktopStreamer:
             raise ValueError("pairing_code must contain exactly six digits")
         self._pairing_code_override = pairing_code
         self.pairing_code = None
+        # Where phone uploads (screen recordings, session.log) are saved: recordings/ beside
+        # this file by default; tests pass a temporary folder.
+        self.recordings_dir = str(Path(recordings_dir)) if recordings_dir else str(default_recordings_dir())
 
         self._lock = threading.Lock()
         self._state = "stopped"  # stopped | waiting | connected | error
@@ -396,6 +410,10 @@ class DesktopStreamer:
                                 raw, pending = pending.split(b"\n", 1)
                                 try:
                                     command = raw.decode("utf-8")
+                                    if command.startswith("UPLOAD_"):
+                                        response, pending = self._handle_upload(client, command, pending)
+                                        client.sendall((response + "\n").encode("ascii", "replace"))
+                                        continue
                                     response = execute_control_command(command, controller)
                                     if response == "OK MONITOR":
                                         self.set_monitor(controller.monitor_index)
@@ -425,6 +443,45 @@ class DesktopStreamer:
             with self._lock:
                 if self._control_server_sock is server:
                     self._control_server_sock = None
+
+    def _handle_upload(self, client, command, pending):
+        """Receive one paired upload: a screen recording (MP4) or session.log.
+
+        Returns (response_line, leftover_bytes). Never raises: every failure is
+        answered with "ERR ..." and saves nothing. Files go to self.recordings_dir;
+        a session log is saved only when log_unsafe_reason accepts it.
+        """
+        try:
+            parsed = parse_upload_command(command)
+            client.sendall(b"READY\n")
+            client.settimeout(UPLOAD_TIMEOUT_SECONDS)
+            if parsed[0] == "UPLOAD_RECORDING":
+                _, filename, size = parsed
+                data, pending = read_exact(client, size, pending)
+                target = unique_path(self.recordings_dir, filename)
+                write_atomic(target, data)
+                print("[Upload] Saved recording %s (%d bytes)" % (target.name, size), flush=True)
+                return "OK UPLOAD_RECORDING %s %d" % (target.name, size), pending
+            size = parsed[1]
+            payload, pending = read_exact(client, size, pending)
+            try:
+                text = payload.decode("utf-8")
+            except UnicodeDecodeError:
+                return "ERR log rejected: not UTF-8", pending
+            reason = log_unsafe_reason(text, self.pairing_code)
+            if reason is not None:
+                return "ERR log rejected: " + reason, pending
+            target = unique_path(self.recordings_dir, "session.log")
+            write_atomic(target, payload)
+            print("[Upload] Saved session log %s (%d bytes)" % (target.name, size), flush=True)
+            return "OK UPLOAD_LOG %s %d" % (target.name, size), pending
+        except (ValueError, OSError, socket.timeout) as exc:
+            return "ERR " + str(exc).replace("\n", " "), pending
+        finally:
+            try:
+                client.settimeout(0.5)
+            except OSError:
+                pass
 
     @staticmethod
     def _receive_control_line(client, max_length):

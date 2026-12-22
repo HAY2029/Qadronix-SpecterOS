@@ -93,3 +93,22 @@ Android app. `RemoteDesktopDemo` passes this value to `RemoteControlClient`,
 which pairs before sending commands and retries a dropped control connection
 up to five times with increasing delays. If the server is restarted, copy the
 new arguments and relaunch RemoteDesktop with the new code.
+
+## Phone recordings and session.log uploads
+
+After pairing, the same control connection accepts two upload commands:
+
+- `UPLOAD_RECORDING <filename>.mp4 <size>` - a screen recording from the phone
+  (max 512 MB, plain `.mp4` file name, no folders). The server answers `READY`,
+  reads `<size>` bytes and answers `OK UPLOAD_RECORDING <saved-name> <size>`.
+- `UPLOAD_LOG <size>` - the phone's `session.log` (max 512 KB). It is saved only
+  when it holds no API key, token, password, private key, `PAIR` line or the
+  pairing code; otherwise the server answers `ERR log rejected: <reason>` and
+  saves nothing.
+
+Files are saved in `recordings/` next to the streamer (git-ignored; a name that
+already exists gets a `-1`, `-2` ... suffix). In the app, the settings Recording
+card (Android) records the screen (video only, no microphone, at most two minutes,
+MP4 saved on the phone first) and its Send button sends the recording and, when
+it passes the same strict check, `session.log`. The app needs the PC's `host`,
+`controlPort` and `pairingCode` launch options, as for the Remote Desktop demo.

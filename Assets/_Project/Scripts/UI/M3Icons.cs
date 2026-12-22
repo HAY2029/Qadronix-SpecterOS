@@ -59,6 +59,9 @@ namespace CardboardXR.UI
             ["key"] = 0xe73c,
             ["grid_view"] = 0xe9b0,
             ["explore"] = 0xe87a,
+            ["videocam"] = 0xe04b,
+            ["fiber_manual_record"] = 0xe061,
+            ["upload"] = 0xf09b,
         };
 
         // The icon's character, for a TMP text set in the icon font; empty for an unknown name.

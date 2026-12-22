@@ -32,6 +32,7 @@ namespace CardboardXR.Demos
         GroqKeyPanel m_KeyPanel;
         WakeWordListener m_WakeListener;
         WelcomeGreeting m_Welcome;
+        ScreenRecorder m_Recorder;
 
         public static CoreServices Instance { get; private set; }
 
@@ -143,6 +144,9 @@ namespace CardboardXR.Demos
             // First-run room setup: scans, waits for the user to look where the screen should go and
             // places every window there (RoomSetup in Hands). Skipped or defaulted when 6DoF is off.
             m_InputRoot.AddComponent<RoomSetup>();
+            // Android screen recording (visual only, no microphone): the settings card starts,
+            // stops and sends it; a running recording stops when the Groq key panel opens.
+            m_Recorder = m_InputRoot.AddComponent<ScreenRecorder>();
             Debug.Log("[Input] World-space air touchpad, keyboard, event hub, Specter HUD, spatial browser and dock activated");
         }
 
@@ -196,6 +200,9 @@ namespace CardboardXR.Demos
         {
             if (visible && m_Browser != null)
                 m_Browser.SetInputFocus(false);
+            if (visible && m_Recorder != null &&
+                (m_Recorder.IsRecording || m_Recorder.RecorderState == ScreenRecorder.State.Requesting))
+                m_Recorder.StopRecording();
             RefreshKeyboardOwnership();
         }
 
