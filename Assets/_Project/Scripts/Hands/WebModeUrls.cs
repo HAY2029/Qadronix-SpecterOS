@@ -1,6 +1,6 @@
 using System;
 
-namespace CardboardXR.Demos
+namespace CardboardXR.Hands
 {
     // One quick favorite shown on the Web Mode home page: a public link, its title and a Material icon.
     public sealed class WebFavorite

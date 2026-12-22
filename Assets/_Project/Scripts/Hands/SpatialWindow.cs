@@ -1,3 +1,4 @@
+using CardboardXR.Stereo;
 using UnityEngine;
 
 namespace CardboardXR.Hands
