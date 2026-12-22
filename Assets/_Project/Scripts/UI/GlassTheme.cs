@@ -17,7 +17,8 @@ namespace CardboardXR.UI
     {
         public const float MinTransparency = 0.40f;
         public const float MaxTransparency = 0.95f;
-        public const float DefaultTransparency = 0.55f;
+        // 45% see-through: dark enough that text stays easy to read against the real world.
+        public const float DefaultTransparency = 0.45f;
         public const string PrefsKey = "CardboardXR.GlassTransparency";
         public const float BorderAlpha = 0.42f;
         public const float ShadowOpacity = 0.30f;
@@ -90,6 +91,9 @@ namespace CardboardXR.UI
             ApplyRegistered();
             Changed?.Invoke();
         }
+
+        /// <summary>Returns the glass to its readable default (the Reset button).</summary>
+        public static void ResetToDefault() => SetTransparency(DefaultTransparency);
 
         /// <summary>Registers a surface Image; it is recoloured now and whenever the slider changes. The
         /// image's RGB comes from baseColor and its alpha from the glass transparency.</summary>

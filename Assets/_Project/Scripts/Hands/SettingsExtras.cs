@@ -42,6 +42,9 @@ namespace CardboardXR.Hands
         void OnTransparencyClicked(float fraction) =>
             GlassTheme.SetTransparency(GlassTheme.TransparencyFromSlider(fraction));
 
+        /// <summary>The Reset button beside the glass slider: back to the readable default.</summary>
+        public void ResetGlass() => GlassTheme.ResetToDefault();
+
         void RefreshGlass()
         {
             if (m_TransparencyLabel != null)

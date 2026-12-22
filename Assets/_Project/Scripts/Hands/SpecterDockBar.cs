@@ -33,8 +33,8 @@ namespace CardboardXR.Hands
 
         [SerializeField] Transform m_Head;
         [SerializeField] HeadPoseFusion m_Fusion;
-        [SerializeField] Vector2 m_HeadOffset = new(0f, -0.38f);
-        [SerializeField, Min(0.35f)] float m_Distance = 0.94f;
+        [SerializeField] Vector2 m_HeadOffset = new(0f, WindowLayout.DockOffsetY);
+        [SerializeField, Min(0.35f)] float m_Distance = WindowLayout.DockDistance;
         [SerializeField] bool m_StartVisible = true;
         [SerializeField] bool m_LazyFollowHead = true;
         [Tooltip("Play a short click sound on each dock or quick menu press (rate-limited).")]

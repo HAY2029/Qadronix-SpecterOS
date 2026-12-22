@@ -42,9 +42,9 @@ namespace CardboardXR.Hands
         [SerializeField] HandTracker m_Tracker;
         [SerializeField] Transform m_Head;
         [SerializeField] GazePointer m_Gaze;
-        [Tooltip("Left of the AirKeyboard, relative to the head: x right, y up, z forward (meters).")]
-        [SerializeField] Vector2 m_HeadOffset = new(-0.33f, -0.22f);
-        [SerializeField, Min(0.25f)] float m_Distance = 0.88f;
+        [Tooltip("Below the main window, in the keyboard's place, relative to the head: x right, y up (meters).")]
+        [SerializeField] Vector2 m_HeadOffset = new(0f, WindowLayout.TouchpadOffsetY);
+        [SerializeField, Min(0.25f)] float m_Distance = WindowLayout.TouchpadDistance;
         [SerializeField, Min(0.1f)] float m_Sensitivity = 1.4f;
         [SerializeField, Min(0f)] float m_Acceleration = 0.35f;
         [SerializeField, Min(0.5f)] float m_CursorSmoothing = 24f;
@@ -505,9 +505,13 @@ namespace CardboardXR.Hands
         {
             if (m_Head == null || m_Surface == null)
                 return;
+            var flatForward = Vector3.ProjectOnPlane(m_Head.forward, Vector3.up);
+            if (flatForward.sqrMagnitude < 1e-4f)
+                flatForward = Vector3.forward;
+            var yawRotation = Quaternion.LookRotation(flatForward.normalized, Vector3.up);
             var offset = SpatialStability.ClampHeadOffset(new Vector3(m_HeadOffset.x, m_HeadOffset.y, m_Distance));
-            m_TargetPosition = m_Head.TransformPoint(offset);
-            m_TargetRotation = m_Head.rotation;
+            m_TargetPosition = m_Head.position + yawRotation * offset;
+            m_TargetRotation = yawRotation;
             if (instant || !IsFinite(m_TargetPosition))
             {
                 m_Surface.SetPositionAndRotation(m_TargetPosition, m_TargetRotation);

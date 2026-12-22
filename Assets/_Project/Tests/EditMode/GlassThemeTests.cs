@@ -94,6 +94,17 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void DefaultIsReadableAndResetRestoresIt()
+        {
+            Assert.LessOrEqual(GlassTheme.DefaultTransparency, 0.60f, "default glass is opaque enough to read text");
+            Assert.GreaterOrEqual(GlassTheme.DefaultTransparency, GlassTheme.MinTransparency);
+            GlassTheme.SetTransparency(0.95f);
+            GlassTheme.ResetToDefault();
+            Assert.AreEqual(GlassTheme.DefaultTransparency, GlassTheme.Transparency, 1e-5f);
+            Assert.AreEqual(GlassTheme.DefaultTransparency, PlayerPrefs.GetFloat(GlassTheme.PrefsKey, -1f), 1e-5f);
+        }
+
+        [Test]
         public void SetTransparencySavesClampsAndNotifies()
         {
             var calls = 0;

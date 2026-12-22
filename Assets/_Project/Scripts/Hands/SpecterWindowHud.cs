@@ -46,8 +46,8 @@ namespace CardboardXR.Hands
         [SerializeField] AICommandController m_AICommands;
         [SerializeField] WindowManipulator m_Window;
         SpatialWindow m_Spatial;
-        [SerializeField] Vector2 m_HeadOffset = new(0f, 0.16f);
-        [SerializeField, Min(0.35f)] float m_Distance = 1.05f;
+        [SerializeField] Vector2 m_HeadOffset = new(0f, WindowLayout.HudOffsetY);
+        [SerializeField, Min(0.35f)] float m_Distance = WindowLayout.HudDistance;
         [SerializeField] string m_DefaultPipelineStage = k_DefaultPipelineStage;
         [SerializeField] string m_ProcessingText = k_DefaultProcessingText;
 

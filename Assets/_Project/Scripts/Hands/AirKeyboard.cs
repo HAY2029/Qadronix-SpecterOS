@@ -25,8 +25,8 @@ namespace CardboardXR.Hands
         static readonly Color k_GlassSurface = new(0.08f, 0.09f, 0.13f, 1f);
 
         [SerializeField] Transform m_Head;
-        [SerializeField] Vector2 m_HeadOffset = new(0f, -0.34f);
-        [SerializeField, Min(0.25f)] float m_Distance = 0.88f;
+        [SerializeField] Vector2 m_HeadOffset = new(0f, WindowLayout.KeyboardOffsetY);
+        [SerializeField, Min(0.25f)] float m_Distance = WindowLayout.KeyboardDistance;
         [SerializeField, Min(1f)] float m_KeyWidth = 48f;
         [Tooltip("Play a short click sound on each key press (rate-limited).")]
         [SerializeField] bool m_ClickSound = true;

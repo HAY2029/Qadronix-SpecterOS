@@ -58,8 +58,8 @@ namespace CardboardXR.Hands
         [SerializeField] AirKeyboard m_Keyboard;
         [SerializeField] HeadPoseFusion m_Fusion;
         [SerializeField] ARAnchorManager m_AnchorManager;
-        [SerializeField] Vector2 m_HeadOffset = new(0f, 0.02f);
-        [SerializeField, Min(0.4f)] float m_Distance = 1.32f;
+        [SerializeField] Vector2 m_HeadOffset = new(0f, WindowLayout.BrowserOffsetY);
+        [SerializeField, Min(0.4f)] float m_Distance = WindowLayout.BrowserDistance;
         [SerializeField] bool m_StartVisible;
         [SerializeField] bool m_NightMode = true;
 

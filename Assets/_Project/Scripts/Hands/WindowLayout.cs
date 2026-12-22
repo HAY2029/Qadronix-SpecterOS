@@ -30,6 +30,20 @@ namespace CardboardXR.Hands
     {
         public const float MinScale = 0.5f;
         public const float MaxScale = 2.5f;
+
+        // Default poses, in meters relative to the head (y up) and metres to the canvas. The HUD sits
+        // in front of the eye, the keyboard and touchpad just under it, and the Dock's pill at the
+        // bottom; with these values no two default panels overlap (see LayoutDefaultsTests).
+        public const float HudOffsetY = 0.18f;
+        public const float HudDistance = 1.05f;
+        public const float BrowserOffsetY = 0.18f;
+        public const float BrowserDistance = 1.32f;
+        public const float KeyboardOffsetY = -0.36f;
+        public const float KeyboardDistance = 0.88f;
+        public const float TouchpadOffsetY = -0.36f;
+        public const float TouchpadDistance = 0.88f;
+        public const float DockOffsetY = -0.82f;
+        public const float DockDistance = 0.94f;
         // Windows keep this many degrees apart, so a new one never touches an old one's edge.
         public const float GapDegrees = 2f;
         public const float StepDegrees = 12f;

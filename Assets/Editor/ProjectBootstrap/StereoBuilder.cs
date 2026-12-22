@@ -847,11 +847,14 @@ namespace ProjectBootstrap
             var glassRow = M3.Group("Glass Row", panel,
                 new Vector2(0f, k_ToolbarItemY - k_ToolbarRowHeight / 2f - k_SliderRowHeight / 2f),
                 new Vector2(660f, k_SliderRowHeight));
-            M3.Icon("Glass Icon", glassRow, "palette", 22f, new Vector2(-306f, 0f), M3Theme.OnSurfaceVariant);
-            var glassLabel = M3.Text("Glass Label", glassRow, "Glass 55%", M3Theme.Type.LabelLarge,
-                new Vector2(-232f, 0f), new Vector2(120f, 32f), M3Theme.OnSurface, TextAlignmentOptions.Left);
-            var glassSlider = M3.Slider("Glass Slider", glassRow, new Vector2(60f, 0f), 420f);
+            M3.Icon("Glass Icon", glassRow, "palette", 22f, new Vector2(-296f, 0f), M3Theme.OnSurfaceVariant);
+            var glassLabel = M3.Text("Glass Label", glassRow,
+                $"Glass {Mathf.RoundToInt(GlassTheme.DefaultTransparency * 100f)}%", M3Theme.Type.LabelLarge,
+                new Vector2(-224f, 0f), new Vector2(118f, 32f), M3Theme.OnSurface, TextAlignmentOptions.Left);
+            var glassSlider = M3.Slider("Glass Slider", glassRow, new Vector2(8f, 0f), 300f);
             glassSlider.Value = GlassTheme.SliderFromTransparency(GlassTheme.Transparency);
+            M3.Button("Reset Glass", glassRow, "Reset", M3Button.Variant.Tonal, new Vector2(230f, 0f), extras.ResetGlass,
+                width: 112f);
             var serializedExtras = new SerializedObject(extras);
             serializedExtras.FindProperty("m_WakeWordButton").objectReferenceValue = items[6];
             serializedExtras.FindProperty("m_TransparencySlider").objectReferenceValue = glassSlider;
