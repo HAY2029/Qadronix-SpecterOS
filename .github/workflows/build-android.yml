@@ -1,19 +1,20 @@
 name: Build and Publish Android APK
 
 # Manual build on the branch chosen in the GitHub "Run workflow" branch picker (any branch, not
-# only main). Every run increments versionCode and signs the APK with the keystore from Actions
-# secrets. The publish input chooses the result:
-#   publish=false (default): demo APK uploaded as an artifact only. It does not publish to the
-#     releases repository and does not use RELEASES_REPO / RELEASES_TOKEN. GROQ_API_KEY is embedded
-#     when the secret is set; otherwise the user enters the key in settings.
-#   publish=true: public release. It embeds NO Groq key at all (the build rejects the key), and
-#     publishes only Qadronix-SpecterOS.apk and version.json to the separate public releases repo.
+# only main). The publish input chooses the result:
+#   publish=false (default): demo APK uploaded as an artifact only. It is signed with Unity's
+#     default debug keystore; the release keystore secrets are NOT required. It does not publish
+#     to the releases repository and does not use RELEASES_REPO / RELEASES_TOKEN. GROQ_API_KEY is
+#     embedded when the secret is set; otherwise the user enters the key in settings.
+#   publish=true: public release. It is signed with the release keystore from Actions secrets.
+#     It embeds NO Groq key at all (the build rejects the key), and publishes only
+#     Qadronix-SpecterOS.apk and version.json to the separate public releases repo.
 #
 # Required Actions secrets (Settings > Secrets and variables > Actions):
 #   UNITY_EMAIL, UNITY_PASSWORD
-#   ANDROID_KEYSTORE_BASE64   base64 of the release keystore (reuse the same one for every release)
-#   ANDROID_KEYSTORE_PASSWORD keystore and key password (PKCS12)
-#   ANDROID_KEY_ALIAS         key alias (optional; defaults to cardboardxr)
+#   ANDROID_KEYSTORE_BASE64   base64 of the release keystore (publish=true only; reuse the same one)
+#   ANDROID_KEYSTORE_PASSWORD keystore and key password, PKCS12 (publish=true only)
+#   ANDROID_KEY_ALIAS         key alias (optional; defaults to cardboardxr; publish=true only)
 #   GROQ_API_KEY              optional; used only by demo builds (publish=false)
 #   RELEASES_REPO             owner/repo of the public releases repository (publish=true only)
 #   RELEASES_TOKEN            token with contents: write on RELEASES_REPO (publish=true only; never put in the app)
@@ -59,14 +60,14 @@ jobs:
           set -eu
           test -n "$UNITY_EMAIL" || { echo "::error::Set the UNITY_EMAIL Actions secret."; exit 1; }
           test -n "$UNITY_PASSWORD" || { echo "::error::Set the UNITY_PASSWORD Actions secret."; exit 1; }
-          test -n "$KEYSTORE_BASE64" || { echo "::error::Set the ANDROID_KEYSTORE_BASE64 Actions secret (base64 of the release keystore)."; exit 1; }
-          test -n "$KEYSTORE_PASSWORD" || { echo "::error::Set the ANDROID_KEYSTORE_PASSWORD Actions secret."; exit 1; }
           if [ "${PUBLISH:-false}" = "true" ]; then
+            test -n "$KEYSTORE_BASE64" || { echo "::error::Set the ANDROID_KEYSTORE_BASE64 Actions secret (base64 of the release keystore)."; exit 1; }
+            test -n "$KEYSTORE_PASSWORD" || { echo "::error::Set the ANDROID_KEYSTORE_PASSWORD Actions secret."; exit 1; }
             test -n "$RELEASES_REPO" || { echo "::error::Set the RELEASES_REPO Actions secret (owner/repo of the public releases repository)."; exit 1; }
             test -n "$RELEASES_TOKEN" || { echo "::error::Set the RELEASES_TOKEN Actions secret (contents: write on RELEASES_REPO)."; exit 1; }
-            echo "Publish mode: public release without Groq key."
+            echo "Publish mode: public release without Groq key, signed with the release keystore."
           else
-            echo "Demo mode: APK artifact only; release repository secrets are not used."
+            echo "Demo mode: APK artifact only, signed with Unity's debug keystore; release keystore and release repository secrets are not used."
           fi
 
       - name: Activate Unity Personal seat
@@ -108,6 +109,7 @@ jobs:
           exit 1
 
       - name: Prepare signing keystore
+        if: ${{ inputs.publish }}
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
@@ -161,9 +163,11 @@ jobs:
         env:
           CARDBOARDXR_VERSION: ${{ env.VERSION_NAME }}
           CARDBOARDXR_VERSION_CODE: ${{ env.VERSION_CODE }}
-          CARDBOARDXR_KEYSTORE: ${{ env.CARDBOARDXR_KEYSTORE }}
-          CARDBOARDXR_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          CARDBOARDXR_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          # Release signing is used only for a real public publish; a demo build leaves these
+          # empty so Unity signs with its default debug keystore.
+          CARDBOARDXR_KEYSTORE: ${{ inputs.publish && env.CARDBOARDXR_KEYSTORE || '' }}
+          CARDBOARDXR_KEYSTORE_PASS: ${{ inputs.publish && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          CARDBOARDXR_KEY_ALIAS: ${{ inputs.publish && secrets.ANDROID_KEY_ALIAS || '' }}
           PUBLISH: ${{ inputs.publish }}
           CARDBOARDXR_PUBLISH: ${{ inputs.publish }}
           # Demo builds may embed the key; public publish builds never receive it.
@@ -172,7 +176,12 @@ jobs:
           QADRONIX_RELEASES_REPO: ${{ inputs.publish && secrets.RELEASES_REPO || '' }}
         run: |
           set -euo pipefail
-          test -n "$CARDBOARDXR_KEYSTORE_PASS" || { echo "::error::Keystore password secret is empty."; exit 1; }
+          if [ "${PUBLISH:-false}" = "true" ]; then
+            test -n "$CARDBOARDXR_KEYSTORE" || { echo "::error::Release keystore is missing for publish."; exit 1; }
+            test -n "$CARDBOARDXR_KEYSTORE_PASS" || { echo "::error::Keystore password secret is empty."; exit 1; }
+          else
+            echo "Demo build: signing with Unity's default debug keystore."
+          fi
           rm -f Assets/Resources/GroqBuildKey.txt Assets/Resources/GroqBuildKey.txt.meta
           mkdir -p Builds
           /opt/unity/Editor/Unity \
