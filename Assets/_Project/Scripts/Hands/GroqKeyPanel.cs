@@ -454,7 +454,7 @@ namespace CardboardXR.Hands
             if (m_HintText != null)
                 m_HintText.text = string.IsNullOrEmpty(current)
                     ? "Type the key with AirKeyboard. Enter saves, Esc closes."
-                    : "Model: " + current + "  |  Key stored in PlayerPrefs (not encrypted)";
+                    : "Model: " + current + "  |  Key stays in memory for this session; re-enter after restart.";
         }
 
         void SetStatusMessage(string message, bool isError, bool isSet = false)
