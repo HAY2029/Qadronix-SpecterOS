@@ -61,7 +61,7 @@ def get_local_ip():
 
 
 class StreamerApp:
-    def __init__(self, root, trusted_lan=True):
+    def __init__(self, root, trusted_lan=False):
         self.root = root
         self.trusted_var = tk.BooleanVar(value=bool(trusted_lan))
         self.streamer = None
@@ -739,10 +739,14 @@ class StreamerApp:
 def main(argv=None):
     parser = argparse.ArgumentParser(description="CardboardXR Desktop Streamer")
     parser.add_argument(
-        "--no-trusted-lan", dest="trusted_lan", action="store_false",
-        help="Require the six-digit pairing code on the control port (LAN Trusted Mode off)",
+        "--trusted-lan", dest="trusted_lan", action="store_true",
+        help="Disable control-port pairing (only on an isolated, trusted LAN)",
     )
-    parser.set_defaults(trusted_lan=True)
+    parser.add_argument(
+        "--no-trusted-lan", dest="trusted_lan", action="store_false",
+        help="Require the six-digit pairing code (the default)",
+    )
+    parser.set_defaults(trusted_lan=False)
     args = parser.parse_args(argv)
     root = tk.Tk()
     StreamerApp(root, trusted_lan=args.trusted_lan)
