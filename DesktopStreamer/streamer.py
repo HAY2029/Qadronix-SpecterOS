@@ -205,7 +205,8 @@ class DesktopStreamer:
         self.quality = int(quality)
         self.scale = float(scale)
         if not trusted_lan and pairing_code is not None and (
-            len(pairing_code) != 6 or not pairing_code.isascii() or not pairing_code.isdigit()
+            not isinstance(pairing_code, str) or len(pairing_code) != 6 or
+            not pairing_code.isascii() or not pairing_code.isdigit()
         ):
             raise ValueError("pairing_code must contain exactly six digits")
         self._pairing_code_override = pairing_code
