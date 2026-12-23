@@ -19,10 +19,7 @@ The default TCP ports are:
 - `7892/UDP` — LAN discovery announcements while the server runs.
 
 Allow inbound TCP ports 7890 and 7891 through Windows Defender Firewall on the
-private network profile. The PC and headset must be on the same LAN. The
-streamer binds to all network interfaces; only enable Full control on a LAN you
-trust, because any reachable client that connects to port 7891 can move and
-click the Windows desktop.
+private network profile. The PC and headset must be on the same LAN. The streamer binds to all network interfaces. The video stream on port 7890 is not encrypted or authenticated, so anyone who can reach it on the LAN may view the captured monitor. The control port (7891) requires a fresh six-digit pairing code by default; only enter it on devices you intend to trust.
 
 An administrator can add the private-profile firewall rule from PowerShell:
 
@@ -41,10 +38,7 @@ separate with a latest-frame slot, JPEG quality and resolution adapt between
 50% and 100% from the measured frame time, and `TCP_NODELAY` stays on.
 
 The window has the option "السماح بالاتصال المباشر بدون رمز (LAN Trusted Mode)",
-on by default. In this mode the control port accepts LAN clients without a
-pairing code and no code popup is shown at startup. Turn the option off to
-require the code; the QR code with the host, video port, control port and code
-is then shown while the server runs (the code is never printed to logs). A system tray icon
+off by default. The default secure mode requires a fresh six-digit pairing code; the QR code with the host, video port, control port and code is shown while the server runs (the code is never printed to logs). Turn the option on only for an isolated, trusted LAN to accept control clients without pairing. A system tray icon
 shows the connection state and IP, toggles the window and server, and copies
 the pairing details to the clipboard. While the server runs, a UDP discovery
 broadcast is sent every 2 seconds to port `7892/UDP` (without the pairing
@@ -81,19 +75,9 @@ Run `install.bat` on Windows. It creates `.venv`, installs `requirements.txt`,
 and launches the app. If startup reports that a port is in use, close the
 other application or choose different ports in the DesktopStreamer window.
 
-**LAN Trusted Mode is on by default.** The control server on `7891` accepts
-mouse commands, shortcuts, `OPEN_URL` and uploads from the local network
-without a pairing code and without a code popup at startup. Clients that still
-open with a `PAIR` line (for example `PAIR TRUSTED` or a six-digit code) get
-`OK PAIRED` and keep working.
+**LAN Trusted Mode is off by default.** The control server on `7891` requires a six-digit pairing code before accepting mouse commands, shortcuts, `OPEN_URL` or uploads. Each **Start Server** creates a fresh code. The first line on every control connection must be `PAIR 123456` followed by a newline. A missing or incorrect code is rejected and the connection is closed; five invalid codes from one IP trigger a 60-second lockout.
 
-To require the six-digit code again, clear the LAN Trusted Mode checkbox in the
-window or start the app with `--no-trusted-lan`. Each **Start Server** then
-creates a fresh code. The first line on every connection must be `PAIR 123456`
-followed by a newline. A missing or incorrect code is rejected and the
-connection is closed; five invalid codes from one IP trigger a 60-second
-lockout. The video stream on `7890` remains unchanged and is not authenticated;
-use the code flow only on a trusted private LAN.
+For compatibility on an isolated, trusted LAN only, enable the checkbox in the window or start the app with `--trusted-lan`. This disables pairing on the control port. The video stream on `7890` remains unauthenticated and unencrypted in either mode, so do not expose either port to the public internet.
 
 In the app, start the server and press **Copy adb/launch args**. In LAN Trusted
 Mode the copied arguments contain only `host`, `port` and `controlPort` (no
