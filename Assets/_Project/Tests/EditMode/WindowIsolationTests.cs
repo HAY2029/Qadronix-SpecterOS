@@ -129,6 +129,9 @@ namespace CardboardXR.Stereo.Tests
             Assert.LessOrEqual(Mathf.Abs(first.x), 0.00201f);
             Assert.LessOrEqual(Mathf.Abs(first.y), 0.00451f);
             Assert.LessOrEqual(Mathf.Abs(first.z), 0.00101f);
+            var rotation = SpatialWindow.CalculateIdleRotation(time, phase);
+            Assert.LessOrEqual(Quaternion.Angle(Quaternion.identity, rotation), 0.5f,
+                "ambient rotation must remain subtle");
         }
 
         [Test]
