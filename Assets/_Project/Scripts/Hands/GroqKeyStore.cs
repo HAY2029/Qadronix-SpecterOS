@@ -30,17 +30,16 @@ namespace CardboardXR.Hands
         }
 
         /// <summary>Resolves where the active key comes from. The key itself is never returned.</summary>
-        public static KeySource ResolveSource(string serializedKey)
+        public static KeySource ResolveSource(string ignoredSerializedKey)
         {
             MigrateLegacyKeyToMemory();
-            return ResolveSource(SafeEnvironmentValue(), s_SessionKey, serializedKey, LoadBuildKey());
+            return ResolveSource(SafeEnvironmentValue(), s_SessionKey, string.Empty, string.Empty);
         }
 
         /// <summary>Pure source resolution. The buildKey parameter is ignored for compatibility.</summary>
         public static KeySource ResolveSource(string environmentKey, string savedKey, string serializedKey, string buildKey)
         {
-            if (!string.IsNullOrWhiteSpace(environmentKey) || !string.IsNullOrWhiteSpace(savedKey) ||
-                !string.IsNullOrWhiteSpace(serializedKey))
+            if (!string.IsNullOrWhiteSpace(environmentKey) || !string.IsNullOrWhiteSpace(savedKey))
                 return KeySource.Input;
             return KeySource.None;
         }
@@ -55,10 +54,10 @@ namespace CardboardXR.Hands
         };
 
         /// <summary>Resolves the environment or session key. Returns empty when none is available.</summary>
-        public static string ResolveKey(string serializedKey)
+        public static string ResolveKey(string ignoredSerializedKey)
         {
             MigrateLegacyKeyToMemory();
-            return ResolveKey(SafeEnvironmentValue(), s_SessionKey, serializedKey, LoadBuildKey());
+            return ResolveKey(SafeEnvironmentValue(), s_SessionKey, string.Empty, string.Empty);
         }
 
         /// <summary>Pure resolution order, kept separate so EditMode tests need no PlayerPrefs or environment.</summary>
@@ -72,8 +71,7 @@ namespace CardboardXR.Hands
                 return environmentKey.Trim();
             if (!string.IsNullOrWhiteSpace(savedKey))
                 return savedKey.Trim();
-            if (!string.IsNullOrWhiteSpace(serializedKey))
-                return serializedKey.Trim();
+            // Serialized scene/Inspector keys are deliberately ignored: secrets must be entered at runtime.
             return string.Empty;
         }
 
