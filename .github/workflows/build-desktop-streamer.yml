@@ -42,12 +42,12 @@ jobs:
       - name: Build executable
         working-directory: DesktopStreamer
         run: |
-          python -m PyInstaller --noconsole --onefile --name CardboardXR-Desktop-Streamer app.py
+          python -m PyInstaller --noconsole --onefile --name Qadronix-SpecterOS-Desktop-Streamer app.py
 
       - name: Upload Windows executable
         uses: actions/upload-artifact@v4
         with:
-          name: CardboardXR-Desktop-Streamer-Windows
-          path: DesktopStreamer/dist/CardboardXR-Desktop-Streamer.exe
+          name: Qadronix-SpecterOS-Desktop-Streamer-Windows
+          path: DesktopStreamer/dist/Qadronix-SpecterOS-Desktop-Streamer.exe
           if-no-files-found: error
           retention-days: 14
