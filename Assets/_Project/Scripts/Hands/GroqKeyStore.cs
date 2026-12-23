@@ -6,10 +6,9 @@ namespace CardboardXR.Hands
     /// <summary>
     /// Resolves a user-supplied Groq API key from the environment, device settings or serialized configuration.
     /// Application build resources are deliberately never used as a key source.
-    /// SECURITY: PlayerPrefs is NOT secure storage on Android. It is a plain-text SharedPreferences XML
-    /// file inside the app's private data (and the registry on Windows desktop). Anyone with device or
-    /// backup access can read it. Use it only for a personal or development key, clear it on shared
-    /// devices, and never put a real key in the repository, the logs or the session log.
+    /// SECURITY: user keys stay in process memory only. A legacy plain-text PlayerPrefs value is
+    /// migrated to memory once and deleted; it is never written back. Users re-enter the key after restart.
+    /// Never put a real key in the repository, logs or session log.
     /// </summary>
     public static class GroqKeyStore
     {
