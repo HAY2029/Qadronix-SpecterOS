@@ -88,6 +88,13 @@ class DiscoveryAndPairingTests(unittest.TestCase):
         self.assertTrue(streamer.get_status()["trusted_lan"])
         self.assertIsNone(streamer.pairing_code)
 
+    def test_trusted_lan_ignores_pairing_code_overrides(self):
+        streamer = DesktopStreamer(
+            port=7994, control_port=7995, trusted_lan=True, pairing_code="not-a-code"
+        )
+        self.assertTrue(streamer.get_status()["trusted_lan"])
+        self.assertIsNone(streamer.pairing_code)
+
     def test_discovery_payload_has_host_and_ports_but_no_pairing_code(self):
         payload = json.loads(discovery_payload("192.168.1.20", 7890, 7891).decode("utf-8"))
         self.assertEqual(payload["service"], "qadronix-specter")
