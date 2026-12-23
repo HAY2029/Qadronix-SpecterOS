@@ -38,6 +38,14 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void ControlPairLineRequiresSixDigitCode()
+        {
+            Assert.AreEqual("PAIR 482731", RecordingUploadClient.BuildPairLine("482731"));
+            Assert.Throws<ArgumentException>(() => RecordingUploadClient.BuildPairLine(string.Empty));
+            Assert.Throws<ArgumentException>(() => RecordingUploadClient.BuildPairLine("12345"));
+        }
+
+        [Test]
         public void UploadCommandsMatchTheStreamerProtocol()
         {
             Assert.AreEqual("UPLOAD_RECORDING clip.mp4 1234", RecordingUpload.BuildRecordingCommand("clip.mp4", 1234));
@@ -97,6 +105,10 @@ namespace CardboardXR.Stereo.Tests
                 string.Empty, "missing.mp4", "clip.mp4", null);
             Assert.IsFalse(result.Success);
             Assert.IsNotEmpty(result.Message);
+            var missingCode = RecordingUploadClient.SendRecording("192.0.2.1", 7891, string.Empty,
+                "missing.mp4", "clip.mp4", null);
+            Assert.IsFalse(missingCode.Success);
+            StringAssert.Contains("رمز الاقتران", missingCode.Message);
             var wrongCode = RecordingUploadClient.SendRecording("192.0.2.1", 7891, "12345",
                 "missing.mp4", "clip.mp4", null);
             Assert.IsFalse(wrongCode.Success);
