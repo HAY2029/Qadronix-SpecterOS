@@ -596,7 +596,8 @@ class DesktopStreamer:
 
     def _close_client(self, client):
         with self._lock:
-            self._client_sock = None
+            if self._client_sock is client:
+                self._client_sock = None
         if client is not None:
             try:
                 client.close()
