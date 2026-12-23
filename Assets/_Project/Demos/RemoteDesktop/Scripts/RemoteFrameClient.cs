@@ -98,7 +98,7 @@ namespace CardboardXR.Demos.RemoteDesktop
                 stream.WriteTimeout = 5000;
                 if (!trustedLan)
                 {
-                    var request = Encoding.ASCII.GetBytes("PAIR " + pairingCode + "\\n");
+                    var request = Encoding.ASCII.GetBytes("PAIR " + pairingCode + "\n");
                     stream.Write(request, 0, request.Length);
                     stream.Flush();
                     var response = ReadLine(stream);
@@ -152,8 +152,8 @@ namespace CardboardXR.Demos.RemoteDesktop
                 var value = stream.ReadByte();
                 if (value < 0)
                     throw new EndOfStreamException("Pairing response ended unexpectedly");
-                if (value == '\\n')
-                    return line.ToString().TrimEnd('\\r');
+                if (value == '\n')
+                    return line.ToString().TrimEnd('\r');
                 line.Append((char)value);
             }
             throw new InvalidDataException("Pairing response is too long");
