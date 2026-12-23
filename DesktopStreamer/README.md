@@ -79,12 +79,13 @@ other application or choose different ports in the DesktopStreamer window.
 
 For compatibility on an isolated, trusted LAN only, enable the checkbox in the window or start the app with `--trusted-lan`. This disables pairing on the control port. The video stream on `7890` remains unauthenticated and unencrypted in either mode, so do not expose either port to the public internet.
 
-In the app, start the server and press **Copy adb/launch args**. In LAN Trusted
-Mode the copied arguments contain only `host`, `port` and `controlPort` (no
-`pairingCode`). `RemoteDesktopDemo` connects its control channel to the PC found
-on UDP `7892` (or the copied host) without a code, and retries a dropped
-control connection up to five times with increasing delays. When the code mode
-is on, pass `--es pairingCode 123456` when launching the Android app.
+In the app, start the server and press **Copy adb/launch args**. In the default
+secure mode the copied arguments include `host`, `port`, `controlPort` and the
+current `pairingCode`; pass these to the Android app so its control channel can
+pair. `RemoteDesktopDemo` connects to the PC found on UDP `7892` (or the copied
+host) and retries a dropped control connection up to five times with increasing
+delays. If LAN Trusted Mode is explicitly enabled, the copied arguments omit
+`pairingCode` and the server accepts the control connection without pairing.
 
 ## Phone recordings and session.log uploads
 
