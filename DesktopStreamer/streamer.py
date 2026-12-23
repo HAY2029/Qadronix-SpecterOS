@@ -609,7 +609,7 @@ class DesktopStreamer:
             return True
         if self._pairing_is_locked(remote_ip):
             try:
-                client.sendall(b"ERR pairing temporarily locked\\n")
+                client.sendall(b"ERR pairing temporarily locked\n")
             except OSError:
                 pass
             return False
@@ -621,14 +621,14 @@ class DesktopStreamer:
         if not validate_pairing_line(pairing_line, self.pairing_code):
             self._record_pairing_failure(remote_ip)
             try:
-                client.sendall(b"ERR pairing rejected\\n")
+                client.sendall(b"ERR pairing rejected\n")
             except OSError:
                 pass
             return False
         with self._lock:
             self._pairing_attempts.pop(remote_ip, None)
         try:
-            client.sendall(b"OK PAIRED\\n")
+            client.sendall(b"OK PAIRED\n")
             return True
         except OSError:
             return False
