@@ -318,8 +318,11 @@ class DesktopStreamer:
         """Start the server threads. Returns immediately. No-op if running."""
         if self.is_running:
             return
-        self.pairing_code = self._pairing_code_override or generate_pairing_code()
-        print("Remote control pairing code generated", flush=True)
+        self.pairing_code = None if self.trusted_lan else (
+            self._pairing_code_override or generate_pairing_code()
+        )
+        if self.pairing_code:
+            print("Remote control pairing code generated", flush=True)
         self._stop_event.clear()
         self._frame_slot = LatestFrameSlot()
         self._set_adaptive_factor(AdaptiveQuality.MAX_FACTOR)
