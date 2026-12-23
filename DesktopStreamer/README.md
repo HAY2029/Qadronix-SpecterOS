@@ -19,10 +19,7 @@ The default TCP ports are:
 - `7892/UDP` — LAN discovery announcements while the server runs.
 
 Allow inbound TCP ports 7890 and 7891 through Windows Defender Firewall on the
-private network profile. The PC and headset must be on the same LAN. The
-streamer binds to all network interfaces; only enable Full control on a LAN you
-trust, because any reachable client that connects to port 7891 can move and
-click the Windows desktop.
+private network profile. The PC and headset must be on the same LAN. The streamer binds to all network interfaces. In the default LAN Trusted Mode, both the video stream (7890) and control channel (7891) accept connections from devices on the local network without a pairing code. Traffic is not encrypted, so use a trusted private LAN and never expose the ports to the public internet.
 
 An administrator can add the private-profile firewall rule from PowerShell:
 
@@ -40,11 +37,7 @@ only, not the whole virtual desktop. The capture and network threads are
 separate with a latest-frame slot, JPEG quality and resolution adapt between
 50% and 100% from the measured frame time, and `TCP_NODELAY` stays on.
 
-The window has the option "السماح بالاتصال المباشر بدون رمز (LAN Trusted Mode)",
-on by default. In this mode the control port accepts LAN clients without a
-pairing code and no code popup is shown at startup. Turn the option off to
-require the code; the QR code with the host, video port, control port and code
-is then shown while the server runs (the code is never printed to logs). A system tray icon
+The window has the option "اتصال مباشر دون رمز على الشبكة المحلية", on by default. The QR code shows the host and ports. Turn the option off to require a fresh six-digit pairing code on both TCP channels. A system tray icon
 shows the connection state and IP, toggles the window and server, and copies
 the pairing details to the clipboard. While the server runs, a UDP discovery
 broadcast is sent every 2 seconds to port `7892/UDP` (without the pairing
@@ -81,30 +74,15 @@ Run `install.bat` on Windows. It creates `.venv`, installs `requirements.txt`,
 and launches the app. If startup reports that a port is in use, close the
 other application or choose different ports in the DesktopStreamer window.
 
-**LAN Trusted Mode is on by default.** The control server on `7891` accepts
-mouse commands, shortcuts, `OPEN_URL` and uploads from the local network
-without a pairing code and without a code popup at startup. Clients that still
-open with a `PAIR` line (for example `PAIR TRUSTED` or a six-digit code) get
-`OK PAIRED` and keep working.
+**LAN Trusted Mode is on by default.** Both TCP servers accept connections from devices on the local network without a pairing code. Disable the checkbox or start with `--no-trusted-lan` to require a six-digit code on both video and control connections.
 
-To require the six-digit code again, clear the LAN Trusted Mode checkbox in the
-window or start the app with `--no-trusted-lan`. Each **Start Server** then
-creates a fresh code. The first line on every connection must be `PAIR 123456`
-followed by a newline. A missing or incorrect code is rejected and the
-connection is closed; five invalid codes from one IP trigger a 60-second
-lockout. The video stream on `7890` remains unchanged and is not authenticated;
-use the code flow only on a trusted private LAN.
+To enable pairing, clear the checkbox in the window or start the app with `--no-trusted-lan`. The streams are not encrypted; keep the ports on a private network and do not expose them to the public internet.
 
-In the app, start the server and press **Copy adb/launch args**. In LAN Trusted
-Mode the copied arguments contain only `host`, `port` and `controlPort` (no
-`pairingCode`). `RemoteDesktopDemo` connects its control channel to the PC found
-on UDP `7892` (or the copied host) without a code, and retries a dropped
-control connection up to five times with increasing delays. When the code mode
-is on, pass `--es pairingCode 123456` when launching the Android app.
+In the app, start the server and press **Copy adb/launch args**. In the default mode the copied arguments include `host`, `port`, `controlPort` and `trustedLan 1`; pass these to the Android app for direct video and control connections. `RemoteDesktopDemo` also discovers the PC on UDP `7892` and retries dropped control connections. If you disable LAN Trusted Mode, the copied arguments include the current `pairingCode` instead.
 
 ## Phone recordings and session.log uploads
 
-The same control connection (paired, or direct in LAN Trusted Mode) accepts two upload commands:
+The same control connection (paired, or direct in explicitly enabled LAN Trusted Mode) accepts two upload commands:
 
 - `UPLOAD_RECORDING <filename>.mp4 <size>` - a screen recording from the phone
   (max 512 MB, plain `.mp4` file name, no folders). The server answers `READY`,
