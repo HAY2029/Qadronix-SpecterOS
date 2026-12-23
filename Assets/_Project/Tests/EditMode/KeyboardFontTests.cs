@@ -94,6 +94,8 @@ namespace CardboardXR.Stereo.Tests
                 Assert.AreEqual(1, shaped.Length, "one glyph per key");
                 Assert.IsTrue(codes.Contains(shaped[0]), $"Amiri lacks the shaped form of '{c}' (U+{(int)shaped[0]:X4})");
             }
+            // The thal letter is on the Arabic keyboard and Amiri has its shaped form.
+            Assert.IsTrue(AirKeyboard.ArabicKeyLetters.IndexOf('ذ') >= 0);
             // The lam-alef key maps to its ligature and that ligature is in the font.
             var lamAlef = ArabicText.Shape("لا");
             Assert.AreEqual('\uFEFB', lamAlef[0]);
@@ -135,6 +137,11 @@ namespace CardboardXR.Stereo.Tests
             Assert.AreEqual("\uFEFB", ArabicText.Shape("لا"));
             Assert.AreEqual("\uFE90\uFEFC", ArabicText.Shape("بلا"));
             Assert.AreEqual("Qadronix", ArabicText.Shape("Qadronix"));
+            // Mixed text is pre-ordered for TMP's RTL pass: the number and Latin word stay readable.
+            Assert.IsTrue(ArabicText.Shape("مرحبا 123").EndsWith(" 321"));
+            Assert.IsTrue(ArabicText.Shape("مرحبا Google").EndsWith(" elgooG"));
+            // TMP draws the lines in order (top to bottom), so explicit lines keep their order.
+            Assert.AreEqual(ArabicText.Shape("ب") + "\n" + ArabicText.Shape("ج"), ArabicText.Shape("ب\nج"));
         }
     }
 }
