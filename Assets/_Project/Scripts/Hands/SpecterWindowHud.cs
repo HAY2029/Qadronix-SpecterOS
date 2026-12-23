@@ -176,8 +176,10 @@ namespace CardboardXR.Hands
             m_PipelineStage = value;
             if (m_PipelineBadgeText != null)
             {
-                m_PipelineBadgeText.isRightToLeftText = ArabicText.ContainsArabic(value);
-                m_PipelineBadgeText.text = ArabicText.Shape(value);
+                var rtl = ArabicText.ContainsArabic(value);
+                m_PipelineBadgeText.isRightToLeftText = rtl;
+                m_PipelineBadgeText.alignment = rtl ? TextAlignmentOptions.Right : TextAlignmentOptions.Center;
+                m_PipelineBadgeText.text = rtl ? ArabicText.Shape(value) : value;
             }
             Debug.Log($"[HUD] Pipeline stage: {value}");
         }
