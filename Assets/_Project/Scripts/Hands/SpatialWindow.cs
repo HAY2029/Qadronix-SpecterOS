@@ -25,9 +25,14 @@ namespace CardboardXR.Hands
         const float k_PositionEpsilon = 0.0005f;
         const float k_RotationEpsilon = 0.05f;
         const float k_ScaleEpsilon = 0.005f;
+        const float k_IdleMotionSpeed = 0.55f;
+        const float k_IdleVerticalAmplitude = 0.0045f;
+        const float k_IdleSideAmplitude = 0.002f;
+        const float k_IdleRotationAmplitude = 0.28f;
 
         [SerializeField] string m_WindowId;
         [SerializeField] RectTransform m_Surface;
+        [SerializeField] bool m_EnableIdleMotion = true;
 
         WindowManipulator m_Manipulator;
         Transform m_Head;
@@ -38,6 +43,16 @@ namespace CardboardXR.Hands
         float m_LastScale = 1f;
         float m_NextCheck;
         bool m_Dirty;
+        bool m_IdleMotionApplied;
+        bool m_IdleMotionPaused;
+        bool m_IdleBaseValid;
+        float m_IdlePhase;
+        Vector3 m_IdleBasePosition;
+        Quaternion m_IdleBaseRotation = Quaternion.identity;
+        Vector3 m_LastIdleOffset;
+        Quaternion m_LastIdleRotation = Quaternion.identity;
+        Vector3 m_LastAppliedPosition;
+        Quaternion m_LastAppliedRotation = Quaternion.identity;
 
         public string Id => m_WindowId;
         public RectTransform Surface => m_Surface != null ? m_Surface : transform as RectTransform;
@@ -60,6 +75,7 @@ namespace CardboardXR.Hands
                 m_Manipulator = GetComponent<WindowManipulator>();
             if (m_Manipulator != null)
                 m_Manipulator.WindowId = id;
+            ResetIdleMotion();
             if (m_Registered)
                 WindowRegistry.Register(this);
         }
@@ -84,10 +100,12 @@ namespace CardboardXR.Hands
             m_Registered = true;
             m_HasBaseline = false;
             m_NextCheck = 0f;
+            ResetIdleMotion();
         }
 
         void OnDisable()
         {
+            PauseIdleMotion();
             Flush();
             WindowRegistry.Unregister(this);
             m_Registered = false;
@@ -100,6 +118,114 @@ namespace CardboardXR.Hands
         }
 
         void OnApplicationQuit() => Flush();
+
+        void LateUpdate()
+        {
+            if (!m_EnableIdleMotion || !PersistPose || m_Surface == null || !m_Surface.gameObject.activeInHierarchy ||
+                (m_Manipulator != null && (m_Manipulator.IsDragging || m_Manipulator.IsSettling)))
+            {
+                PauseIdleMotion();
+                return;
+            }
+
+            if (m_IdleMotionApplied && HasExternalPoseChange())
+            {
+                m_IdleBasePosition = m_Surface.position;
+                m_IdleBaseRotation = m_Surface.rotation;
+                m_IdleMotionApplied = false;
+                m_IdleBaseValid = true;
+            }
+            if (m_IdleMotionPaused || !m_IdleBaseValid)
+                ResumeIdleMotion();
+
+            var t = Time.unscaledTime * k_IdleMotionSpeed + m_IdlePhase;
+            var offset = new Vector3(
+                Mathf.Sin(t * 0.73f + m_IdlePhase * 0.7f) * k_IdleSideAmplitude,
+                Mathf.Sin(t * 1.11f + m_IdlePhase) * k_IdleVerticalAmplitude,
+                Mathf.Sin(t * 0.57f + m_IdlePhase * 1.3f) * k_IdleSideAmplitude * 0.5f);
+            var rotation = Quaternion.Euler(
+                Mathf.Sin(t * 0.61f + m_IdlePhase) * k_IdleRotationAmplitude * 0.55f,
+                Mathf.Sin(t * 0.83f + m_IdlePhase * 0.4f) * k_IdleRotationAmplitude,
+                Mathf.Sin(t * 0.49f + m_IdlePhase * 1.2f) * k_IdleRotationAmplitude * 0.7f);
+            var worldOffset = m_IdleBaseRotation * offset;
+            var worldRotation = m_IdleBaseRotation * rotation;
+            m_Surface.SetPositionAndRotation(m_IdleBasePosition + worldOffset, worldRotation);
+            m_LastIdleOffset = worldOffset;
+            m_LastIdleRotation = rotation;
+            m_LastAppliedPosition = m_Surface.position;
+            m_LastAppliedRotation = m_Surface.rotation;
+            m_IdleMotionApplied = true;
+        }
+
+        /// <summary>Pauses ambient movement and restores the exact user-controlled pose.</summary>
+        public void PauseIdleMotion()
+        {
+            if (m_Surface == null)
+                return;
+            if (m_IdleMotionApplied)
+            {
+                if (HasExternalPoseChange())
+                {
+                    m_IdleBasePosition = m_Surface.position;
+                    m_IdleBaseRotation = m_Surface.rotation;
+                }
+                m_Surface.SetPositionAndRotation(m_IdleBasePosition, m_IdleBaseRotation);
+            }
+            m_IdleMotionApplied = false;
+            m_IdleMotionPaused = true;
+            m_IdleBaseValid = true;
+        }
+
+        /// <summary>Resumes gentle movement from the current pose without a visible jump.</summary>
+        public void ResumeIdleMotion()
+        {
+            if (m_Surface == null)
+                return;
+            m_IdleBasePosition = m_Surface.position;
+            m_IdleBaseRotation = m_Surface.rotation;
+            m_IdleBaseValid = true;
+            m_IdleMotionPaused = false;
+            m_IdleMotionApplied = false;
+        }
+
+        void ResetIdleMotion()
+        {
+            if (m_Surface == null)
+                return;
+            m_IdlePhase = PhaseForId(m_WindowId);
+            m_IdleBasePosition = m_Surface.position;
+            m_IdleBaseRotation = m_Surface.rotation;
+            m_IdleBaseValid = true;
+            m_IdleMotionApplied = false;
+            m_IdleMotionPaused = false;
+        }
+
+        bool HasExternalPoseChange()
+        {
+            return (m_Surface.position - m_LastAppliedPosition).sqrMagnitude > 0.00000025f ||
+                   Quaternion.Angle(m_Surface.rotation, m_LastAppliedRotation) > 0.03f;
+        }
+
+        static float PhaseForId(string id)
+        {
+            unchecked
+            {
+                var hash = 17;
+                if (!string.IsNullOrEmpty(id))
+                    for (var i = 0; i < id.Length; i++)
+                        hash = hash * 31 + id[i];
+                return (hash & 0x7fffffff) * (Mathf.PI * 2f / int.MaxValue);
+            }
+        }
+
+        public static Vector3 CalculateIdleOffset(float time, float phase)
+        {
+            var t = time * k_IdleMotionSpeed + phase;
+            return new Vector3(
+                Mathf.Sin(t * 0.73f + phase * 0.7f) * k_IdleSideAmplitude,
+                Mathf.Sin(t * 1.11f + phase) * k_IdleVerticalAmplitude,
+                Mathf.Sin(t * 0.57f + phase * 1.3f) * k_IdleSideAmplitude * 0.5f);
+        }
 
         void Update()
         {
@@ -130,9 +256,11 @@ namespace CardboardXR.Hands
             var scale = WindowLayout.ClampScale(PlayerPrefs.GetFloat(prefix + k_Scale, 1f));
             var position = WindowLayout.WorldPosition(m_Head.position, m_Head.rotation, offset);
             var worldRotation = WindowLayout.WorldRotation(m_Head.rotation, rotation);
+            PauseIdleMotion();
             m_Surface.SetPositionAndRotation(position, worldRotation);
             if (m_Manipulator != null)
                 m_Manipulator.SetScaleFactor(scale);
+            ResumeIdleMotion();
             CaptureBaseline();
             return true;
         }
@@ -181,7 +309,9 @@ namespace CardboardXR.Hands
         WindowPose CurrentPose()
         {
             var scale = m_Manipulator != null ? m_Manipulator.ScaleFactor : 1f;
-            return WindowLayout.ToPose(m_Head.position, m_Head.rotation, m_Surface.position, m_Surface.rotation, scale);
+            var position = m_IdleMotionApplied ? m_IdleBasePosition : m_Surface.position;
+            var rotation = m_IdleMotionApplied ? m_IdleBaseRotation : m_Surface.rotation;
+            return WindowLayout.ToPose(m_Head.position, m_Head.rotation, position, rotation, scale);
         }
 
         void SaveIfChanged()
