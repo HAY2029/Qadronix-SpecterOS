@@ -174,7 +174,7 @@ namespace CardboardXR.Demos
                 m_AppsButton.Selected = show;
             if (show)
             {
-                m_Tagline.text = k_Prompt;
+                SetTagline(k_Prompt);
                 MarkRunning();
             }
         }
@@ -294,8 +294,16 @@ namespace CardboardXR.Demos
             if (m_Next != null)
                 m_Next.Interactable = m_Page < m_Pages - 1;
             // A tile on the page just left may have been the one looked at.
-            if (m_Tagline != null)
-                m_Tagline.text = k_Prompt;
+            SetTagline(k_Prompt);
+        }
+
+        void SetTagline(string value)
+        {
+            if (m_Tagline == null)
+                return;
+            var shown = value ?? string.Empty;
+            m_Tagline.isRightToLeftText = ArabicText.ContainsArabic(shown);
+            m_Tagline.text = ArabicText.Shape(shown);
         }
 
         // One app: one Material icon on a colored circle with the app name under it, the whole cell
