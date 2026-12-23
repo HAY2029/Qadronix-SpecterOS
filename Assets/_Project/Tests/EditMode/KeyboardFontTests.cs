@@ -133,7 +133,13 @@ namespace CardboardXR.Stereo.Tests
             Assert.AreEqual("\uFE8F", ArabicText.Shape("ب"));
             Assert.AreEqual("\uFE91\uFE90", ArabicText.Shape("بب"));
             Assert.AreEqual("\uFE91\uFE92\uFE90", ArabicText.Shape("ببب"));
+            Assert.AreEqual("\uFB56", ArabicText.Shape("پ"));
+            Assert.AreEqual("\uFB58\uFB57", ArabicText.Shape("پپ"),
+                "Persian peh must use its initial, then final presentation form");
             Assert.AreEqual("\uFE8D", ArabicText.Shape("ا"));
+            Assert.AreEqual("\uFEA9", ArabicText.Shape("د"));
+            Assert.AreEqual("\uFE8D\uFE8F", ArabicText.Shape("اب"),
+                "right-joining alef must not connect forward to beh");
             Assert.AreEqual("\uFEFB", ArabicText.Shape("لا"));
             Assert.AreEqual("\uFE91\uFEFC", ArabicText.Shape("بلا"));
             Assert.AreEqual("\uFEF7", ArabicText.Shape("لأ"), "hamza-above alef needs its own ligature");
