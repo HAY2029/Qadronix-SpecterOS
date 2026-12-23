@@ -44,6 +44,29 @@ PAIRING_LOCKOUT_SECONDS = 60
 UPLOAD_TIMEOUT_SECONDS = 30.0  # seconds allowed for one upload's bytes to arrive
 
 
+def build_client_launch_args(host, port, control_port, trusted_lan=True, pairing_code=None):
+    """Build explicit Android launch options for direct or paired LAN connections."""
+    host = str(host or "").strip()
+    if not host or any(character.isspace() for character in host):
+        raise ValueError("host must be a non-empty address without whitespace")
+    try:
+        port = int(port)
+        control_port = int(control_port)
+    except (TypeError, ValueError):
+        raise ValueError("ports must be integers")
+    if not (1 <= port <= 65535) or not (1 <= control_port <= 65535) or port == control_port:
+        raise ValueError("video and control ports must be valid and different")
+    args = "--es host %s --ei port %d --ei controlPort %d --ei trustedLan %d" % (
+        host, port, control_port, 1 if trusted_lan else 0
+    )
+    if not trusted_lan:
+        code = str(pairing_code or "")
+        if len(code) != 6 or not code.isdigit():
+            raise ValueError("secure mode requires a six-digit pairing code")
+        args += " --es pairingCode %s" % code
+    return args
+
+
 def list_monitors():
     """Return a list of connected monitors: [{index, label, width, height}].
 
