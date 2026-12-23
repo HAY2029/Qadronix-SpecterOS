@@ -221,8 +221,10 @@ namespace CardboardXR.Demos.RemoteDesktop
         {
             if (text == null)
                 return;
-            text.isRightToLeftText = ArabicText.ContainsArabic(value);
-            text.text = ArabicText.Shape(value);
+            var rtl = ArabicText.ContainsArabic(value);
+            text.isRightToLeftText = rtl;
+            text.alignment = rtl ? TextAlignmentOptions.Right : TextAlignmentOptions.Center;
+            text.text = rtl ? ArabicText.Shape(value) : value;
         }
 
         void UpdateGuide()
