@@ -207,10 +207,17 @@ namespace CardboardXR.Hands
                 return;
             // Remove the last ambient offset before adopting a drag/recenter pose as the new base.
             // This prevents the tiny idle animation from accumulating into the user's saved position.
-            var baseRotation = m_Surface.rotation * Quaternion.Inverse(m_LastIdleRotation);
-            m_IdleBasePosition = m_Surface.position - baseRotation * m_LastIdleOffset;
-            m_IdleBaseRotation = baseRotation;
+            RecoverIdleBasePose(m_Surface.position, m_Surface.rotation, m_LastIdleOffset, m_LastIdleRotation,
+                out m_IdleBasePosition, out m_IdleBaseRotation);
             m_IdleBaseValid = true;
+        }
+
+        /// <summary>Removes the last ambient offset from a changed world pose before adopting it as the user's base pose.</summary>
+        public static void RecoverIdleBasePose(Vector3 currentPosition, Quaternion currentRotation,
+            Vector3 lastLocalOffset, Quaternion lastLocalRotation, out Vector3 basePosition, out Quaternion baseRotation)
+        {
+            baseRotation = currentRotation * Quaternion.Inverse(lastLocalRotation);
+            basePosition = currentPosition - baseRotation * lastLocalOffset;
         }
 
         bool HasExternalPoseChange()
