@@ -256,7 +256,7 @@ namespace CardboardXR.Hands
 
         public bool TryBeginPinch(GameObject gazeTarget, PinchSource source)
         {
-            if (source != PinchSource.Hand || m_Surface == null || m_Tracker == null || !m_Tracker.IsTracking ||
+            if (!m_IsVisible || source != PinchSource.Hand || m_Surface == null || m_Tracker == null || !m_Tracker.IsTracking ||
                 gazeTarget == null || (gazeTarget.transform != m_Surface && !gazeTarget.transform.IsChildOf(m_Surface)))
                 return false;
             var local = LocalPoint();
@@ -453,8 +453,16 @@ namespace CardboardXR.Hands
             m_RayOverridden = true;
         }
 
+        void OnEnable()
+        {
+            PinchRouter.Register(this);
+        }
+
         void OnDisable()
         {
+            if (m_Pinching)
+                CancelPinch();
+            PinchRouter.Unregister(this);
             ReleaseMouseButton();
         }
 
