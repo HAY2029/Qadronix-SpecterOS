@@ -11,7 +11,7 @@ namespace CardboardXR.Stereo.Tests
         {
             Assert.AreEqual("env", GroqKeyStore.ResolveKey("env", "saved", "serialized", "build"));
             Assert.AreEqual("saved", GroqKeyStore.ResolveKey("", "saved", "serialized", "build"));
-            Assert.AreEqual("serialized", GroqKeyStore.ResolveKey("", "", "serialized", "build"));
+            Assert.AreEqual(string.Empty, GroqKeyStore.ResolveKey("", "", "serialized", "build"));
             Assert.AreEqual(string.Empty, GroqKeyStore.ResolveKey("", "", "", "build"));
             Assert.AreEqual(string.Empty, GroqKeyStore.ResolveKey("", "", "", ""));
             Assert.AreEqual(string.Empty, GroqKeyStore.ResolveKey(null, null, null, null));
@@ -24,7 +24,7 @@ namespace CardboardXR.Stereo.Tests
                 GroqKeyStore.ResolveSource("env", "", "", "build"));
             Assert.AreEqual(GroqKeyStore.KeySource.Input,
                 GroqKeyStore.ResolveSource("", "saved", "", "build"));
-            Assert.AreEqual(GroqKeyStore.KeySource.Input,
+            Assert.AreEqual(GroqKeyStore.KeySource.None,
                 GroqKeyStore.ResolveSource("", "", "serialized", "build"));
             Assert.AreEqual(GroqKeyStore.KeySource.None,
                 GroqKeyStore.ResolveSource("", "", "", "build"));
@@ -75,6 +75,37 @@ namespace CardboardXR.Stereo.Tests
                 {
                     PlayerPrefs.SetString(GroqKeyStore.PrefsKey, previousKey);
                     GroqKeyStore.Save(previousKey);
+                }
+                if (previousVerified != 0)
+                    PlayerPrefs.SetInt(GroqKeyStore.VerifiedPrefsKey, previousVerified);
+                else
+                    PlayerPrefs.DeleteKey(GroqKeyStore.VerifiedPrefsKey);
+                PlayerPrefs.Save();
+            }
+        }
+
+        [Test]
+        public void LegacyPlaintextKeyIsMigratedToMemoryAndDeleted()
+        {
+            var previousKey = PlayerPrefs.GetString(GroqKeyStore.PrefsKey, string.Empty);
+            var previousVerified = PlayerPrefs.GetInt(GroqKeyStore.VerifiedPrefsKey, 0);
+            try
+            {
+                GroqKeyStore.Clear();
+                PlayerPrefs.SetString(GroqKeyStore.PrefsKey, "gsk_legacy_test");
+                PlayerPrefs.Save();
+                Assert.AreEqual("gsk_legacy_test", GroqKeyStore.ResolveKey(string.Empty));
+                Assert.IsFalse(PlayerPrefs.HasKey(GroqKeyStore.PrefsKey),
+                    "legacy plaintext must be deleted after migration");
+                Assert.IsTrue(GroqKeyStore.HasStoredKey);
+            }
+            finally
+            {
+                GroqKeyStore.Clear();
+                if (!string.IsNullOrEmpty(previousKey))
+                {
+                    PlayerPrefs.SetString(GroqKeyStore.PrefsKey, previousKey);
+                    PlayerPrefs.Save();
                 }
                 if (previousVerified != 0)
                     PlayerPrefs.SetInt(GroqKeyStore.VerifiedPrefsKey, previousVerified);
