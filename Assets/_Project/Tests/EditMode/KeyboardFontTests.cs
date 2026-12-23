@@ -141,6 +141,8 @@ namespace CardboardXR.Stereo.Tests
             Assert.AreEqual("\uFEF5", ArabicText.Shape("لآ"), "madda alef needs its own ligature");
             Assert.AreEqual("\uFEF7\u064E", ArabicText.Shape("لَأ"),
                 "harakat between lam and alef must survive ligature formation");
+            Assert.AreEqual("\uFEF7\u0651\u064E", ArabicText.Shape("لَّأ"),
+                "multiple harakat must keep their original order");
             Assert.AreEqual("\uFE91\uFEF8", ArabicText.Shape("بلأ"),
                 "a preceding joining letter must select the final hamza-above ligature");
             Assert.AreEqual("Qadronix", ArabicText.Shape("Qadronix"));
