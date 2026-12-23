@@ -19,7 +19,7 @@ The default TCP ports are:
 - `7892/UDP` — LAN discovery announcements while the server runs.
 
 Allow inbound TCP ports 7890 and 7891 through Windows Defender Firewall on the
-private network profile. The PC and headset must be on the same LAN. The streamer binds to all network interfaces. The video stream on port 7890 is not encrypted or authenticated, so anyone who can reach it on the LAN may view the captured monitor. The control port (7891) requires a fresh six-digit pairing code by default; only enter it on devices you intend to trust.
+private network profile. The PC and headset must be on the same LAN. The streamer binds to all network interfaces. In the default mode, both the video stream (7890) and control channel (7891) require the current six-digit pairing code. Traffic is not encrypted, so use a trusted private LAN and never expose the ports to the public internet.
 
 An administrator can add the private-profile firewall rule from PowerShell:
 
@@ -77,15 +77,15 @@ other application or choose different ports in the DesktopStreamer window.
 
 **LAN Trusted Mode is off by default.** The control server on `7891` requires a six-digit pairing code before accepting mouse commands, shortcuts, `OPEN_URL` or uploads. Each **Start Server** creates a fresh code. The first line on every control connection must be `PAIR 123456` followed by a newline. A missing or incorrect code is rejected and the connection is closed; five invalid codes from one IP trigger a 60-second lockout.
 
-For compatibility on an isolated, trusted LAN only, enable the checkbox in the window or start the app with `--trusted-lan`. This disables pairing on the control port. The video stream on `7890` remains unauthenticated and unencrypted in either mode, so do not expose either port to the public internet.
+For compatibility on an isolated, trusted LAN only, enable the checkbox in the window or start the app with `--trusted-lan`. This disables pairing on both TCP ports. Both streams remain unencrypted, so use this option only on an isolated, trusted LAN and never expose the ports to the public internet.
 
 In the app, start the server and press **Copy adb/launch args**. In the default
 secure mode the copied arguments include `host`, `port`, `controlPort` and the
-current `pairingCode`; pass these to the Android app so its control channel can
-pair. `RemoteDesktopDemo` connects to the PC found on UDP `7892` (or the copied
-host) and retries a dropped control connection up to five times with increasing
-delays. If LAN Trusted Mode is explicitly enabled, the copied arguments omit
-`pairingCode` and the server accepts the control connection without pairing.
+current `pairingCode`; pass these to the Android app so both video and control
+channels can pair. `RemoteDesktopDemo` also discovers the PC on UDP `7892` and
+retries dropped control connections. If LAN Trusted Mode is explicitly enabled,
+the copied arguments instead include `trustedLan 1`; both TCP channels then
+connect without pairing.
 
 ## Phone recordings and session.log uploads
 
