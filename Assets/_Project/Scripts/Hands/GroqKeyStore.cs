@@ -18,7 +18,7 @@ namespace CardboardXR.Hands
         public const string EnvironmentVariable = "GROQ_API_KEY";
         /// <summary>Build-time flag: true/1/yes means a public publish build, which must never embed the key.</summary>
         public const string PublishEnvironmentVariable = "CARDBOARDXR_PUBLISH";
-        /// <summary>Resources asset name the build writes the key into; see StereoBuilder.InjectBuildKey.</summary>
+        /// <summary>Legacy resource filename removed from build workspaces; no key is loaded from it.</summary>
         public const string BuildKeyResource = "GroqBuildKey";
 
         /// <summary>Where the active key comes from, for the settings status line only.</summary>
@@ -58,7 +58,7 @@ namespace CardboardXR.Hands
         public static string ResolveKey(string environmentKey, string savedKey, string serializedKey) =>
             ResolveKey(environmentKey, savedKey, serializedKey, string.Empty);
 
-        /// <summary>Pure resolution order with the build-time key as the last fallback.</summary>
+        /// <summary>Pure resolution order; the legacy buildKey argument is ignored.</summary>
         public static string ResolveKey(string environmentKey, string savedKey, string serializedKey, string buildKey)
         {
             if (!string.IsNullOrWhiteSpace(environmentKey))
