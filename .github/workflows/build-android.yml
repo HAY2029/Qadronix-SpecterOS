@@ -19,6 +19,14 @@ name: Build and Publish Android APK
 #   RELEASES_TOKEN            token with contents: write on RELEASES_REPO (publish=true only; never put in the app)
 
 on:
+  push:
+    branches: ["feat/spatial-motion-arabic-polish"]
+    paths:
+      - "Assets/**"
+      - "Packages/**"
+      - "ProjectSettings/**"
+      - "Tools/**"
+      - ".github/workflows/build-android.yml"
   pull_request:
     branches: [main]
     paths:
