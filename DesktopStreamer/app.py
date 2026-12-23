@@ -61,7 +61,7 @@ def get_local_ip():
 
 
 class StreamerApp:
-    def __init__(self, root, trusted_lan=False):
+    def __init__(self, root, trusted_lan=True):
         self.root = root
         self.trusted_var = tk.BooleanVar(value=bool(trusted_lan))
         self.streamer = None
@@ -211,7 +211,7 @@ class StreamerApp:
         self.root.option_add("*TCombobox*Listbox.font", ("Segoe UI", 10))
 
     def _build_ui(self):
-        self.root.title("CardboardXR Desktop Streamer")
+        self.root.title("Qadronix SpecterOS — Desktop Streamer")
         self.root.geometry("640x900")
         self.root.minsize(600, 800)
 
@@ -220,11 +220,11 @@ class StreamerApp:
 
         # Header
         ttk.Label(
-            outer, text="CardboardXR Desktop Streamer", style="Title.TLabel"
+            outer, text="Qadronix SpecterOS — Desktop Streamer", style="Title.TLabel"
         ).pack(anchor="w")
         ttk.Label(
             outer,
-            text="Streams this PC's screen to the CardboardXR VR client over TCP",
+            text="Streams this PC's screen to the Qadronix SpecterOS client over TCP",
             style="TLabel", foreground=MUTED,
         ).pack(anchor="w", pady=(2, 12))
 
@@ -338,7 +338,7 @@ class StreamerApp:
         ).grid(row=5, column=2, sticky="w", padx=(8, 0), pady=6)
         self.trusted_check = ttk.Checkbutton(
             settings,
-            text="السماح بالاتصال المباشر بدون رمز (LAN Trusted Mode)",
+            text="اتصال مباشر دون رمز على الشبكة المحلية (مفعّل افتراضياً)",
             variable=self.trusted_var,
         )
         self.trusted_check.grid(row=6, column=0, columnspan=3, sticky="w", pady=(8, 0))
@@ -748,9 +748,9 @@ def main(argv=None):
     )
     parser.add_argument(
         "--no-trusted-lan", dest="trusted_lan", action="store_false",
-        help="Require the six-digit code for video and control (the default)",
+        help="Require the six-digit code for video and control",
     )
-    parser.set_defaults(trusted_lan=False)
+    parser.set_defaults(trusted_lan=True)
     args = parser.parse_args(argv)
     root = tk.Tk()
     StreamerApp(root, trusted_lan=args.trusted_lan)
