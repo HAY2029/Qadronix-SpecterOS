@@ -127,6 +127,34 @@ class LoopbackStreamTests(unittest.TestCase):
             self.assertEqual(recv_control_line(client), b"ERR pairing rejected")
         self.assertNotEqual(self.streamer.state, "connected")
 
+    def test_trusted_lan_video_stream_skips_pairing(self):
+        port = free_port()
+        control_port = free_port()
+        while control_port == port:
+            control_port = free_port()
+        trusted = DesktopStreamer(
+            port=port, control_port=control_port, monitor_index=1,
+            target_fps=10, quality=30, scale=0.5, trusted_lan=True,
+        )
+        client = None
+        try:
+            trusted.start()
+            deadline = time.time() + 10
+            while time.time() < deadline:
+                try:
+                    client = socket.create_connection(("127.0.0.1", port), timeout=5)
+                    break
+                except OSError:
+                    time.sleep(0.1)
+            self.assertIsNotNone(client, "could not connect to trusted video server")
+            client.settimeout(10)
+            _, payload = recv_frame(client)
+            self.assertEqual(payload[:2], b"\\xff\\xd8")
+        finally:
+            if client is not None:
+                client.close()
+            trusted.stop()
+
     def test_two_real_frames_and_reconnect(self):
         self.streamer.start()
         # Wait until the server is listening.
