@@ -61,7 +61,7 @@ def build_client_launch_args(host, port, control_port, trusted_lan=True, pairing
     )
     if not trusted_lan:
         code = str(pairing_code or "")
-        if len(code) != 6 or not code.isdigit():
+        if len(code) != 6 or not code.isascii() or not code.isdigit():
             raise ValueError("secure mode requires a six-digit pairing code")
         args += " --es pairingCode %s" % code
     return args
