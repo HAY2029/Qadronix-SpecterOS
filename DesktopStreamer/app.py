@@ -610,7 +610,7 @@ class StreamerApp:
             pystray.MenuItem(lambda item: self._tray_server_label, on_toggle),
             pystray.MenuItem(lambda item: self._tray_status, None, enabled=False),
             pystray.MenuItem(lambda item: self._tray_ip, None, enabled=False),
-            pystray.MenuItem("Copy pairing details", on_copy),
+            pystray.MenuItem("Copy connection details", on_copy),
             pystray.MenuItem("Quit", on_quit),
         )
         self._tray_icon = pystray.Icon(
