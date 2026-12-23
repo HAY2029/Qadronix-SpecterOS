@@ -130,7 +130,7 @@ namespace CardboardXR.Hands
             var host = LaunchOptions.GetString("host", string.Empty);
             var port = LaunchOptions.GetInt("controlPort", RecordingUploadClient.DefaultControlPort);
             var pairingCode = LaunchOptions.GetString("pairingCode", string.Empty);
-            var trustedLan = LaunchOptions.GetInt("trustedLan", 1) == 1;
+            var trustedLan = LaunchOptions.GetInt("trustedLan", string.IsNullOrEmpty(pairingCode) ? 1 : 0) == 1;
             if (!trustedLan && !RecordingUpload.IsValidPairingCode(pairingCode))
             {
                 ShowMessage("أدخل رمز الاقتران المكوّن من 6 أرقام في خيارات تشغيل التطبيق أولاً");
