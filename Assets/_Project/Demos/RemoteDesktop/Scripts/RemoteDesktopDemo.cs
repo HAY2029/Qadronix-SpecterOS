@@ -65,7 +65,7 @@ namespace CardboardXR.Demos.RemoteDesktop
             var port = LaunchOptions.GetInt("port", k_DefaultPort);
             var controlPort = LaunchOptions.GetInt("controlPort", k_DefaultControlPort);
             var pairingCode = LaunchOptions.GetString("pairingCode", "");
-            m_TrustedLan = LaunchOptions.GetInt("trustedLan", 1) == 1;
+            m_TrustedLan = LaunchOptions.GetInt("trustedLan", string.IsNullOrEmpty(pairingCode) ? 1 : 0) == 1;
             if (port < 1 || port > 65535)
             {
                 m_StatusOverride = $"Invalid port {port}";
@@ -271,7 +271,7 @@ namespace CardboardXR.Demos.RemoteDesktop
                 return;
             m_StatusOverride = null;
             var pairingCode = LaunchOptions.GetString("pairingCode", "");
-            m_TrustedLan = LaunchOptions.GetInt("trustedLan", 0) == 1;
+            m_TrustedLan = LaunchOptions.GetInt("trustedLan", string.IsNullOrEmpty(pairingCode) ? 1 : 0) == 1;
             m_Client.Connect(m_Found.Host, m_Found.Port, pairingCode, m_TrustedLan);
             m_ControlClient.Connect(m_Found.Host, m_Found.ControlPort, pairingCode, m_TrustedLan);
             SetStatus(m_Client.Status);
