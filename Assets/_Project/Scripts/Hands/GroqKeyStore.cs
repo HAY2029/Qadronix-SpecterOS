@@ -4,9 +4,8 @@ using UnityEngine;
 namespace CardboardXR.Hands
 {
     /// <summary>
-    /// Finds and stores the Groq API key. The order is: the GROQ_API_KEY environment variable, then the
-    /// key saved on the device, then the serialized field on AICommandController, then the key a build
-    /// wrote into Resources/GroqBuildKey.txt (when GROQ_API_KEY was set during the build).
+    /// Resolves a user-supplied Groq API key from the environment, device settings or serialized configuration.
+    /// Application build resources are deliberately never used as a key source.
     /// SECURITY: PlayerPrefs is NOT secure storage on Android. It is a plain-text SharedPreferences XML
     /// file inside the app's private data (and the registry on Windows desktop). Anyone with device or
     /// backup access can read it. Use it only for a personal or development key, clear it on shared
@@ -26,7 +25,6 @@ namespace CardboardXR.Hands
         public enum KeySource
         {
             None,
-            Build,
             Input,
         }
 
@@ -34,7 +32,7 @@ namespace CardboardXR.Hands
         public static KeySource ResolveSource(string serializedKey) =>
             ResolveSource(SafeEnvironmentValue(), PlayerPrefs.GetString(PrefsKey, string.Empty), serializedKey, LoadBuildKey());
 
-        /// <summary>Pure source resolution in the same order as ResolveKey.</summary>
+        /// <summary>Pure source resolution. The buildKey parameter is ignored for compatibility.</summary>
         public static KeySource ResolveSource(string environmentKey, string savedKey, string serializedKey, string buildKey)
         {
             if (!string.IsNullOrWhiteSpace(environmentKey) || !string.IsNullOrWhiteSpace(savedKey) ||
@@ -43,12 +41,11 @@ namespace CardboardXR.Hands
             return KeySource.None;
         }
 
-        /// <summary>The status shown in settings: set from the build, set from input, or not set.</summary>
+        /// <summary>The status shown in settings: set from user input, or not set.</summary>
         public static string StatusText(string serializedKey) => StatusText(ResolveSource(serializedKey));
 
         public static string StatusText(KeySource source) => source switch
         {
-            KeySource.Build => "المفتاح مضبوط (من البناء)",
             KeySource.Input => "المفتاح مضبوط (من الإدخال)",
             _ => "غير مضبوط",
         };
@@ -73,7 +70,7 @@ namespace CardboardXR.Hands
             return string.Empty;
         }
 
-        // The key written into Resources at build time is readable by anyone who unpacks the APK.
+        // Retained as an empty compatibility method for older callers; never loads build resources.
         static string LoadBuildKey()
         {
             // Never read a secret from Resources: assets in APK/IPA packages are extractable.
