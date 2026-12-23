@@ -10,6 +10,7 @@ namespace CardboardXR.Demos.RemoteDesktop
     /// <summary>Sends mouse commands on a worker thread over the separate control TCP port.</summary>
     public sealed class RemoteControlClient : IDisposable
     {
+        public const string TrustedPairLine = "PAIR TRUSTED";
         readonly object m_Lock = new();
         readonly Queue<string> m_Commands = new();
         TcpClient m_Client;
@@ -29,7 +30,7 @@ namespace CardboardXR.Demos.RemoteDesktop
         }
 
         // Fail closed: never downgrade an absent or malformed pairing code to trusted mode.
-        public void Connect(string host, int port, string pairingCode)
+        public void Connect(string host, int port, string pairingCode, bool trustedLan)
         {
             Stop();
             if (string.IsNullOrWhiteSpace(host) || port < 1 || port > 65535)
@@ -37,12 +38,12 @@ namespace CardboardXR.Demos.RemoteDesktop
                 lock (m_Lock) m_Status = "Invalid PC address";
                 return;
             }
-            if (!IsValidPairingCode(pairingCode))
+            if (!trustedLan && !IsValidPairingCode(pairingCode))
             {
                 lock (m_Lock) m_Status = "Pairing code required — copy the launch arguments from DesktopStreamer";
                 return;
             }
-            var pairLine = "PAIR " + pairingCode;
+            var pairLine = trustedLan ? TrustedPairLine : "PAIR " + pairingCode;
             lock (m_Lock)
             {
                 m_Commands.Clear();
