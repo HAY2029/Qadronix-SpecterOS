@@ -6,6 +6,8 @@ using CardboardXR.Stereo;
 using CardboardXR.UI;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace CardboardXR.Hands
@@ -40,6 +42,7 @@ namespace CardboardXR.Hands
         bool m_IsVisible;
         bool m_Subscribed;
         bool m_Testing;
+        Keyboard m_HardwareKeyboard;
         float m_LastSubmitTime = float.NegativeInfinity;
 
         public bool IsVisible => m_IsVisible;
@@ -87,6 +90,8 @@ namespace CardboardXR.Hands
 
         void OnDestroy()
         {
+            if (m_HardwareKeyboard != null)
+                m_HardwareKeyboard.onTextInput -= HandleHardwareTextInput;
             WindowDeck.Unregister(WindowRegistry.KeyPanelId);
         }
 
@@ -96,11 +101,59 @@ namespace CardboardXR.Hands
         {
             ResolveReferences();
             Subscribe();
+            SyncHardwareKeyboard();
         }
 
         void OnDisable()
         {
             Unsubscribe();
+        }
+
+        void Update()
+        {
+            PollHardwareKeyboard();
+        }
+
+        // Physical keyboard (Bluetooth, USB, or the Editor) types into the same key field as the
+        // air keyboard. Skip while the TMP field itself has EventSystem selection.
+        void SyncHardwareKeyboard()
+        {
+            var current = Keyboard.current;
+            if (ReferenceEquals(current, m_HardwareKeyboard))
+                return;
+            if (m_HardwareKeyboard != null)
+                m_HardwareKeyboard.onTextInput -= HandleHardwareTextInput;
+            m_HardwareKeyboard = current;
+            if (m_HardwareKeyboard != null)
+                m_HardwareKeyboard.onTextInput += HandleHardwareTextInput;
+        }
+
+        bool IsKeyFieldSelected()
+        {
+            var eventSystem = EventSystem.current;
+            return eventSystem != null && m_Input != null &&
+                   eventSystem.currentSelectedGameObject == m_Input.gameObject;
+        }
+
+        void PollHardwareKeyboard()
+        {
+            SyncHardwareKeyboard();
+            if (m_HardwareKeyboard == null || !m_IsVisible || IsKeyFieldSelected())
+                return;
+            if (m_HardwareKeyboard.backspaceKey.wasPressedThisFrame)
+                DeleteLastCharacter();
+            if (m_HardwareKeyboard.enterKey.wasPressedThisFrame || m_HardwareKeyboard.numpadEnterKey.wasPressedThisFrame)
+                SaveCurrentKey();
+            if (m_HardwareKeyboard.escapeKey.wasPressedThisFrame)
+                SetVisible(false);
+        }
+
+        void HandleHardwareTextInput(char character)
+        {
+            if (!m_IsVisible || IsKeyFieldSelected())
+                return;
+            if (!char.IsControl(character))
+                InsertCharacter(character);
         }
 
         void ResolveReferences()
