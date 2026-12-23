@@ -218,6 +218,7 @@ class LoopbackStreamTests(unittest.TestCase):
 
 class ControlPairingTests(unittest.TestCase):
     def test_trusted_lan_is_enabled_by_default(self):
+        # Pairing remains available when trusted_lan=False; the strict-mode tests below cover it.
         streamer = DesktopStreamer()
         self.assertTrue(streamer.get_status()["trusted_lan"])
         self.assertIsNone(streamer.pairing_code)
