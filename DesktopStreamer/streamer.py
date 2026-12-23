@@ -158,7 +158,7 @@ class DesktopStreamer:
         scale=DEFAULT_SCALE,
         pairing_code=None,
         recordings_dir=None,
-        trusted_lan=False,
+        trusted_lan=True,
     ):
         if not (1 <= int(port) <= 65535):
             raise ValueError("port must be 1-65535")
@@ -187,8 +187,8 @@ class DesktopStreamer:
             raise ValueError("pairing_code must contain exactly six digits")
         self._pairing_code_override = pairing_code
         self.pairing_code = None
-        # Secure by default: control clients must prove possession of the six-digit pairing code.
-        # trusted_lan=True is an explicit opt-in for isolated, trusted networks only.
+        # LAN Trusted Mode is enabled by default for the user's private network.
+        # Set trusted_lan=False to require the six-digit code on video and control channels.
         self.trusted_lan = bool(trusted_lan)
         # Where phone uploads (screen recordings, session.log) are saved: recordings/ beside
         # this file by default; tests pass a temporary folder.
