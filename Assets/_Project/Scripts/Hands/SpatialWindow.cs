@@ -35,6 +35,7 @@ namespace CardboardXR.Hands
         [SerializeField] bool m_EnableIdleMotion = true;
 
         WindowManipulator m_Manipulator;
+        SpatialAnchorWindow m_Anchor;
         Transform m_Head;
         bool m_Registered;
         bool m_HasBaseline;
@@ -73,6 +74,8 @@ namespace CardboardXR.Hands
                 m_Manipulator = GetComponent<WindowManipulator>();
             if (m_Manipulator != null)
                 m_Manipulator.WindowId = id;
+            if (m_Anchor == null)
+                m_Anchor = GetComponent<SpatialAnchorWindow>();
             ResetIdleMotion();
             if (m_Registered)
                 WindowRegistry.Register(this);
@@ -84,6 +87,8 @@ namespace CardboardXR.Hands
                 m_Surface = transform as RectTransform;
             if (m_Manipulator == null)
                 m_Manipulator = GetComponent<WindowManipulator>();
+            if (m_Anchor == null)
+                m_Anchor = GetComponent<SpatialAnchorWindow>();
             if (m_Head == null && FindAnyObjectByType<HeadPoseFusion>() is { } head)
                 m_Head = head.transform;
         }
@@ -94,6 +99,8 @@ namespace CardboardXR.Hands
                 m_Surface = transform as RectTransform;
             if (m_Manipulator == null)
                 m_Manipulator = GetComponent<WindowManipulator>();
+            if (m_Anchor == null)
+                m_Anchor = GetComponent<SpatialAnchorWindow>();
             WindowRegistry.Register(this);
             m_Registered = true;
             m_HasBaseline = false;
@@ -120,6 +127,7 @@ namespace CardboardXR.Hands
         void LateUpdate()
         {
             if (!m_EnableIdleMotion || !PersistPose || m_Surface == null || !m_Surface.gameObject.activeInHierarchy ||
+                (m_Anchor != null && m_Anchor.IsAnchored) ||
                 (m_Manipulator != null && (m_Manipulator.IsDragging || m_Manipulator.IsSettling)))
             {
                 PauseIdleMotion();
@@ -338,6 +346,8 @@ namespace CardboardXR.Hands
 
         void Flush()
         {
+            if (PersistPose)
+                SaveCurrentPose();
             if (!m_Dirty)
                 return;
             m_Dirty = false;
