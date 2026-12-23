@@ -13,6 +13,8 @@ namespace CardboardXR.Hands
     /// </summary>
     public static class GroqKeyStore
     {
+        static string s_SessionKey;
+        static bool s_LegacyMigrationDone;
         public const string PrefsKey = "CardboardXR.GroqApiKey";
         public const string VerifiedPrefsKey = "CardboardXR.GroqVerified";
         public const string EnvironmentVariable = "GROQ_API_KEY";
@@ -29,8 +31,11 @@ namespace CardboardXR.Hands
         }
 
         /// <summary>Resolves where the active key comes from. The key itself is never returned.</summary>
-        public static KeySource ResolveSource(string serializedKey) =>
-            ResolveSource(SafeEnvironmentValue(), PlayerPrefs.GetString(PrefsKey, string.Empty), serializedKey, LoadBuildKey());
+        public static KeySource ResolveSource(string serializedKey)
+        {
+            MigrateLegacyKeyToMemory();
+            return ResolveSource(SafeEnvironmentValue(), s_SessionKey, serializedKey, LoadBuildKey());
+        }
 
         /// <summary>Pure source resolution. The buildKey parameter is ignored for compatibility.</summary>
         public static KeySource ResolveSource(string environmentKey, string savedKey, string serializedKey, string buildKey)
@@ -51,8 +56,11 @@ namespace CardboardXR.Hands
         };
 
         /// <summary>Resolves the key to use. Returns an empty string when no key is available.</summary>
-        public static string ResolveKey(string serializedKey) =>
-            ResolveKey(SafeEnvironmentValue(), PlayerPrefs.GetString(PrefsKey, string.Empty), serializedKey, LoadBuildKey());
+        public static string ResolveKey(string serializedKey)
+        {
+            MigrateLegacyKeyToMemory();
+            return ResolveKey(SafeEnvironmentValue(), s_SessionKey, serializedKey, LoadBuildKey());
+        }
 
         /// <summary>Pure resolution order, kept separate so EditMode tests need no PlayerPrefs or environment.</summary>
         public static string ResolveKey(string environmentKey, string savedKey, string serializedKey) =>
@@ -93,12 +101,19 @@ namespace CardboardXR.Hands
         /// <summary>True when the environment, the saved key or the serialized field gives a key.</summary>
         public static bool HasKey(string serializedKey) => !string.IsNullOrWhiteSpace(ResolveKey(serializedKey));
 
-        /// <summary>True when a key is saved on the device in PlayerPrefs.</summary>
-        public static bool HasStoredKey => !string.IsNullOrWhiteSpace(PlayerPrefs.GetString(PrefsKey, string.Empty));
+        /// <summary>True when a key is available in this app session. Keys are never persisted in PlayerPrefs.</summary>
+        public static bool HasStoredKey
+        {
+            get
+            {
+                MigrateLegacyKeyToMemory();
+                return !string.IsNullOrWhiteSpace(s_SessionKey);
+            }
+        }
 
         /// <summary>True after the Test Connection button succeeded with the current key; the welcome
         /// greeting shows on every launch while it is true. Never stores the key itself here.</summary>
-        public static bool IsVerified => PlayerPrefs.GetInt(VerifiedPrefsKey, 0) == 1;
+        public static bool IsVerified => HasStoredKey && PlayerPrefs.GetInt(VerifiedPrefsKey, 0) == 1;
 
         public static void MarkVerified()
         {
@@ -117,16 +132,17 @@ namespace CardboardXR.Hands
             PlayerPrefs.Save();
         }
 
-        /// <summary>Saves a trimmed key in PlayerPrefs. An empty or blank key clears the saved key.</summary>
+        /// <summary>Keeps a trimmed key in memory only. It is cleared when the app process ends.</summary>
         public static void Save(string key)
         {
+            MigrateLegacyKeyToMemory();
             var value = key != null ? key.Trim() : string.Empty;
             if (string.IsNullOrEmpty(value))
             {
                 Clear();
                 return;
             }
-            PlayerPrefs.SetString(PrefsKey, value);
+            s_SessionKey = value;
             // A new key has not passed Test Connection yet.
             PlayerPrefs.DeleteKey(VerifiedPrefsKey);
             PlayerPrefs.Save();
@@ -134,9 +150,27 @@ namespace CardboardXR.Hands
 
         public static void Clear()
         {
+            s_SessionKey = string.Empty;
+            s_LegacyMigrationDone = true;
             PlayerPrefs.DeleteKey(PrefsKey);
             PlayerPrefs.DeleteKey(VerifiedPrefsKey);
             PlayerPrefs.Save();
+        }
+
+        // Migrate a legacy plain-text key into memory once, then remove the insecure persisted copy.
+        // The key is intentionally not written back: after the next app restart, enter it again.
+        static void MigrateLegacyKeyToMemory()
+        {
+            if (s_LegacyMigrationDone)
+                return;
+            s_LegacyMigrationDone = true;
+            if (!PlayerPrefs.HasKey(PrefsKey))
+                return;
+            var legacy = PlayerPrefs.GetString(PrefsKey, string.Empty);
+            PlayerPrefs.DeleteKey(PrefsKey);
+            PlayerPrefs.Save();
+            if (!string.IsNullOrWhiteSpace(legacy))
+                s_SessionKey = legacy.Trim();
         }
 
         static string SafeEnvironmentValue()
