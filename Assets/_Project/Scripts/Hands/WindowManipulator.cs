@@ -54,7 +54,7 @@ namespace CardboardXR.Hands
         }
 
         public bool IsDragging => m_Dragging;
-        public bool IsSettling => m_Settling;
+        public bool IsSettling => m_Settling || m_SnapTransition != null;
         public event System.Action DragStarted;
 
         /// <summary>Which registered window this belongs to (see WindowRegistry). Empty for demo objects.</summary>
@@ -255,9 +255,11 @@ namespace CardboardXR.Hands
             if (!TryGetSnapTarget(WindowSnapPosition.Center, out var position, out var rotation))
                 return;
             StopSnapTransition();
+            GetSpatialWindow()?.PauseIdleMotion();
             m_Dragging = false;
             m_Settling = false;
             m_Window.SetPositionAndRotation(position, rotation);
+            GetSpatialWindow()?.ResumeIdleMotion();
             Debug.Log("[Window] Recentered in front of the user");
         }
 
@@ -267,8 +269,9 @@ namespace CardboardXR.Hands
             if (!TryGetSnapTarget(snapPosition, out var position, out var rotation))
                 return;
             StopSnapTransition();
+            GetSpatialWindow()?.PauseIdleMotion();
             m_Dragging = false;
-            m_Settling = false;
+            m_Settling = true;
             m_SnapTransition = StartCoroutine(SmoothSnap(position, rotation));
             Debug.Log($"[Window] Snapping to {snapPosition}");
         }
@@ -330,6 +333,8 @@ namespace CardboardXR.Hands
             if (m_Window != null)
                 m_Window.SetPositionAndRotation(targetPosition, targetRotation);
             m_SnapTransition = null;
+            m_Settling = false;
+            GetSpatialWindow()?.ResumeIdleMotion();
         }
 
         void StopSnapTransition()
