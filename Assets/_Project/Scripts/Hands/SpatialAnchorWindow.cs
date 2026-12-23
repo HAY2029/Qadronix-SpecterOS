@@ -42,6 +42,7 @@ namespace CardboardXR.Hands
         Vector3 m_RecoverVelocity;
 
         public bool IsAnchored => m_Anchor != null && GetTrackingState(m_Anchor) != TrackingState.None;
+        public bool HasActiveAnchor => m_Anchor != null || m_PendingAnchor;
         public bool IsTrackingLimited => m_Anchor != null && GetTrackingState(m_Anchor) == TrackingState.Limited;
         public bool IsPending => m_PendingAnchor;
         public string AnchorStatus => m_AnchorStatus;
