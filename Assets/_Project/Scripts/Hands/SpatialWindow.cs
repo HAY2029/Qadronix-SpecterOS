@@ -52,6 +52,8 @@ namespace CardboardXR.Hands
         Quaternion m_IdleBaseRotation = Quaternion.identity;
         Vector3 m_LastAppliedPosition;
         Quaternion m_LastAppliedRotation = Quaternion.identity;
+        Vector3 m_LastIdleOffset;
+        Quaternion m_LastIdleRotation = Quaternion.identity;
 
         public string Id => m_WindowId;
         public RectTransform Surface => m_Surface != null ? m_Surface : transform as RectTransform;
@@ -136,8 +138,7 @@ namespace CardboardXR.Hands
 
             if (m_IdleMotionApplied && HasExternalPoseChange())
             {
-                m_IdleBasePosition = m_Surface.position;
-                m_IdleBaseRotation = m_Surface.rotation;
+                CaptureBaseFromCurrentPose();
                 m_IdleMotionApplied = false;
                 m_IdleBaseValid = true;
             }
@@ -149,6 +150,8 @@ namespace CardboardXR.Hands
             var worldOffset = m_IdleBaseRotation * offset;
             var worldRotation = m_IdleBaseRotation * rotation;
             m_Surface.SetPositionAndRotation(m_IdleBasePosition + worldOffset, worldRotation);
+            m_LastIdleOffset = offset;
+            m_LastIdleRotation = rotation;
             m_LastAppliedPosition = m_Surface.position;
             m_LastAppliedRotation = m_Surface.rotation;
             m_IdleMotionApplied = true;
@@ -162,15 +165,14 @@ namespace CardboardXR.Hands
             if (m_IdleMotionApplied)
             {
                 if (HasExternalPoseChange())
-                {
-                    m_IdleBasePosition = m_Surface.position;
-                    m_IdleBaseRotation = m_Surface.rotation;
-                }
+                    CaptureBaseFromCurrentPose();
                 m_Surface.SetPositionAndRotation(m_IdleBasePosition, m_IdleBaseRotation);
             }
             m_IdleMotionApplied = false;
             m_IdleMotionPaused = true;
             m_IdleBaseValid = true;
+            m_LastIdleOffset = Vector3.zero;
+            m_LastIdleRotation = Quaternion.identity;
         }
 
         /// <summary>Resumes gentle movement from the current pose without a visible jump.</summary>
@@ -195,6 +197,20 @@ namespace CardboardXR.Hands
             m_IdleBaseValid = true;
             m_IdleMotionApplied = false;
             m_IdleMotionPaused = false;
+            m_LastIdleOffset = Vector3.zero;
+            m_LastIdleRotation = Quaternion.identity;
+        }
+
+        void CaptureBaseFromCurrentPose()
+        {
+            if (m_Surface == null)
+                return;
+            // Remove the last ambient offset before adopting a drag/recenter pose as the new base.
+            // This prevents the tiny idle animation from accumulating into the user's saved position.
+            var baseRotation = m_Surface.rotation * Quaternion.Inverse(m_LastIdleRotation);
+            m_IdleBasePosition = m_Surface.position - baseRotation * m_LastIdleOffset;
+            m_IdleBaseRotation = baseRotation;
+            m_IdleBaseValid = true;
         }
 
         bool HasExternalPoseChange()
