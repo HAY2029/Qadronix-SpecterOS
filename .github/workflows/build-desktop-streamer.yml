@@ -2,6 +2,10 @@ name: Build Windows Desktop Streamer
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "DesktopStreamer/**"
+      - ".github/workflows/build-desktop-streamer.yml"
   push:
     branches: [main]
     paths:
@@ -32,7 +36,7 @@ jobs:
 
       - name: Run streamer tests
         working-directory: DesktopStreamer
-        run: python -m unittest -v test_protocol.py
+        run: python -m unittest discover -v
 
       - name: Build executable
         working-directory: DesktopStreamer
