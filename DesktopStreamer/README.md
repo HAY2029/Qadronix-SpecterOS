@@ -1,7 +1,7 @@
-# CardboardXR Desktop Streamer
+# Qadronix SpecterOS Desktop Streamer
 
 Runs a small Windows server that captures one monitor and streams it to the
-CardboardXR Remote Desktop demo over the local network. It also offers an
+Qadronix SpecterOS Remote Desktop companion over the local network. It also offers an
 optional mouse-control channel. The headset starts in **view only** mode; a
 user must switch to **Full control** in the Remote Desktop panel to send input.
 
@@ -10,7 +10,7 @@ user must switch to **Full control** in the Remote Desktop panel to send input.
 1. Install Python 3 for Windows.
 2. Run `run.bat`.
 3. Confirm the viewer and Windows PC are on the same network.
-4. Use the shown IP address and port in the CardboardXR app.
+4. Use the shown IP address and port in the Qadronix SpecterOS app.
 
 The default TCP ports are:
 
@@ -24,7 +24,7 @@ private network profile. The PC and headset must be on the same LAN. The streame
 An administrator can add the private-profile firewall rule from PowerShell:
 
 ```powershell
-New-NetFirewallRule -DisplayName "CardboardXR Desktop Streamer" -Direction Inbound -Protocol TCP -LocalPort 7890,7891 -Action Allow -Profile Private
+New-NetFirewallRule -DisplayName "Qadronix SpecterOS Desktop Streamer" -Direction Inbound -Protocol TCP -LocalPort 7890,7891 -Action Allow -Profile Private
 ```
 
 Control commands include `MOUSE_MOVE x y` (normalized coordinates from 0 to 1),
@@ -53,12 +53,12 @@ Run `build_windows.bat` from a Windows machine with Python 3. The script install
 the pinned requirements and PyInstaller, then creates the executable at:
 
 ```text
-dist\CardboardXR-Desktop-Streamer.exe
+dist\Qadronix-SpecterOS-Desktop-Streamer.exe
 ```
 
 GitHub Actions can also build it automatically. Open **Actions** >
 **Build Windows Desktop Streamer** > **Run workflow**, then download
-`CardboardXR-Desktop-Streamer-Windows` from the completed run.
+`Qadronix-SpecterOS-Desktop-Streamer-Windows` from the completed run.
 
 ## Tests
 
