@@ -83,6 +83,9 @@ namespace CardboardXR.Hands
 
         void OnDisable()
         {
+            StopSnapTransition();
+            m_Dragging = false;
+            m_Settling = false;
             GetSpatialWindow()?.PauseIdleMotion();
             PinchRouter.Unregister(this);
         }
