@@ -60,9 +60,9 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          PUBLISH: ${{ inputs.publish }}
-          RELEASES_REPO: ${{ inputs.publish && secrets.RELEASES_REPO || '' }}
-          RELEASES_TOKEN: ${{ inputs.publish && secrets.RELEASES_TOKEN || '' }}
+          PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish || false }}
+          RELEASES_REPO: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && secrets.RELEASES_REPO || '' }}
+          RELEASES_TOKEN: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && secrets.RELEASES_TOKEN || '' }}
         run: |
           set -eu
           test -n "$UNITY_EMAIL" || { echo "::error::Set the UNITY_EMAIL Actions secret."; exit 1; }
@@ -146,7 +146,7 @@ jobs:
           PY
 
       - name: Prepare signing keystore
-        if: ${{ inputs.publish }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish || false }}
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
@@ -157,7 +157,7 @@ jobs:
 
       - name: Resolve version name
         env:
-          INPUT_VERSION: ${{ inputs.version_name }}
+          INPUT_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version_name || '' }}
         run: |
           set -eu
           VERSION="${INPUT_VERSION:-}"
@@ -171,8 +171,8 @@ jobs:
       - name: Increment version code
         env:
           # Read the previous versionCode from the releases repo only for a real public publish.
-          RELEASES_REPO: ${{ inputs.publish && secrets.RELEASES_REPO || '' }}
-          RELEASES_TOKEN: ${{ inputs.publish && secrets.RELEASES_TOKEN || '' }}
+          RELEASES_REPO: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && secrets.RELEASES_REPO || '' }}
+          RELEASES_TOKEN: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && secrets.RELEASES_TOKEN || '' }}
         run: |
           set -eu
           PREV=""
@@ -203,13 +203,13 @@ jobs:
           CARDBOARDXR_VERSION_CODE: ${{ env.VERSION_CODE }}
           # Release signing is used only for a real public publish; a demo build leaves these
           # empty so Unity signs with its default debug keystore.
-          CARDBOARDXR_KEYSTORE: ${{ inputs.publish && env.CARDBOARDXR_KEYSTORE || '' }}
-          CARDBOARDXR_KEYSTORE_PASS: ${{ inputs.publish && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
-          CARDBOARDXR_KEY_ALIAS: ${{ inputs.publish && secrets.ANDROID_KEY_ALIAS || '' }}
-          PUBLISH: ${{ inputs.publish }}
-          CARDBOARDXR_PUBLISH: ${{ inputs.publish }}
+          CARDBOARDXR_KEYSTORE: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && env.CARDBOARDXR_KEYSTORE || '' }}
+          CARDBOARDXR_KEYSTORE_PASS: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          CARDBOARDXR_KEY_ALIAS: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && secrets.ANDROID_KEY_ALIAS || '' }}
+          PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish || false }}
+          CARDBOARDXR_PUBLISH: ${{ github.event_name == 'workflow_dispatch' && inputs.publish || false }}
           # The releases repo name is part of public build info; demo builds do not use it.
-          QADRONIX_RELEASES_REPO: ${{ inputs.publish && secrets.RELEASES_REPO || '' }}
+          QADRONIX_RELEASES_REPO: ${{ github.event_name == 'workflow_dispatch' && inputs.publish && secrets.RELEASES_REPO || '' }}
         run: |
           set -euo pipefail
           if [ "${PUBLISH:-false}" = "true" ]; then
@@ -270,7 +270,7 @@ jobs:
           fi
 
       - name: Publish APK and version.json to releases repository
-        if: ${{ inputs.publish }}
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish || false }}
         env:
           RELEASES_REPO: ${{ secrets.RELEASES_REPO }}
           RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}
