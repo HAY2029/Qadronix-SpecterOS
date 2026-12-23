@@ -301,7 +301,7 @@ namespace CardboardXR.Demos.RemoteDesktop
                 return;
             }
             m_StatusOverride = null;
-            m_TrustedLan = LaunchOptions.GetInt("trustedLan", 0) == 1;
+            m_TrustedLan = LaunchOptions.GetInt("trustedLan", string.IsNullOrEmpty(pairingCode) ? 1 : 0) == 1;
             m_Client.Connect(host, port, pairingCode, m_TrustedLan);
             if (controlPort >= 1 && controlPort <= 65535 && controlPort != port)
                 m_ControlClient.Connect(host, controlPort, pairingCode, m_TrustedLan);
