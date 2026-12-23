@@ -102,7 +102,7 @@ class LoopbackStreamTests(unittest.TestCase):
             self.control_port = free_port()
         self.streamer = DesktopStreamer(
             port=self.port, control_port=self.control_port, monitor_index=1,
-            target_fps=30, quality=60, scale=0.5,
+            target_fps=30, quality=60, scale=0.5, trusted_lan=False,
         )
 
     def tearDown(self):
