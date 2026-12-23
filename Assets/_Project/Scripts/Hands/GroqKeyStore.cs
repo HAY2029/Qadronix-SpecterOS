@@ -13,7 +13,6 @@ namespace CardboardXR.Hands
     public static class GroqKeyStore
     {
         static string s_SessionKey;
-        static bool s_LegacyMigrationDone;
         public const string PrefsKey = "CardboardXR.GroqApiKey";
         public const string VerifiedPrefsKey = "CardboardXR.GroqVerified";
         public const string EnvironmentVariable = "GROQ_API_KEY";
@@ -148,7 +147,6 @@ namespace CardboardXR.Hands
         public static void Clear()
         {
             s_SessionKey = string.Empty;
-            s_LegacyMigrationDone = true;
             PlayerPrefs.DeleteKey(PrefsKey);
             PlayerPrefs.DeleteKey(VerifiedPrefsKey);
             PlayerPrefs.Save();
@@ -158,9 +156,6 @@ namespace CardboardXR.Hands
         // The key is intentionally not written back: after the next app restart, enter it again.
         static void MigrateLegacyKeyToMemory()
         {
-            if (s_LegacyMigrationDone)
-                return;
-            s_LegacyMigrationDone = true;
             if (!PlayerPrefs.HasKey(PrefsKey))
                 return;
             var legacy = PlayerPrefs.GetString(PrefsKey, string.Empty);
