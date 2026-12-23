@@ -40,7 +40,7 @@ namespace CardboardXR.Hands
             if (!string.IsNullOrWhiteSpace(environmentKey) || !string.IsNullOrWhiteSpace(savedKey) ||
                 !string.IsNullOrWhiteSpace(serializedKey))
                 return KeySource.Input;
-            return !string.IsNullOrWhiteSpace(buildKey) ? KeySource.Build : KeySource.None;
+            return KeySource.None;
         }
 
         /// <summary>The status shown in settings: set from the build, set from input, or not set.</summary>
@@ -70,16 +70,14 @@ namespace CardboardXR.Hands
                 return savedKey.Trim();
             if (!string.IsNullOrWhiteSpace(serializedKey))
                 return serializedKey.Trim();
-            if (!string.IsNullOrWhiteSpace(buildKey))
-                return buildKey.Trim();
             return string.Empty;
         }
 
         // The key written into Resources at build time is readable by anyone who unpacks the APK.
         static string LoadBuildKey()
         {
-            var asset = Resources.Load<TextAsset>(BuildKeyResource);
-            return asset != null ? asset.text : string.Empty;
+            // Never read a secret from Resources: assets in APK/IPA packages are extractable.
+            return string.Empty;
         }
 
         /// <summary>Pure parse of the build publish flag. Anything except 1/true/yes is a demo build.</summary>
@@ -92,9 +90,8 @@ namespace CardboardXR.Hands
                    string.Equals(trimmed, "yes", StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>Demo builds may embed the key when one is supplied; public publish builds never do.</summary>
-        public static bool ShouldInjectBuildKey(bool publishBuild, string key) =>
-            !publishBuild && !string.IsNullOrWhiteSpace(key);
+        /// <summary>No build may embed an API key. Users enter their own key at runtime.</summary>
+        public static bool ShouldInjectBuildKey(bool publishBuild, string key) => false;
 
         /// <summary>True when the environment, the saved key or the serialized field gives a key.</summary>
         public static bool HasKey(string serializedKey) => !string.IsNullOrWhiteSpace(ResolveKey(serializedKey));
