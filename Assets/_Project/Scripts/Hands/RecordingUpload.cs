@@ -11,7 +11,7 @@ namespace CardboardXR.Hands
     /// <summary>
     /// Phone -> PC upload of a screen recording plus session.log over the Desktop Streamer's
     /// control port (the same port that takes mouse commands: PAIR first, then one command per line).
-    /// LAN Trusted Mode (the default) needs no pairing code: the phone sends PAIR TRUSTED.
+    /// The upload client must pair with the current six-digit code before sending any file.
     ///   UPLOAD_RECORDING name.mp4 size  -> READY, size bytes -> OK UPLOAD_RECORDING saved size
     ///   UPLOAD_LOG size                  -> READY, size bytes -> OK UPLOAD_LOG saved size
     /// The checks in LogUnsafeReason mirror DesktopStreamer/uploads.py: a log with an API key,
@@ -125,23 +125,25 @@ namespace CardboardXR.Hands
     }
 
     /// <summary>
-    /// Blocking upload client for RecordingCard (runs on a worker thread). Connects without a
-    /// pairing code in LAN Trusted Mode (PAIR TRUSTED), sends the recording, then session.log only
-    /// when LogUnsafeReason accepts it. Holds no Unity dependency; the message tells the user
+    /// Blocking upload client for RecordingCard (runs on a worker thread). Requires the current
+    /// six-digit pairing code, sends the recording, then session.log only when LogUnsafeReason accepts it.
+    /// Holds no Unity dependency; the message tells the user
     /// what happened in Arabic.
     /// </summary>
     public static class RecordingUploadClient
     {
         public const int DefaultControlPort = 7891;
         public const int DiscoveryPort = 7892;
-        // LAN Trusted Mode handshake: the DesktopStreamer accepts it without a pairing code.
-        public const string TrustedPairLine = "PAIR TRUSTED";
         const int ConnectTimeoutMs = 5000;
         const int IoTimeoutMs = 15000;
 
-        /// <summary>First control line: PAIR with the six-digit code, or LAN Trusted Mode when no code is given.</summary>
-        public static string BuildPairLine(string pairingCode) =>
-            RecordingUpload.IsValidPairingCode(pairingCode) ? "PAIR " + pairingCode : TrustedPairLine;
+        /// <summary>First control line. Throws rather than silently disabling authentication.</summary>
+        public static string BuildPairLine(string pairingCode)
+        {
+            if (!RecordingUpload.IsValidPairingCode(pairingCode))
+                throw new ArgumentException("A six-digit pairing code is required", nameof(pairingCode));
+            return "PAIR " + pairingCode;
+        }
 
         /// <summary>
         /// Listens for the DesktopStreamer's UDP discovery packet on port 7892 and returns the PC's
@@ -223,6 +225,8 @@ namespace CardboardXR.Hands
         public static RecordingUploadResult SendRecording(string host, int port, string pairingCode, string filePath,
             string fileName, string logPath)
         {
+            if (!RecordingUpload.IsValidPairingCode(pairingCode))
+                return Fail("أدخل رمز الاقتران المكوّن من 6 أرقام من DesktopStreamer أولاً.");
             if (string.IsNullOrWhiteSpace(host) || port < 1 || port > 65535)
                 return Fail("لم يُعثر على حاسوب على الشبكة. شغّل DesktopStreamer على نفس شبكة الواي فاي.");
             if (!RecordingUpload.IsValidFileName(fileName))
@@ -261,8 +265,7 @@ namespace CardboardXR.Hands
                 {
                     if (pairing.IndexOf("locked", StringComparison.OrdinalIgnoreCase) >= 0)
                         return Fail("تم قفل الاقتران مؤقتاً بعد محاولات خاطئة. انتظر دقيقة ثم أعد المحاولة.");
-                    if (!RecordingUpload.IsValidPairingCode(pairingCode))
-                        return Fail("رفض الحاسوب الاتصال. فعّل LAN Trusted Mode في DesktopStreamer أو مرّر pairingCode.");
+
                     return Fail("رمز الاقتران غير صحيح");
                 }
                 if (pairing != "OK PAIRED")
