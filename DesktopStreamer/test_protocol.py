@@ -123,7 +123,7 @@ class LoopbackStreamTests(unittest.TestCase):
         client.settimeout(5)
         wrong = "000000" if self.streamer.pairing_code != "000000" else "000001"
         with client:
-            client.sendall(("PAIR " + wrong + "\\n").encode("ascii"))
+            client.sendall(("PAIR " + wrong + "\n").encode("ascii"))
             self.assertEqual(recv_control_line(client), b"ERR pairing rejected")
         self.assertNotEqual(self.streamer.state, "connected")
 
@@ -146,7 +146,7 @@ class LoopbackStreamTests(unittest.TestCase):
         self.assertIsNotNone(client, "could not connect to streamer")
         client.settimeout(10)
         try:
-            client.sendall(("PAIR " + self.streamer.pairing_code + "\\n").encode("ascii"))
+            client.sendall(("PAIR " + self.streamer.pairing_code + "\n").encode("ascii"))
             self.assertEqual(recv_control_line(client), b"OK PAIRED")
             for number in range(2):
                 header, payload = recv_frame(client)
@@ -174,7 +174,7 @@ class LoopbackStreamTests(unittest.TestCase):
         self.assertIsNotNone(second, "server did not accept a new client")
         second.settimeout(10)
         try:
-            second.sendall(("PAIR " + self.streamer.pairing_code + "\\n").encode("ascii"))
+            second.sendall(("PAIR " + self.streamer.pairing_code + "\n").encode("ascii"))
             self.assertEqual(recv_control_line(second), b"OK PAIRED")
             header, payload = recv_frame(second)
             self.assertEqual(header, struct.pack(">I", len(payload)))
