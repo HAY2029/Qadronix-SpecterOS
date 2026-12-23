@@ -6,7 +6,9 @@ namespace CardboardXR.UI
     /// Arabic display text for TextMesh Pro: TextMesh Pro does not join Arabic letters itself, so
     /// Shape maps each letter to its isolated, initial, medial or final presentation form (and maps
     /// lam-alef to its ligature). Pair it with isRightToLeftText, which TextMesh Pro uses to place
-    /// the shaped glyphs right to left. Pure, so EditMode tests can check every form.
+    /// the shaped glyphs right to left. TMP reverses the whole string, which also mirrors numbers and
+    /// Latin words, so Shape pre-reverses non-Arabic runs to cancel that. Pure, so EditMode tests can
+    /// check every form.
     /// </summary>
     public static class ArabicText
     {
@@ -74,37 +76,80 @@ namespace CardboardXR.UI
             return false;
         }
 
+        // Harakat (vowel and tanween marks) and superscript alef. They sit on a letter and must not
+        // break its join to the next letter.
+        static bool IsMark(char c) =>
+            (c >= '\u064B' && c <= '\u065F') || c == '\u0670' || (c >= '\u06D6' && c <= '\u06ED');
+
         static bool JoinsForward(char c) => s_Forms.TryGetValue(c, out var f) && f.ini != '\0';
 
         static bool JoinsBackward(char c) => s_Forms.TryGetValue(c, out var f) && f.fin != '\0';
 
         static bool IsLamAlefPartner(char c) => c is '\u0627' or '\u0622' or '\u0623' or '\u0625';
 
-        /// <summary>Maps Arabic letters to their contextual presentation forms. Other characters pass through.</summary>
+        static int PreviousBase(char[] chars, int index)
+        {
+            for (var i = index - 1; i >= 0; i--)
+                if (!IsMark(chars[i]))
+                    return i;
+            return -1;
+        }
+
+        static int NextBase(char[] chars, int index)
+        {
+            for (var i = index + 1; i < chars.Length; i++)
+                if (!IsMark(chars[i]))
+                    return i;
+            return -1;
+        }
+
+        /// <summary>Maps Arabic letters to their contextual presentation forms and orders mixed text for TMP RTL. Other characters are kept.</summary>
         public static string Shape(string text)
         {
             if (string.IsNullOrEmpty(text) || !ContainsArabic(text))
                 return text ?? string.Empty;
+            // TMP's RTL mode draws each line right to left in the order the lines come, so explicit
+            // lines stay top to bottom. Only the letters inside each line need shaping.
+            var normalized = text.Replace("\r\n", "\n");
+            if (normalized.IndexOf('\n') < 0)
+                return ShapeLine(normalized);
+            var lines = normalized.Split('\n');
+            for (var i = 0; i < lines.Length; i++)
+                lines[i] = ShapeLine(lines[i]);
+            return string.Join("\n", lines);
+        }
+
+        static string ShapeLine(string text)
+        {
+            if (string.IsNullOrEmpty(text))
+                return string.Empty;
             var chars = text.ToCharArray();
             var builder = new StringBuilder(chars.Length);
             for (var i = 0; i < chars.Length; i++)
             {
                 var c = chars[i];
+                if (IsMark(c))
+                {
+                    builder.Append(c);
+                    continue;
+                }
                 if (!s_Forms.TryGetValue(c, out var forms))
                 {
                     builder.Append(c);
                     continue;
                 }
+                var prev = PreviousBase(chars, i);
+                var next = NextBase(chars, i);
                 // Lam followed by alef becomes one ligature; if the letter before joins, the final form.
-                if (c == '\u0644' && i + 1 < chars.Length && IsLamAlefPartner(chars[i + 1]))
+                if (c == '\u0644' && next >= 0 && IsLamAlefPartner(chars[next]))
                 {
-                    var prevJoinsLam = i > 0 && JoinsForward(chars[i - 1]);
+                    var prevJoinsLam = prev >= 0 && JoinsForward(chars[prev]);
                     builder.Append(prevJoinsLam ? '\uFEFC' : '\uFEFB');
-                    i++;
+                    i = next;
                     continue;
                 }
-                var connectsBefore = i > 0 && JoinsForward(chars[i - 1]) && JoinsBackward(c);
-                var connectsAfter = i + 1 < chars.Length && JoinsBackward(chars[i + 1]) && forms.ini != '\0';
+                var connectsBefore = prev >= 0 && JoinsForward(chars[prev]) && JoinsBackward(c);
+                var connectsAfter = next >= 0 && JoinsBackward(chars[next]) && forms.ini != '\0';
                 char shaped;
                 if (connectsBefore && connectsAfter)
                     shaped = forms.med;
@@ -118,7 +163,48 @@ namespace CardboardXR.UI
                     shaped = forms.iso != '\0' ? forms.iso : c;
                 builder.Append(shaped);
             }
-            return builder.ToString();
+            return ReorderMixedForRtl(builder.ToString());
+        }
+
+        // TMP's RTL mode reverses the whole string, which also turns "123" into "321" and mirrors
+        // English words. Pre-reversing each non-Arabic run (inside its surrounding spaces) cancels
+        // that: TMP then places the Arabic right to left and keeps numbers and Latin text readable.
+        static string ReorderMixedForRtl(string shaped)
+        {
+            var result = new StringBuilder(shaped.Length);
+            var i = 0;
+            while (i < shaped.Length)
+            {
+                if (IsArabicRtlChar(shaped[i]))
+                {
+                    result.Append(shaped[i]);
+                    i++;
+                    continue;
+                }
+                var start = i;
+                while (i < shaped.Length && !IsArabicRtlChar(shaped[i]))
+                    i++;
+                var coreStart = start;
+                var coreEnd = i;
+                while (coreStart < coreEnd && char.IsWhiteSpace(shaped[coreStart]))
+                    coreStart++;
+                while (coreEnd > coreStart && char.IsWhiteSpace(shaped[coreEnd - 1]))
+                    coreEnd--;
+                for (var w = start; w < coreStart; w++)
+                    result.Append(shaped[w]);
+                for (var c = coreEnd - 1; c >= coreStart; c--)
+                    result.Append(shaped[c]);
+                for (var w = coreEnd; w < i; w++)
+                    result.Append(shaped[w]);
+            }
+            return result.ToString();
+        }
+
+        static bool IsArabicRtlChar(char c)
+        {
+            if ((c >= '\uFB50' && c <= '\uFDFF') || (c >= '\uFE70' && c <= '\uFEFF'))
+                return true;
+            return s_Forms.ContainsKey(c) || (c >= '\u0750' && c <= '\u077F');
         }
     }
 }
