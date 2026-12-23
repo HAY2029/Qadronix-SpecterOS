@@ -31,6 +31,23 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void RecoveringBasePoseDoesNotPersistTheAmbientOffset()
+        {
+            var basePosition = new Vector3(0.4f, 1.2f, 2.1f);
+            var baseRotation = Quaternion.Euler(4f, 32f, -2f);
+            var localOffset = new Vector3(0.0015f, -0.003f, 0.0005f);
+            var localRotation = Quaternion.Euler(0.12f, -0.2f, 0.08f);
+            var displayedPosition = basePosition + baseRotation * localOffset;
+            var displayedRotation = baseRotation * localRotation;
+
+            SpatialWindow.RecoverIdleBasePose(displayedPosition, displayedRotation, localOffset, localRotation,
+                out var recoveredPosition, out var recoveredRotation);
+
+            Assert.Less(Vector3.Distance(basePosition, recoveredPosition), 0.00001f);
+            Assert.Less(Quaternion.Angle(baseRotation, recoveredRotation), 0.001f);
+        }
+
+        [Test]
         public void WindowsCanUseIndependentMotionPhases()
         {
             var first = SpatialWindow.CalculateIdleOffset(4.2f, 0.35f);
