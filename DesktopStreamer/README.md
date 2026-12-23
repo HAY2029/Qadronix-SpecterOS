@@ -78,7 +78,7 @@ other application or choose different ports in the DesktopStreamer window.
 
 To enable pairing, clear the checkbox in the window or start the app with `--no-trusted-lan`. The streams are not encrypted; keep the ports on a private network and do not expose them to the public internet.
 
-In the app, start the server and press **Copy adb/launch args**. In the default mode the copied arguments include `host`, `port`, `controlPort` and `trustedLan 1`; pass these to the Android app for direct video and control connections. `RemoteDesktopDemo` also discovers the PC on UDP `7892` and retries dropped control connections. If you disable LAN Trusted Mode, the copied arguments include the current `pairingCode` instead.
+In the app, start the server and press **Copy adb/launch args**. In the default mode the copied arguments include `host`, `port`, `controlPort` and `trustedLan 1`; pass these to the Android app for direct video and control connections. `RemoteDesktopDemo` also discovers the PC on UDP `7892` and retries dropped control connections. If you disable LAN Trusted Mode, the copied arguments include `trustedLan 0` and the current `pairingCode`; the Android client then requires that code on both video and control connections.
 
 ## Phone recordings and session.log uploads
 
