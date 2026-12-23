@@ -224,8 +224,10 @@ namespace CardboardXR.Demos.RemoteDesktop
         {
             if (text == null)
                 return;
-            text.isRightToLeftText = ArabicText.ContainsArabic(value);
-            text.text = ArabicText.Shape(value);
+            var rtl = ArabicText.ContainsArabic(value);
+            text.isRightToLeftText = rtl;
+            text.alignment = rtl ? TextAlignmentOptions.Right : TextAlignmentOptions.Center;
+            text.text = rtl ? ArabicText.Shape(value) : value;
         }
 
         void UpdateGuide()
@@ -320,6 +322,10 @@ namespace CardboardXR.Demos.RemoteDesktop
             m_ControlModeButton.Text = m_ControlEnabled ? "Full control: On" : "Enable control";
             if (m_ScreenManipulator != null)
                 m_ScreenManipulator.enabled = !m_ControlEnabled;
+            // Keep the shared AirKeyboard/AirTouchpad routing in sync with this panel.
+            InputHub.RequestRemoteControl(m_ControlEnabled);
+            if (m_InputPanelsVisible)
+                InputHub.Instance?.SetPanelsVisible(true);
             Debug.Log($"[RemoteDesktop] {(m_ControlEnabled ? "Full control" : "View only")} mode");
         }
 
