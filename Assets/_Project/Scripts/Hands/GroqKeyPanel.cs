@@ -462,8 +462,10 @@ namespace CardboardXR.Hands
             if (m_StatusText == null)
                 return;
             var shown = message ?? string.Empty;
-            m_StatusText.isRightToLeftText = ArabicText.ContainsArabic(shown);
-            m_StatusText.text = ArabicText.Shape(shown);
+            var rtl = ArabicText.ContainsArabic(shown);
+            m_StatusText.isRightToLeftText = rtl;
+            m_StatusText.alignment = rtl ? TextAlignmentOptions.Right : TextAlignmentOptions.Center;
+            m_StatusText.text = rtl ? ArabicText.Shape(shown) : shown;
             m_StatusText.color = isError ? M3Theme.Error : (isSet ? k_OkColor : M3Theme.OnSurfaceVariant);
         }
 
