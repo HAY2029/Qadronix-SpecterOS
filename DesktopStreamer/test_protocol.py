@@ -139,6 +139,7 @@ class LoopbackStreamTests(unittest.TestCase):
         client = None
         try:
             trusted.start()
+            self.assertIsNone(trusted.pairing_code, "trusted LAN must not generate a pairing code")
             deadline = time.time() + 10
             while time.time() < deadline:
                 try:
