@@ -127,7 +127,7 @@ namespace CardboardXR.Hands
         void LateUpdate()
         {
             if (!m_EnableIdleMotion || !PersistPose || m_Surface == null || !m_Surface.gameObject.activeInHierarchy ||
-                (m_Anchor != null && m_Anchor.IsAnchored) ||
+                (m_Anchor != null && m_Anchor.HasActiveAnchor) ||
                 (m_Manipulator != null && (m_Manipulator.IsDragging || m_Manipulator.IsSettling)))
             {
                 PauseIdleMotion();
