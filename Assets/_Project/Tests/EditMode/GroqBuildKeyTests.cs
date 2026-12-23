@@ -74,7 +74,6 @@ namespace CardboardXR.Stereo.Tests
                 if (!string.IsNullOrEmpty(previousKey))
                 {
                     PlayerPrefs.SetString(GroqKeyStore.PrefsKey, previousKey);
-                    GroqKeyStore.Save(previousKey);
                 }
                 if (previousVerified != 0)
                     PlayerPrefs.SetInt(GroqKeyStore.VerifiedPrefsKey, previousVerified);
