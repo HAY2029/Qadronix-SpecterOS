@@ -38,7 +38,7 @@ separate with a latest-frame slot, JPEG quality and resolution adapt between
 50% and 100% from the measured frame time, and `TCP_NODELAY` stays on.
 
 The window has the option "السماح بالاتصال المباشر بدون رمز (LAN Trusted Mode)",
-off by default. The default secure mode requires a fresh six-digit pairing code; the QR code with the host, video port, control port and code is shown while the server runs (the code is never printed to logs). Turn the option on only for an isolated, trusted LAN to accept control clients without pairing. A system tray icon
+off by default. The default secure mode requires a fresh six-digit pairing code; the QR code with the host, video port, control port and code is shown while the server runs (the code is never printed to logs). Turn the option on only for an isolated, trusted LAN to accept video and control clients without pairing. A system tray icon
 shows the connection state and IP, toggles the window and server, and copies
 the pairing details to the clipboard. While the server runs, a UDP discovery
 broadcast is sent every 2 seconds to port `7892/UDP` (without the pairing
@@ -75,7 +75,7 @@ Run `install.bat` on Windows. It creates `.venv`, installs `requirements.txt`,
 and launches the app. If startup reports that a port is in use, close the
 other application or choose different ports in the DesktopStreamer window.
 
-**LAN Trusted Mode is off by default.** The control server on `7891` requires a six-digit pairing code before accepting mouse commands, shortcuts, `OPEN_URL` or uploads. Each **Start Server** creates a fresh code. The first line on every control connection must be `PAIR 123456` followed by a newline. A missing or incorrect code is rejected and the connection is closed; five invalid codes from one IP trigger a 60-second lockout.
+**LAN Trusted Mode is off by default.** Both TCP servers require a six-digit pairing code before sending screen frames or accepting mouse commands, shortcuts, `OPEN_URL` or uploads. Each **Start Server** creates a fresh code. The first line on every video or control connection must be `PAIR 123456` followed by a newline. A missing or incorrect code is rejected and the connection is closed; five invalid codes from one IP trigger a 60-second lockout.
 
 For compatibility on an isolated, trusted LAN only, enable the checkbox in the window or start the app with `--trusted-lan`. This disables pairing on both TCP ports. Both streams remain unencrypted, so use this option only on an isolated, trusted LAN and never expose the ports to the public internet.
 
@@ -89,7 +89,7 @@ connect without pairing.
 
 ## Phone recordings and session.log uploads
 
-The same control connection (paired, or direct in LAN Trusted Mode) accepts two upload commands:
+The same control connection (paired, or direct in explicitly enabled LAN Trusted Mode) accepts two upload commands:
 
 - `UPLOAD_RECORDING <filename>.mp4 <size>` - a screen recording from the phone
   (max 512 MB, plain `.mp4` file name, no folders). The server answers `READY`,
