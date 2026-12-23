@@ -603,6 +603,36 @@ class DesktopStreamer:
             except OSError:
                 pass
 
+    def _authenticate_video_client(self, client, remote_ip):
+        """Authenticate a video client before exposing captured screen frames."""
+        if self.trusted_lan:
+            return True
+        if self._pairing_is_locked(remote_ip):
+            try:
+                client.sendall(b"ERR pairing temporarily locked\\n")
+            except OSError:
+                pass
+            return False
+        try:
+            client.settimeout(3.0)
+            pairing_line = self._receive_control_line(client, 64).decode("ascii")
+        except (UnicodeDecodeError, ValueError, socket.timeout, OSError):
+            pairing_line = ""
+        if not validate_pairing_line(pairing_line, self.pairing_code):
+            self._record_pairing_failure(remote_ip)
+            try:
+                client.sendall(b"ERR pairing rejected\\n")
+            except OSError:
+                pass
+            return False
+        with self._lock:
+            self._pairing_attempts.pop(remote_ip, None)
+        try:
+            client.sendall(b"OK PAIRED\\n")
+            return True
+        except OSError:
+            return False
+
     def _run(self):
         server = None
         client = None
@@ -638,12 +668,16 @@ class DesktopStreamer:
                         except OSError:
                             self._close_client(conn)
                             conn = None
+                    if conn is not None and not self._authenticate_video_client(conn, addr[0]):
+                        self._close_client(conn)
+                        conn = None
                     if conn is None:
                         self._frame_slot.clear()
                         self._stop_event.wait(0.005)
                         window_start = time.perf_counter()
                         window_frames = 0
                         continue
+                    conn.settimeout(SEND_TIMEOUT)
                     client = conn
                     client_ip = addr[0]
                     window_start = time.perf_counter()
@@ -664,13 +698,19 @@ class DesktopStreamer:
                             new_conn.setsockopt(
                                 socket.IPPROTO_TCP, socket.TCP_NODELAY, 1
                             )
-                            new_conn.settimeout(SEND_TIMEOUT)
                         except OSError:
+                            self._close_client(new_conn)
+                            new_conn = None
+                        if new_conn is not None and not self._authenticate_video_client(new_conn, addr[0]):
+                            self._close_client(new_conn)
+                            new_conn = None
+                        if new_conn is not None:
                             try:
-                                new_conn.close()
+                                new_conn.settimeout(SEND_TIMEOUT)
                             except OSError:
-                                pass
-                        else:
+                                self._close_client(new_conn)
+                                new_conn = None
+                        if new_conn is not None:
                             self._close_client(client)
                             client = new_conn
                             client_ip = addr[0]
