@@ -89,11 +89,16 @@ class DiscoveryAndPairingTests(unittest.TestCase):
         self.assertIsNone(streamer.pairing_code)
 
     def test_trusted_lan_ignores_pairing_code_overrides(self):
-        streamer = DesktopStreamer(
-            port=7994, control_port=7995, trusted_lan=True, pairing_code="not-a-code"
-        )
-        self.assertTrue(streamer.get_status()["trusted_lan"])
-        self.assertIsNone(streamer.pairing_code)
+        for invalid_override in ("not-a-code", 123456):
+            streamer = DesktopStreamer(
+                port=7994, control_port=7995, trusted_lan=True, pairing_code=invalid_override
+            )
+            self.assertTrue(streamer.get_status()["trusted_lan"])
+            self.assertIsNone(streamer.pairing_code)
+
+    def test_secure_mode_rejects_non_string_pairing_code(self):
+        with self.assertRaises(ValueError):
+            DesktopStreamer(trusted_lan=False, pairing_code=123456)
 
     def test_discovery_payload_has_host_and_ports_but_no_pairing_code(self):
         payload = json.loads(discovery_payload("192.168.1.20", 7890, 7891).decode("utf-8"))
