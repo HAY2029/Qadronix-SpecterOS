@@ -6,6 +6,8 @@ using CardboardXR.Stereo;
 using CardboardXR.UI;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.UI;
 
 namespace CardboardXR.Hands
@@ -97,6 +99,7 @@ namespace CardboardXR.Hands
         Image m_FooterDot;
         TMP_Text m_FooterStatusText;
         Func<bool> m_IsBrowserVisible;
+        Keyboard m_HardwareKeyboard;
 
         string m_PipelineStage = k_DefaultPipelineStage;
         float m_NextClockRefresh;
@@ -242,7 +245,9 @@ namespace CardboardXR.Hands
             if (m_FooterStatusText != null)
             {
                 var shown = string.IsNullOrEmpty(text) ? k_DefaultReadyText : text;
-                m_FooterStatusText.isRightToLeftText = ArabicText.ContainsArabic(shown);
+                var rtl = ArabicText.ContainsArabic(shown);
+                m_FooterStatusText.isRightToLeftText = rtl;
+                m_FooterStatusText.alignment = rtl ? TextAlignmentOptions.Right : TextAlignmentOptions.Left;
                 m_FooterStatusText.text = ArabicText.Shape(shown);
             }
             UpdateFooterDot();
@@ -305,6 +310,7 @@ namespace CardboardXR.Hands
         {
             ResolveReferences();
             Subscribe();
+            SyncHardwareKeyboard();
             HudBackgrounds.Changed += ApplyBackground;
             ApplyBackground();
             RefreshClock();
@@ -322,11 +328,14 @@ namespace CardboardXR.Hands
 
         void OnDestroy()
         {
+            if (m_HardwareKeyboard != null)
+                m_HardwareKeyboard.onTextInput -= HandleHardwareTextInput;
             WindowDeck.Unregister(WindowRegistry.HudId);
         }
 
         void Update()
         {
+            PollHardwareKeyboard();
             if (Time.unscaledTime >= m_NextClockRefresh)
             {
                 m_NextClockRefresh = Time.unscaledTime + k_ClockRefreshSeconds;
@@ -825,7 +834,64 @@ namespace CardboardXR.Hands
                 case "KEY RIGHT":
                     MoveCaret(1);
                     break;
+                case "KEY UP":
+                    MoveCaret(-m_CaretIndex);
+                    break;
+                case "KEY DOWN":
+                {
+                    var length = m_SearchInput != null && m_SearchInput.text != null ? m_SearchInput.text.Length : 0;
+                    MoveCaret(length - m_CaretIndex);
+                    break;
+                }
             }
+        }
+
+        // Physical keyboard (Bluetooth, USB, or a PC keyboard in the Editor): the air keyboard
+        // still works through HandleKeyboardCommand, and the physical one types into the same
+        // field through Input System's text event. When the TMP field itself holds EventSystem
+        // selection it handles the keys, so skip to avoid double input.
+        void SyncHardwareKeyboard()
+        {
+            var current = Keyboard.current;
+            if (ReferenceEquals(current, m_HardwareKeyboard))
+                return;
+            if (m_HardwareKeyboard != null)
+                m_HardwareKeyboard.onTextInput -= HandleHardwareTextInput;
+            m_HardwareKeyboard = current;
+            if (m_HardwareKeyboard != null)
+                m_HardwareKeyboard.onTextInput += HandleHardwareTextInput;
+        }
+
+        bool IsSearchFieldSelected()
+        {
+            var eventSystem = EventSystem.current;
+            return eventSystem != null && m_SearchInput != null &&
+                   eventSystem.currentSelectedGameObject == m_SearchInput.gameObject;
+        }
+
+        void PollHardwareKeyboard()
+        {
+            SyncHardwareKeyboard();
+            if (m_HardwareKeyboard == null || !m_IsVisible || !m_AcceptKeyboardInput || IsSearchFieldSelected())
+                return;
+            if (m_HardwareKeyboard.backspaceKey.wasPressedThisFrame)
+                DeleteCharacterBeforeCaret();
+            if (m_HardwareKeyboard.enterKey.wasPressedThisFrame || m_HardwareKeyboard.numpadEnterKey.wasPressedThisFrame)
+                SubmitCurrentCommand();
+            if (m_HardwareKeyboard.escapeKey.wasPressedThisFrame)
+                ClearSearchInput();
+            if (m_HardwareKeyboard.leftArrowKey.wasPressedThisFrame)
+                MoveCaret(-1);
+            if (m_HardwareKeyboard.rightArrowKey.wasPressedThisFrame)
+                MoveCaret(1);
+        }
+
+        void HandleHardwareTextInput(char character)
+        {
+            if (!m_IsVisible || !m_AcceptKeyboardInput || IsSearchFieldSelected())
+                return;
+            if (!char.IsControl(character))
+                InsertCharacter(character);
         }
 
         void HandleKeyPressed(char character)
