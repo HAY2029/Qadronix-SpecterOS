@@ -149,7 +149,7 @@ class LoopbackStreamTests(unittest.TestCase):
             self.assertIsNotNone(client, "could not connect to trusted video server")
             client.settimeout(10)
             _, payload = recv_frame(client)
-            self.assertEqual(payload[:2], b"\\xff\\xd8")
+            self.assertEqual(payload[:2], b"\xff\xd8")
         finally:
             if client is not None:
                 client.close()
