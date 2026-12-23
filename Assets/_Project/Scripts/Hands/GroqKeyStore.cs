@@ -4,7 +4,7 @@ using UnityEngine;
 namespace CardboardXR.Hands
 {
     /// <summary>
-    /// Resolves a user-supplied Groq API key from the environment, device settings or serialized configuration.
+    /// Resolves a user-supplied Groq API key from the environment or the current app session.
     /// Application build resources are deliberately never used as a key source.
     /// SECURITY: user keys stay in process memory only. A legacy plain-text PlayerPrefs value is
     /// migrated to memory once and deleted; it is never written back. Users re-enter the key after restart.
@@ -54,7 +54,7 @@ namespace CardboardXR.Hands
             _ => "غير مضبوط",
         };
 
-        /// <summary>Resolves the key to use. Returns an empty string when no key is available.</summary>
+        /// <summary>Resolves the environment or session key. Returns empty when none is available.</summary>
         public static string ResolveKey(string serializedKey)
         {
             MigrateLegacyKeyToMemory();
@@ -110,8 +110,8 @@ namespace CardboardXR.Hands
             }
         }
 
-        /// <summary>True after the Test Connection button succeeded with the current key; the welcome
-        /// greeting shows on every launch while it is true. Never stores the key itself here.</summary>
+        /// <summary>True after the Test Connection button succeeded with the current session key.
+        /// The key itself is never stored in PlayerPrefs.</summary>
         public static bool IsVerified => HasStoredKey && PlayerPrefs.GetInt(VerifiedPrefsKey, 0) == 1;
 
         public static void MarkVerified()
