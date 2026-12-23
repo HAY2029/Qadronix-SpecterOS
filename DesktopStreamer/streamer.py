@@ -204,7 +204,7 @@ class DesktopStreamer:
         self.target_fps = int(target_fps)
         self.quality = int(quality)
         self.scale = float(scale)
-        if pairing_code is not None and (
+        if not trusted_lan and pairing_code is not None and (
             len(pairing_code) != 6 or not pairing_code.isascii() or not pairing_code.isdigit()
         ):
             raise ValueError("pairing_code must contain exactly six digits")
