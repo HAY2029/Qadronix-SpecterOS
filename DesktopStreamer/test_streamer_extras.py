@@ -6,7 +6,7 @@ import unittest
 
 from discovery import discovery_payload
 from pairing import pairing_qr_text
-from streamer import AdaptiveQuality, DesktopStreamer, LatestFrameSlot
+from streamer import AdaptiveQuality, DesktopStreamer, LatestFrameSlot, build_client_launch_args
 
 
 class LatestFrameSlotTests(unittest.TestCase):
@@ -63,6 +63,26 @@ class AdaptiveQualityTests(unittest.TestCase):
 
 
 class DiscoveryAndPairingTests(unittest.TestCase):
+    def test_direct_launch_args_explicitly_disable_pairing(self):
+        args = build_client_launch_args("192.168.1.20", 7890, 7891, trusted_lan=True)
+        self.assertIn("--ei trustedLan 1", args)
+        self.assertNotIn("pairingCode", args)
+
+    def test_secure_launch_args_explicitly_enable_pairing(self):
+        args = build_client_launch_args(
+            "192.168.1.20", 7890, 7891, trusted_lan=False, pairing_code="482731"
+        )
+        self.assertIn("--ei trustedLan 0", args)
+        self.assertIn("--es pairingCode 482731", args)
+
+    def test_secure_launch_args_reject_missing_or_invalid_pairing_code(self):
+        for code in ("", "12345", "12ab56"):
+            with self.subTest(code=code):
+                with self.assertRaises(ValueError):
+                    build_client_launch_args(
+                        "192.168.1.20", 7890, 7891, trusted_lan=False, pairing_code=code
+                    )
+
     def test_trusted_lan_is_the_default(self):
         streamer = DesktopStreamer(port=7992, control_port=7993)
         self.assertTrue(streamer.get_status()["trusted_lan"])
