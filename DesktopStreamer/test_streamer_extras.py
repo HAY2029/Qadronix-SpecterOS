@@ -63,6 +63,11 @@ class AdaptiveQualityTests(unittest.TestCase):
 
 
 class DiscoveryAndPairingTests(unittest.TestCase):
+    def test_trusted_lan_is_the_default(self):
+        streamer = DesktopStreamer(port=7992, control_port=7993)
+        self.assertTrue(streamer.get_status()["trusted_lan"])
+        self.assertIsNone(streamer.pairing_code)
+
     def test_discovery_payload_has_host_and_ports_but_no_pairing_code(self):
         payload = json.loads(discovery_payload("192.168.1.20", 7890, 7891).decode("utf-8"))
         self.assertEqual(payload["service"], "qadronix-specter")
