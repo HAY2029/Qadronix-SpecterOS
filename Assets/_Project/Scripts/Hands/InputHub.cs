@@ -84,8 +84,19 @@ namespace CardboardXR.Hands
 
         public void SetPanelsVisible(bool visible)
         {
-            m_Touchpad?.SetVisible(visible);
-            m_Keyboard?.SetVisible(visible);
+            if (!visible)
+            {
+                m_Touchpad?.SetVisible(false);
+                m_Keyboard?.SetVisible(false);
+                return;
+            }
+            // Keyboard and touchpad share one WindowDeck input group, so only one can show at a
+            // time. While remote control is on show the touchpad (it moves the PC cursor);
+            // otherwise show the keyboard. Both stay reachable from the tray and Quick menu.
+            if (RemoteControlEnabled && m_Touchpad != null)
+                m_Touchpad.SetVisible(true);
+            else
+                m_Keyboard?.SetVisible(true);
         }
 
         public void SetKeyboardVisible(bool visible) => m_Keyboard?.SetVisible(visible);
