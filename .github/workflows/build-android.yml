@@ -4,8 +4,8 @@ name: Build and Publish Android APK
 # only main). The publish input chooses the result:
 #   publish=false (default): demo APK uploaded as an artifact only. It is signed with Unity's
 #     default debug keystore; the release keystore secrets are NOT required. It does not publish
-#     to the releases repository and does not use RELEASES_REPO / RELEASES_TOKEN. GROQ_API_KEY is
-#     embedded when the secret is set; otherwise the user enters the key in settings.
+#     to the releases repository and does not use RELEASES_REPO / RELEASES_TOKEN. Groq keys are
+#     never embedded; the user enters a personal key in settings at runtime.
 #   publish=true: public release. It is signed with the release keystore from Actions secrets.
 #     It embeds NO Groq key at all (the build rejects the key), and publishes only
 #     Qadronix-SpecterOS.apk and version.json to the separate public releases repo.
@@ -15,7 +15,6 @@ name: Build and Publish Android APK
 #   ANDROID_KEYSTORE_BASE64   base64 of the release keystore (publish=true only; reuse the same one)
 #   ANDROID_KEYSTORE_PASSWORD keystore and key password, PKCS12 (publish=true only)
 #   ANDROID_KEY_ALIAS         key alias (optional; defaults to cardboardxr; publish=true only)
-#   GROQ_API_KEY              optional; used only by demo builds (publish=false)
 #   RELEASES_REPO             owner/repo of the public releases repository (publish=true only)
 #   RELEASES_TOKEN            token with contents: write on RELEASES_REPO (publish=true only; never put in the app)
 
@@ -27,7 +26,7 @@ on:
         required: false
         default: ''
       publish:
-        description: 'Public release without Groq key (false = demo APK artifact with key if set)'
+        description: 'Public release (false = demo APK artifact); neither build embeds API keys'
         required: false
         type: boolean
         default: false
@@ -171,8 +170,6 @@ jobs:
           CARDBOARDXR_KEY_ALIAS: ${{ inputs.publish && secrets.ANDROID_KEY_ALIAS || '' }}
           PUBLISH: ${{ inputs.publish }}
           CARDBOARDXR_PUBLISH: ${{ inputs.publish }}
-          # Demo builds may embed the key; public publish builds never receive it.
-          GROQ_API_KEY: ${{ !inputs.publish && secrets.GROQ_API_KEY || '' }}
           # The releases repo name is part of public build info; demo builds do not use it.
           QADRONIX_RELEASES_REPO: ${{ inputs.publish && secrets.RELEASES_REPO || '' }}
         run: |
@@ -205,18 +202,10 @@ jobs:
             -buildTarget Android \
             -executeMethod ProjectBootstrap.StereoBuilder.BuildAndroid
           test -s Builds/CardboardXR.apk
-          if [ "${PUBLISH:-false}" = "true" ]; then
-            if grep -Fq "[Build] Groq API key injected" "$log_file"; then
-              echo "::error::A public publish build injected the Groq key."; exit 1
-            fi
-            if [ -n "${GROQ_API_KEY:-}" ]; then
-              echo "::error::GROQ_API_KEY must not be set for a public publish build."; exit 1
-            fi
-            echo "Verified: public publish build has no Groq key."
-          elif [ -n "${GROQ_API_KEY:-}" ]; then
-            grep -Fq "[Build] Groq API key injected" "$log_file" ||
-              { echo "::error::GROQ_API_KEY was set but the build did not inject it."; exit 1; }
+          if grep -Fq "[Build] Groq API key injected" "$log_file"; then
+            echo "::error::A build attempted to embed a Groq API key."; exit 1
           fi
+          echo "Verified: build did not embed a Groq API key."
           test ! -f Assets/Resources/GroqBuildKey.txt ||
             { echo "::error::The temporary build key file was not cleaned up."; exit 1; }
 
