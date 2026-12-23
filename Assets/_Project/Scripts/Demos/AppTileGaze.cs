@@ -1,3 +1,4 @@
+using CardboardXR.UI;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -27,6 +28,7 @@ namespace CardboardXR.Demos
         bool m_Hovered;
         bool m_Initialized;
         bool m_Appearing;
+        bool m_ShowingTagline;
         float m_AppearStart;
 
         public void Initialize(TMP_Text target, string tagline, string prompt, int index = 0)
@@ -97,15 +99,29 @@ namespace CardboardXR.Demos
         public void OnPointerEnter(PointerEventData eventData)
         {
             m_Hovered = true;
-            if (m_Target != null)
-                m_Target.text = m_Tagline;
+            m_ShowingTagline = true;
+            SetTargetText(m_Tagline);
         }
 
         public void OnPointerExit(PointerEventData eventData)
         {
             m_Hovered = false;
-            if (m_Target != null && m_Target.text == m_Tagline)
-                m_Target.text = m_Prompt;
+            if (m_ShowingTagline)
+            {
+                m_ShowingTagline = false;
+                SetTargetText(m_Prompt);
+            }
+        }
+
+        // App taglines can be Arabic: join the letters, set the RTL flag, and clear it again for
+        // the English prompt so the prompt is never drawn reversed.
+        void SetTargetText(string value)
+        {
+            if (m_Target == null)
+                return;
+            var shown = value ?? string.Empty;
+            m_Target.isRightToLeftText = ArabicText.ContainsArabic(shown);
+            m_Target.text = ArabicText.Shape(shown);
         }
     }
 }

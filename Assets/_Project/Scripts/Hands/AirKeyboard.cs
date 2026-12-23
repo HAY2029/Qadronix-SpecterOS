@@ -21,7 +21,7 @@ namespace CardboardXR.Hands
         const string k_DigitShiftedKeys = "!@#$%^&*()";
         /// <summary>Every letter face on the keyboard, English and Arabic, for font coverage tests.</summary>
         public const string EnglishKeyLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-        public const string ArabicKeyLetters = "ضصثقفغعهخجدشسيبلاتنمكطئءؤرلاىةوزظ";
+        public const string ArabicKeyLetters = "ضصثقفغعهخجدذشسيبلاتنمكطئءؤرلاىةوزظ";
         static readonly Color k_GlassSurface = M3Theme.KeyboardSurface;
 
         [SerializeField] Transform m_Head;
@@ -167,7 +167,7 @@ namespace CardboardXR.Hands
             m_ArabicLayout = M3.Group("Arabic Layout", m_Surface, Vector2.zero, new Vector2(760f, 452f));
             BuildArabicRow(m_ArabicLayout, new[] { "ض", "ص", "ث", "ق", "ف", "غ", "ع", "ه", "خ", "ح", "ج", "د" }, 60f, 44f);
             BuildArabicRow(m_ArabicLayout, new[] { "ش", "س", "ي", "ب", "ل", "ا", "ت", "ن", "م", "ك", "ط" }, -2f, 44f);
-            BuildArabicRow(m_ArabicLayout, new[] { "ئ", "ء", "ؤ", "ر", "لا", "ى", "ة", "و", "ز", "ظ" }, -64f, 44f);
+            BuildArabicRow(m_ArabicLayout, new[] { "ذ", "ئ", "ء", "ؤ", "ر", "لا", "ى", "ة", "و", "ز", "ظ" }, -64f, 44f);
             m_ArabicLayout.gameObject.SetActive(false);
         }
 
@@ -175,11 +175,12 @@ namespace CardboardXR.Hands
         {
             const float gap = M3Theme.k_GapSmall;
             var total = keys.Length * width + (keys.Length - 1) * gap;
-            var x = -total * 0.5f + width * 0.5f;
+            // Arabic reads right to left: the first letter of the row is the rightmost key.
+            var x = total * 0.5f - width * 0.5f;
             for (var i = 0; i < keys.Length; i++)
             {
                 var entry = new PrintableKey { Text = keys[i] };
-                entry.Button = AddKey(parent, "Arabic " + keys[i], keys[i], x + i * (width + gap), y, width,
+                entry.Button = AddKey(parent, "Arabic " + keys[i], keys[i], x - i * (width + gap), y, width,
                     () => SendPrintable(entry));
                 m_ArabicKeys.Add(entry);
             }
@@ -320,7 +321,8 @@ namespace CardboardXR.Hands
             if (m_Ctrl) modifiers.Add("CTRL");
             if (m_Alt) modifiers.Add("ALT");
             if (m_Win) modifiers.Add("WIN");
-            if (m_Shift) modifiers.Add("SHIFT");
+            var isLetter = key.Length == 1 && ((key[0] >= 'A' && key[0] <= 'Z') || (key[0] >= 'a' && key[0] <= 'z'));
+            if (m_Shift || (m_CapsLock && isLetter)) modifiers.Add("SHIFT");
             var command = modifiers.Count > 0 ? "KEY_COMBO " + string.Join("+", modifiers) + "+" + key : "KEY " + key;
             OnCommand?.Invoke(command);
             if (key.Length == 1)

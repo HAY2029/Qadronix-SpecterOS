@@ -315,6 +315,12 @@ namespace CardboardXR.Demos.RemoteDesktop
             m_ControlModeButton.Text = m_ControlEnabled ? "Full control: On" : "Enable control";
             if (m_ScreenManipulator != null)
                 m_ScreenManipulator.enabled = !m_ControlEnabled;
+            // Keep InputHub's remote state in sync with this panel: AirKeyboard keys and the
+            // AirTouchpad cursor/click only forward to the PC while InputHub.RemoteControlEnabled
+            // is true, and SetPanelsVisible picks the touchpad (not the keyboard) in that mode.
+            InputHub.RequestRemoteControl(m_ControlEnabled);
+            if (m_InputPanelsVisible)
+                InputHub.Instance?.SetPanelsVisible(true);
             Debug.Log($"[RemoteDesktop] {(m_ControlEnabled ? "Full control" : "View only")} mode");
         }
 

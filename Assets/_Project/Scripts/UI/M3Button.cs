@@ -92,8 +92,13 @@ namespace CardboardXR.UI
             get => m_Label != null ? m_Label.text : "";
             set
             {
-                if (m_Label != null)
-                    m_Label.text = value;
+                if (m_Label == null)
+                    return;
+                var shown = value ?? string.Empty;
+                // Button labels can change at runtime (keyboard, language, settings): shape Arabic
+                // here too so a renamed button never shows disconnected letters.
+                m_Label.isRightToLeftText = ArabicText.ContainsArabic(shown);
+                m_Label.text = ArabicText.Shape(shown);
             }
         }
 

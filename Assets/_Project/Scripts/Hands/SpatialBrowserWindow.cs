@@ -7,6 +7,8 @@ using CardboardXR.Stereo;
 using CardboardXR.UI;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.Networking;
 using UnityEngine.UI;
 using UnityEngine.XR.ARFoundation;
@@ -96,6 +98,7 @@ namespace CardboardXR.Hands
         BrowserLoadState m_LoadState = BrowserLoadState.Idle;
         bool m_SkipNextKeyChar;
         bool m_Subscribed;
+        Keyboard m_HardwareKeyboard;
         bool m_WindowSubscribed;
         bool m_SuppressCaretSync;
         int m_CaretIndex;
@@ -399,6 +402,7 @@ namespace CardboardXR.Hands
         {
             ResolveReferences();
             Subscribe();
+            SyncHardwareKeyboard();
         }
 
         void OnDisable()
@@ -408,11 +412,14 @@ namespace CardboardXR.Hands
 
         void OnDestroy()
         {
+            if (m_HardwareKeyboard != null)
+                m_HardwareKeyboard.onTextInput -= HandleHardwareTextInput;
             WindowDeck.Unregister(WindowRegistry.BrowserId);
         }
 
         void Update()
         {
+            PollHardwareKeyboard();
             var loading = m_LoadState == BrowserLoadState.Loading;
             if (loading && m_StatusDot != null)
             {
@@ -787,8 +794,8 @@ namespace CardboardXR.Hands
             m_SelectedSnippetIndex = -1;
             ApplyCardHighlights();
 
-            if (m_PageTitle != null)
-                m_PageTitle.text = isSearch ? $"Search: {query}" : SpatialPipelineState.FormatDisplayHost(url);
+            ApplyArabic(m_PageTitle, isSearch ? $"Search: {query}" : SpatialPipelineState.FormatDisplayHost(url),
+                TextAlignmentOptions.Left);
             if (m_PageSubtitle != null)
                 m_PageSubtitle.text = url;
 
@@ -863,7 +870,7 @@ namespace CardboardXR.Hands
                 var title = ExtractHtmlTitle(html);
                 var snippet = ExtractPlainSnippet(html);
                 if (m_PageTitle != null && !string.IsNullOrEmpty(title))
-                    m_PageTitle.text = title;
+                    ApplyArabic(m_PageTitle, title, TextAlignmentOptions.Left);
                 SetCard(0, string.IsNullOrEmpty(title) ? SpatialPipelineState.FormatDisplayHost(url) : title,
                     string.IsNullOrEmpty(snippet) ? "Loaded successfully." : snippet,
                     string.Empty, CardAction.None, string.Empty);
@@ -922,7 +929,74 @@ namespace CardboardXR.Hands
                 case "KEY RIGHT":
                     MoveCaret(1);
                     break;
+                case "KEY UP":
+                    MoveCaret(-m_CaretIndex);
+                    break;
+                case "KEY DOWN":
+                {
+                    var length = m_UrlInput != null && m_UrlInput.text != null ? m_UrlInput.text.Length : 0;
+                    MoveCaret(length - m_CaretIndex);
+                    break;
+                }
             }
+        }
+
+        // Physical keyboard support: works with the air keyboard, and with a real Bluetooth, USB
+        // or Editor keyboard. Skip when the TMP field itself has EventSystem selection.
+        void SyncHardwareKeyboard()
+        {
+            var current = Keyboard.current;
+            if (ReferenceEquals(current, m_HardwareKeyboard))
+                return;
+            if (m_HardwareKeyboard != null)
+                m_HardwareKeyboard.onTextInput -= HandleHardwareTextInput;
+            m_HardwareKeyboard = current;
+            if (m_HardwareKeyboard != null)
+                m_HardwareKeyboard.onTextInput += HandleHardwareTextInput;
+        }
+
+        bool IsUrlFieldSelected()
+        {
+            var eventSystem = EventSystem.current;
+            return eventSystem != null && m_UrlInput != null &&
+                   eventSystem.currentSelectedGameObject == m_UrlInput.gameObject;
+        }
+
+        void PollHardwareKeyboard()
+        {
+            SyncHardwareKeyboard();
+            if (m_HardwareKeyboard == null || !m_IsVisible || !m_IsInputFocused || IsUrlFieldSelected())
+                return;
+            if (m_HardwareKeyboard.backspaceKey.wasPressedThisFrame)
+                DeleteBeforeCaret();
+            if (m_HardwareKeyboard.enterKey.wasPressedThisFrame || m_HardwareKeyboard.numpadEnterKey.wasPressedThisFrame)
+                SubmitUrlBar();
+            if (m_HardwareKeyboard.escapeKey.wasPressedThisFrame)
+                SetInputFocus(false);
+            if (m_HardwareKeyboard.leftArrowKey.wasPressedThisFrame)
+                MoveCaret(-1);
+            if (m_HardwareKeyboard.rightArrowKey.wasPressedThisFrame)
+                MoveCaret(1);
+        }
+
+        void HandleHardwareTextInput(char character)
+        {
+            if (!m_IsVisible || !m_IsInputFocused || IsUrlFieldSelected())
+                return;
+            if (!char.IsControl(character))
+                InsertChar(character);
+        }
+
+        // Applies Arabic shaping, RTL direction and alignment for page cards, titles and status text.
+        static void ApplyArabic(TMP_Text text, string value, TextAlignmentOptions latinAlignment)
+        {
+            if (text == null)
+                return;
+            var raw = value ?? string.Empty;
+            var rtl = ArabicText.ContainsArabic(raw);
+            text.isRightToLeftText = rtl;
+            text.alignment = rtl ? TextAlignmentOptions.Right : latinAlignment;
+            text.text = rtl ? ArabicText.Shape(raw) : raw;
         }
 
         void HandleKeyPressed(char character)
@@ -1096,10 +1170,8 @@ namespace CardboardXR.Hands
             var card = m_Cards[index];
             card.TargetUrl = targetUrl ?? string.Empty;
             card.Action = action;
-            if (card.TitleText != null)
-                card.TitleText.text = title ?? string.Empty;
-            if (card.SnippetText != null)
-                card.SnippetText.text = snippet ?? string.Empty;
+            ApplyArabic(card.TitleText, title, TextAlignmentOptions.Left);
+            ApplyArabic(card.SnippetText, snippet, TextAlignmentOptions.Left);
             if (card.ActionIcon != null)
             {
                 var hasIcon = !string.IsNullOrEmpty(iconName);
@@ -1115,7 +1187,9 @@ namespace CardboardXR.Hands
             if (m_StatusText != null)
             {
                 var shown = string.IsNullOrEmpty(text) ? "Ready" : text;
-                m_StatusText.isRightToLeftText = ArabicText.ContainsArabic(shown);
+                var rtl = ArabicText.ContainsArabic(shown);
+                m_StatusText.isRightToLeftText = rtl;
+                m_StatusText.alignment = rtl ? TextAlignmentOptions.Right : TextAlignmentOptions.Left;
                 m_StatusText.text = ArabicText.Shape(shown);
             }
             if (m_StatusDot != null)
