@@ -10,8 +10,6 @@ namespace CardboardXR.Demos.RemoteDesktop
     /// <summary>Sends mouse commands on a worker thread over the separate control TCP port.</summary>
     public sealed class RemoteControlClient : IDisposable
     {
-        // LAN Trusted Mode handshake: the DesktopStreamer accepts it without a pairing code.
-        public const string TrustedPairLine = "PAIR TRUSTED";
         readonly object m_Lock = new();
         readonly Queue<string> m_Commands = new();
         TcpClient m_Client;
@@ -30,8 +28,7 @@ namespace CardboardXR.Demos.RemoteDesktop
             get { lock (m_Lock) return m_Running && m_Client != null && m_Client.Connected; }
         }
 
-        // No pairing code is needed: an empty or malformed code uses LAN Trusted Mode
-        // (PAIR TRUSTED), and a six-digit code still sends PAIR <code> to a strict PC.
+        // Fail closed: never downgrade an absent or malformed pairing code to trusted mode.
         public void Connect(string host, int port, string pairingCode)
         {
             Stop();
@@ -40,7 +37,12 @@ namespace CardboardXR.Demos.RemoteDesktop
                 lock (m_Lock) m_Status = "Invalid PC address";
                 return;
             }
-            var pairLine = IsValidPairingCode(pairingCode) ? "PAIR " + pairingCode : TrustedPairLine;
+            if (!IsValidPairingCode(pairingCode))
+            {
+                lock (m_Lock) m_Status = "Pairing code required — copy the launch arguments from DesktopStreamer";
+                return;
+            }
+            var pairLine = "PAIR " + pairingCode;
             lock (m_Lock)
             {
                 m_Commands.Clear();
@@ -114,7 +116,7 @@ namespace CardboardXR.Demos.RemoteDesktop
                     var pairingResponse = ReadLine(stream);
                     if (!string.Equals(pairingResponse, "OK PAIRED", StringComparison.Ordinal))
                         throw new PairingRejectedException(
-                            "DesktopStreamer rejected the control connection (enable LAN Trusted Mode or pass the pairing code)");
+                            "DesktopStreamer rejected the control connection (check the six-digit pairing code)");
 
                     SetStatus($"Connected to {host}:{port}", generation);
                     pairedAt = DateTime.UtcNow;
