@@ -455,7 +455,9 @@ class StreamerApp:
         args = "--es host %s --ei port %d --ei controlPort %d" % (
             self.local_ip, port, control_port
         )
-        if not trusted:
+        if trusted:
+            args += " --ei trustedLan 1"
+        else:
             args += " --es pairingCode %s" % self.streamer.pairing_code
         self.root.clipboard_clear()
         self.root.clipboard_append(args)
@@ -629,7 +631,9 @@ class StreamerApp:
         code = (self.streamer.pairing_code
                 if streaming and self.streamer.pairing_code and not self._trusted_lan() else "")
         parts = ["host %s" % self.local_ip, "port %d" % port, "controlPort %d" % control_port]
-        if code:
+        if self._trusted_lan():
+            parts.append("trustedLan 1")
+        elif code:
             parts.append("pairingCode %s" % code)
         self.root.clipboard_clear()
         self.root.clipboard_append(" ".join(parts))
