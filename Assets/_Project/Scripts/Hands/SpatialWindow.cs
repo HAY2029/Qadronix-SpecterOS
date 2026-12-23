@@ -49,8 +49,6 @@ namespace CardboardXR.Hands
         float m_IdlePhase;
         Vector3 m_IdleBasePosition;
         Quaternion m_IdleBaseRotation = Quaternion.identity;
-        Vector3 m_LastIdleOffset;
-        Quaternion m_LastIdleRotation = Quaternion.identity;
         Vector3 m_LastAppliedPosition;
         Quaternion m_LastAppliedRotation = Quaternion.identity;
 
@@ -150,8 +148,6 @@ namespace CardboardXR.Hands
             var worldOffset = m_IdleBaseRotation * offset;
             var worldRotation = m_IdleBaseRotation * rotation;
             m_Surface.SetPositionAndRotation(m_IdleBasePosition + worldOffset, worldRotation);
-            m_LastIdleOffset = worldOffset;
-            m_LastIdleRotation = rotation;
             m_LastAppliedPosition = m_Surface.position;
             m_LastAppliedRotation = m_Surface.rotation;
             m_IdleMotionApplied = true;
