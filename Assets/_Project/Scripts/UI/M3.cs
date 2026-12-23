@@ -93,8 +93,11 @@ namespace CardboardXR.UI
             text.overflowMode = TextOverflowModes.Ellipsis;
             text.raycastTarget = false;
             // Arabic has no shaping in TextMesh Pro: show the joined presentation forms right to left.
-            text.isRightToLeftText = ArabicText.ContainsArabic(content);
-            text.text = ArabicText.Shape(content);
+            var rtl = ArabicText.ContainsArabic(content);
+            text.isRightToLeftText = rtl;
+            if (rtl && alignment == TextAlignmentOptions.Left)
+                text.alignment = TextAlignmentOptions.Right;
+            text.text = rtl ? ArabicText.Shape(content) : content ?? string.Empty;
             return text;
         }
 
