@@ -439,7 +439,7 @@ class StreamerApp:
         if not trusted and (not running or not self.streamer.pairing_code):
             messagebox.showwarning(
                 "Start the streamer first",
-                "Start Server first to generate the six-digit control pairing code.",
+                "Start Server first to generate the six-digit connection pairing code.",
             )
             return
         port = self._current_port()
@@ -744,11 +744,11 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="CardboardXR Desktop Streamer")
     parser.add_argument(
         "--trusted-lan", dest="trusted_lan", action="store_true",
-        help="Disable control-port pairing (only on an isolated, trusted LAN)",
+        help="Disable video and control pairing (only on an isolated, trusted LAN)",
     )
     parser.add_argument(
         "--no-trusted-lan", dest="trusted_lan", action="store_false",
-        help="Require the six-digit pairing code (the default)",
+        help="Require the six-digit code for video and control (the default)",
     )
     parser.set_defaults(trusted_lan=False)
     args = parser.parse_args(argv)
