@@ -38,8 +38,6 @@ namespace CardboardXR.Hands
 
         [SerializeField] string m_Model = "openai/gpt-oss-20b";
         [SerializeField] string m_TranscriptionModel = "whisper-large-v3-turbo";
-        // Keep empty in source and scenes. Set at runtime in the Inspector or provide GROQ_API_KEY.
-        [SerializeField] string m_ApiKey;
         [SerializeField] WindowManipulator m_Window;
         [SerializeField] BackgroundModeController m_Background;
         [SerializeField, Min(3)] int m_MaxRecordingSeconds = 15;
@@ -64,10 +62,10 @@ namespace CardboardXR.Hands
         float m_RecordStartedAt;
         int m_VoiceSequence;
         public bool IsListening => m_IsRecording;
-        /// <summary>True when a Groq key is available (environment, saved on device, Inspector or build). The key itself is never exposed.</summary>
-        public bool HasApiKey => GroqKeyStore.HasKey(m_ApiKey);
-        public GroqKeyStore.KeySource ApiKeySource => GroqKeyStore.ResolveSource(m_ApiKey);
-        public string ApiKeyStatusText => GroqKeyStore.StatusText(m_ApiKey);
+        /// <summary>True when a Groq key is available from the environment or this app session. The key itself is never exposed.</summary>
+        public bool HasApiKey => GroqKeyStore.HasKey(string.Empty);
+        public GroqKeyStore.KeySource ApiKeySource => GroqKeyStore.ResolveSource(string.Empty);
+        public string ApiKeyStatusText => GroqKeyStore.StatusText(string.Empty);
 
         public const string ConnectionOk = "Connection OK";
         public const string ConnectionNoKey = "المفتاح غير مضبوط";
@@ -112,7 +110,7 @@ namespace CardboardXR.Hands
         /// </summary>
         public async Task<string> TestConnectionAsync()
         {
-            var key = GroqKeyStore.ResolveKey(m_ApiKey);
+            var key = GroqKeyStore.ResolveKey(string.Empty);
             if (string.IsNullOrWhiteSpace(key))
                 return ConnectionNoKey;
             try
@@ -153,7 +151,7 @@ namespace CardboardXR.Hands
             return "تعذر الاتصال بالشبكة";
         }
 
-        /// <summary>Saves the Groq API key on the device in PlayerPrefs. Not encrypted; see GroqKeyStore. Never logs the key.</summary>
+        /// <summary>Keeps the Groq API key in memory for this app session only. Never logs the key.</summary>
         public void SetApiKey(string key)
         {
             GroqKeyStore.Save(key);
@@ -221,9 +219,7 @@ namespace CardboardXR.Hands
             var modelMs = 0f;
             try
             {
-                var apiKey = GroqKeyStore.ResolveKey(m_ApiKey);
-                if (string.IsNullOrWhiteSpace(apiKey))
-                    apiKey = m_ApiKey;
+                var apiKey = GroqKeyStore.ResolveKey(string.Empty);
                 if (string.IsNullOrWhiteSpace(apiKey))
                 {
                     LogStageTimings(recordingMs, whisperMs, 0f, 0f);
@@ -481,7 +477,7 @@ namespace CardboardXR.Hands
         public string ExecuteLocalCommand(LocalVoiceCommand command) => ExecuteLocal(command);
 
         /// <summary>The active Groq key for an in-app request. Never log the returned value.</summary>
-        internal string ResolveApiKey() => GroqKeyStore.ResolveKey(m_ApiKey);
+        internal string ResolveApiKey() => GroqKeyStore.ResolveKey(string.Empty);
 
         public void ToggleListening()
         {
@@ -589,8 +585,7 @@ namespace CardboardXR.Hands
                 var wav = EncodeWav(samples, frames, clip.channels, clip.frequency);
                 Destroy(clip);
                 clip = null;
-                var key = GroqKeyStore.ResolveKey(m_ApiKey);
-                if (string.IsNullOrWhiteSpace(key)) key = m_ApiKey;
+                var key = GroqKeyStore.ResolveKey(string.Empty);
                 if (string.IsNullOrWhiteSpace(key))
                 {
                     LogStageTimings(recordingMs, ElapsedMs(whisperStart), 0f, 0f);
@@ -757,9 +752,8 @@ namespace CardboardXR.Hands
                 var wav = EncodeWav(samples, frames, clip.channels, clip.frequency);
                 Destroy(clip);
                 clip = null;
-                var key = GroqKeyStore.ResolveKey(m_ApiKey);
+                var key = GroqKeyStore.ResolveKey(string.Empty);
                 if (string.IsNullOrWhiteSpace(key))
-                    key = m_ApiKey;
                 if (string.IsNullOrWhiteSpace(key))
                 {
                     LogStageTimings(recordingMs, ElapsedMs(whisperStart), 0f, 0f);
@@ -815,9 +809,7 @@ namespace CardboardXR.Hands
         {
             if (samples == null || frames <= 0 || frequency <= 0)
                 return string.Empty;
-            var key = GroqKeyStore.ResolveKey(m_ApiKey);
-            if (string.IsNullOrWhiteSpace(key))
-                key = m_ApiKey;
+            var key = GroqKeyStore.ResolveKey(string.Empty);
             if (string.IsNullOrWhiteSpace(key))
                 return string.Empty;
             try
