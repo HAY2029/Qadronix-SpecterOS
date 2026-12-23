@@ -1,11 +1,23 @@
 using CardboardXR.Hands;
 using NUnit.Framework;
 using UnityEngine;
+using UnityEngine.TestTools;
 
 namespace CardboardXR.Stereo.Tests
 {
     public class WakeWordTests
     {
+        static void SetEnabledWithExpectedLog(bool enabled)
+        {
+            if (WakeWordSettings.Enabled == enabled)
+                return;
+            ExpectWakeWordToggle(enabled);
+            WakeWordSettings.SetEnabled(enabled);
+        }
+
+        static void ExpectWakeWordToggle(bool enabled) =>
+            LogAssert.Expect(LogType.Log, @"\[Wake\] Wake word " + (enabled ? "on" : "off"));
+
         [Test]
         public void MatchesTheEnglishSpellingsAsWholeWords()
         {
@@ -95,20 +107,20 @@ namespace CardboardXR.Stereo.Tests
             var previous = WakeWordSettings.Enabled;
             try
             {
-                WakeWordSettings.SetEnabled(false);
+                SetEnabledWithExpectedLog(false);
                 Assert.IsFalse(WakeWordSettings.Enabled);
                 Assert.AreEqual(0, PlayerPrefs.GetInt(WakeWordSettings.PrefsKey, 0));
 
-                WakeWordSettings.SetEnabled(true);
+                SetEnabledWithExpectedLog(true);
                 Assert.IsTrue(WakeWordSettings.Enabled);
                 Assert.AreEqual(1, PlayerPrefs.GetInt(WakeWordSettings.PrefsKey, 0));
 
-                WakeWordSettings.Toggle();
+                SetEnabledWithExpectedLog(false);
                 Assert.IsFalse(WakeWordSettings.Enabled);
             }
             finally
             {
-                WakeWordSettings.SetEnabled(previous);
+                SetEnabledWithExpectedLog(previous);
             }
         }
 
@@ -119,16 +131,18 @@ namespace CardboardXR.Stereo.Tests
             var go = new GameObject("Settings Extras Test");
             try
             {
-                WakeWordSettings.SetEnabled(false);
+                SetEnabledWithExpectedLog(false);
                 var extras = go.AddComponent<SettingsExtras>();
+                ExpectWakeWordToggle(true);
                 extras.ToggleWakeWord();
                 Assert.IsTrue(WakeWordSettings.Enabled);
+                ExpectWakeWordToggle(false);
                 extras.ToggleWakeWord();
                 Assert.IsFalse(WakeWordSettings.Enabled);
             }
             finally
             {
-                WakeWordSettings.SetEnabled(previous);
+                SetEnabledWithExpectedLog(previous);
                 Object.DestroyImmediate(go);
             }
         }
