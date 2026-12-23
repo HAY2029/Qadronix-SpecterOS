@@ -85,6 +85,17 @@ namespace CardboardXR.UI
 
         static bool JoinsBackward(char c) => s_Forms.TryGetValue(c, out var f) && f.fin != '\0';
 
+        static (char isolated, char final) LamAlefLigatures(char alef)
+        {
+            switch (alef)
+            {
+                case '\u0622': return ('\uFEF5', '\uFEF6'); // alef madda
+                case '\u0623': return ('\uFEF7', '\uFEF8'); // alef hamza above
+                case '\u0625': return ('\uFEF9', '\uFEFA'); // alef hamza below
+                default: return ('\uFEFB', '\uFEFC');      // plain alef
+            }
+        }
+
         static bool IsLamAlefPartner(char c) => c is '\u0627' or '\u0622' or '\u0623' or '\u0625';
 
         static int PreviousBase(char[] chars, int index)
@@ -144,7 +155,8 @@ namespace CardboardXR.UI
                 if (c == '\u0644' && next >= 0 && IsLamAlefPartner(chars[next]))
                 {
                     var prevJoinsLam = prev >= 0 && JoinsForward(chars[prev]);
-                    builder.Append(prevJoinsLam ? '\uFEFC' : '\uFEFB');
+                    var (isolatedLigature, finalLigature) = LamAlefLigatures(chars[next]);
+                    builder.Append(prevJoinsLam ? finalLigature : isolatedLigature);
                     // Keep any harakat between lam and alef; NextBase skips them only for joining.
                     for (var mark = i + 1; mark < next; mark++)
                         builder.Append(chars[mark]);
