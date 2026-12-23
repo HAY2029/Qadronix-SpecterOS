@@ -257,8 +257,8 @@ jobs:
           if [ -n "$APKSIGNER" ]; then
             "$APKSIGNER" verify --verbose Builds/CardboardXR.apk
           else
-            echo "apksigner not found; checking for signature files"
-            unzip -Z1 Builds/CardboardXR.apk | grep -qE '^META-INF/.*\.(RSA|EC|DSA)$'
+            echo "::error::apksigner not found; cannot verify APK signature."
+            exit 1
           fi
 
       - name: Publish APK and version.json to releases repository
