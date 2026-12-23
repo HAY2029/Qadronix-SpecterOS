@@ -30,7 +30,7 @@ namespace CardboardXR.Stereo.Tests
                 GroqKeyStore.ResolveSource("", "", "", "build"));
             Assert.AreEqual(GroqKeyStore.KeySource.None,
                 GroqKeyStore.ResolveSource("", "", "", ""));
-            Assert.AreEqual("المفتاح مضبوط (من الإدخال)", GroqKeyStore.StatusText(GroqKeyStore.KeySource.Input));
+            Assert.AreEqual("المفتاح مضبوط لهذه الجلسة", GroqKeyStore.StatusText(GroqKeyStore.KeySource.Input));
             Assert.AreEqual("غير مضبوط", GroqKeyStore.StatusText(GroqKeyStore.KeySource.None));
         }
 
