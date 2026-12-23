@@ -54,13 +54,34 @@ namespace CardboardXR.Stereo.Tests
         [Test]
         public void UserKeyIsKeptInMemoryAndNeverWrittenToPlayerPrefs()
         {
-            GroqKeyStore.Clear();
-            GroqKeyStore.Save("gsk_session_test");
-            Assert.AreEqual("gsk_session_test", GroqKeyStore.ResolveKey(string.Empty));
-            Assert.IsTrue(GroqKeyStore.HasStoredKey);
-            Assert.IsFalse(PlayerPrefs.HasKey(GroqKeyStore.PrefsKey));
-            GroqKeyStore.Clear();
-            Assert.AreEqual(string.Empty, GroqKeyStore.ResolveKey(string.Empty));
+            var previousKey = PlayerPrefs.GetString(GroqKeyStore.PrefsKey, string.Empty);
+            var previousVerified = PlayerPrefs.GetInt(GroqKeyStore.VerifiedPrefsKey, 0);
+            try
+            {
+                PlayerPrefs.DeleteKey(GroqKeyStore.PrefsKey);
+                PlayerPrefs.DeleteKey(GroqKeyStore.VerifiedPrefsKey);
+                GroqKeyStore.Clear();
+                GroqKeyStore.Save("gsk_session_test");
+                Assert.AreEqual("gsk_session_test", GroqKeyStore.ResolveKey(string.Empty));
+                Assert.IsTrue(GroqKeyStore.HasStoredKey);
+                Assert.IsFalse(PlayerPrefs.HasKey(GroqKeyStore.PrefsKey));
+                GroqKeyStore.Clear();
+                Assert.AreEqual(string.Empty, GroqKeyStore.ResolveKey(string.Empty));
+            }
+            finally
+            {
+                GroqKeyStore.Clear();
+                if (!string.IsNullOrEmpty(previousKey))
+                {
+                    PlayerPrefs.SetString(GroqKeyStore.PrefsKey, previousKey);
+                    GroqKeyStore.Save(previousKey);
+                }
+                if (previousVerified != 0)
+                    PlayerPrefs.SetInt(GroqKeyStore.VerifiedPrefsKey, previousVerified);
+                else
+                    PlayerPrefs.DeleteKey(GroqKeyStore.VerifiedPrefsKey);
+                PlayerPrefs.Save();
+            }
         }
 
         [Test]
