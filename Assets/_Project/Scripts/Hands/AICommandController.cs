@@ -155,7 +155,7 @@ namespace CardboardXR.Hands
         public void SetApiKey(string key)
         {
             GroqKeyStore.Save(key);
-            Debug.Log(string.IsNullOrWhiteSpace(key) ? "[AI] Groq API key cleared" : "[AI] Groq API key saved");
+            Debug.Log(string.IsNullOrWhiteSpace(key) ? "[AI] Groq API key cleared" : "[AI] Groq API key set for this session");
         }
 
         public void ClearApiKey()
