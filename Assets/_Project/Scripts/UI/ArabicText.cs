@@ -219,7 +219,7 @@ namespace CardboardXR.UI
         {
             if ((c >= '\uFB50' && c <= '\uFDFF') || (c >= '\uFE70' && c <= '\uFEFF'))
                 return true;
-            return s_Forms.ContainsKey(c) || (c >= '\u0750' && c <= '\u077F');
+            return IsMark(c) || s_Forms.ContainsKey(c) || (c >= '\u0750' && c <= '\u077F');
         }
     }
 }
