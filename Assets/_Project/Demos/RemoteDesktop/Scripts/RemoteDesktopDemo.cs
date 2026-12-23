@@ -44,6 +44,7 @@ namespace CardboardXR.Demos.RemoteDesktop
         string m_ShownStatus;
         string m_StatusOverride;
         bool m_ControlEnabled;
+        bool m_TrustedLan;
         bool m_MouseHeld;
         bool m_DragLocked;
         bool m_InputPanelsVisible;
@@ -64,17 +65,18 @@ namespace CardboardXR.Demos.RemoteDesktop
             var port = LaunchOptions.GetInt("port", k_DefaultPort);
             var controlPort = LaunchOptions.GetInt("controlPort", k_DefaultControlPort);
             var pairingCode = LaunchOptions.GetString("pairingCode", "");
+            m_TrustedLan = LaunchOptions.GetInt("trustedLan", 0) == 1;
             if (port < 1 || port > 65535)
             {
                 m_StatusOverride = $"Invalid port {port}";
                 SetStatus(m_StatusOverride);
             }
             else
-                m_Client.Connect(host, port);
+                m_Client.Connect(host, port, pairingCode, m_TrustedLan);
             if (controlPort < 1 || controlPort > 65535 || controlPort == port)
                 m_ControlStatus.text = $"Invalid control port {controlPort}";
             else
-                m_ControlClient.Connect(host, controlPort, pairingCode);
+                m_ControlClient.Connect(host, controlPort, pairingCode, m_TrustedLan);
             InputHub.RegisterRemoteControl(this, SendControl, SetControlEnabled, ToggleDragLock);
             Debug.Log($"[RemoteDesktop] Connecting to {host}:{port}, control {controlPort}");
         }
@@ -266,8 +268,9 @@ namespace CardboardXR.Demos.RemoteDesktop
                 return;
             m_StatusOverride = null;
             var pairingCode = LaunchOptions.GetString("pairingCode", "");
-            m_Client.Connect(m_Found.Host, m_Found.Port);
-            m_ControlClient.Connect(m_Found.Host, m_Found.ControlPort, pairingCode);
+            m_TrustedLan = LaunchOptions.GetInt("trustedLan", 0) == 1;
+            m_Client.Connect(m_Found.Host, m_Found.Port, pairingCode, m_TrustedLan);
+            m_ControlClient.Connect(m_Found.Host, m_Found.ControlPort, pairingCode, m_TrustedLan);
             SetStatus(m_Client.Status);
             Debug.Log($"[RemoteDesktop] Connecting to found PC {m_Found.Host}:{m_Found.Port}, control {m_Found.ControlPort}");
         }
@@ -295,9 +298,10 @@ namespace CardboardXR.Demos.RemoteDesktop
                 return;
             }
             m_StatusOverride = null;
-            m_Client.Connect(host, port);
+            m_TrustedLan = LaunchOptions.GetInt("trustedLan", 0) == 1;
+            m_Client.Connect(host, port, pairingCode, m_TrustedLan);
             if (controlPort >= 1 && controlPort <= 65535 && controlPort != port)
-                m_ControlClient.Connect(host, controlPort, pairingCode);
+                m_ControlClient.Connect(host, controlPort, pairingCode, m_TrustedLan);
             SetStatus(m_Client.Status);
             Debug.Log($"[RemoteDesktop] Reconnecting to {host}:{port}, control {controlPort}");
         }
