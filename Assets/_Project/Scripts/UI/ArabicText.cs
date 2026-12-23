@@ -145,6 +145,9 @@ namespace CardboardXR.UI
                 {
                     var prevJoinsLam = prev >= 0 && JoinsForward(chars[prev]);
                     builder.Append(prevJoinsLam ? '\uFEFC' : '\uFEFB');
+                    // Keep any harakat between lam and alef; NextBase skips them only for joining.
+                    for (var mark = i + 1; mark < next; mark++)
+                        builder.Append(chars[mark]);
                     i = next;
                     continue;
                 }
