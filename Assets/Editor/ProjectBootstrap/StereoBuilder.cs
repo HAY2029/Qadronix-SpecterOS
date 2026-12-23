@@ -175,10 +175,19 @@ namespace ProjectBootstrap
         static void DeleteBuildKeyFile()
         {
             var path = System.IO.Path.Combine(BuildKeyFolder, CardboardXR.Hands.GroqKeyStore.BuildKeyResource + ".txt");
+            var deleted = false;
             if (System.IO.File.Exists(path))
+            {
                 System.IO.File.Delete(path);
+                deleted = true;
+            }
             if (System.IO.File.Exists(path + ".meta"))
+            {
                 System.IO.File.Delete(path + ".meta");
+                deleted = true;
+            }
+            if (deleted)
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
         }
 
         static void RemoveTemporaryResourcesFolder()
