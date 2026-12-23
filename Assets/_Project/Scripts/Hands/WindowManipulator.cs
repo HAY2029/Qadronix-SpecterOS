@@ -46,6 +46,13 @@ namespace CardboardXR.Hands
         M3Fade m_Fade;
         SpatialWindow m_SpatialWindow;
 
+        SpatialWindow GetSpatialWindow()
+        {
+            if (m_SpatialWindow == null)
+                m_SpatialWindow = GetComponent<SpatialWindow>();
+            return m_SpatialWindow;
+        }
+
         public bool IsDragging => m_Dragging;
         public bool IsSettling => m_Settling;
         public event System.Action DragStarted;
@@ -76,7 +83,7 @@ namespace CardboardXR.Hands
 
         void OnDisable()
         {
-            m_SpatialWindow?.PauseIdleMotion();
+            GetSpatialWindow()?.PauseIdleMotion();
             PinchRouter.Unregister(this);
         }
 
@@ -116,7 +123,7 @@ namespace CardboardXR.Hands
             {
                 m_Window.SetPositionAndRotation(m_SettleTarget, m_SettleRotation);
                 m_Settling = false;
-                m_SpatialWindow?.ResumeIdleMotion();
+                GetSpatialWindow()?.ResumeIdleMotion();
             }
         }
 
