@@ -6,18 +6,18 @@ namespace CardboardXR.Stereo.Tests
     public class GroqBuildKeyTests
     {
         [Test]
-        public void BuildTimeKeyIsTheLastFallback()
+        public void BuildTimeKeyIsIgnored()
         {
             Assert.AreEqual("env", GroqKeyStore.ResolveKey("env", "saved", "serialized", "build"));
             Assert.AreEqual("saved", GroqKeyStore.ResolveKey("", "saved", "serialized", "build"));
             Assert.AreEqual("serialized", GroqKeyStore.ResolveKey("", "", "serialized", "build"));
-            Assert.AreEqual("build", GroqKeyStore.ResolveKey("", "", "", "build"));
+            Assert.AreEqual(string.Empty, GroqKeyStore.ResolveKey("", "", "", "build"));
             Assert.AreEqual(string.Empty, GroqKeyStore.ResolveKey("", "", "", ""));
             Assert.AreEqual(string.Empty, GroqKeyStore.ResolveKey(null, null, null, null));
         }
 
         [Test]
-        public void KeySourceDistinguishesBuildFromInputAndNone()
+        public void KeySourceDistinguishesInputFromNone()
         {
             Assert.AreEqual(GroqKeyStore.KeySource.Input,
                 GroqKeyStore.ResolveSource("env", "", "", "build"));
@@ -25,11 +25,10 @@ namespace CardboardXR.Stereo.Tests
                 GroqKeyStore.ResolveSource("", "saved", "", "build"));
             Assert.AreEqual(GroqKeyStore.KeySource.Input,
                 GroqKeyStore.ResolveSource("", "", "serialized", "build"));
-            Assert.AreEqual(GroqKeyStore.KeySource.Build,
+            Assert.AreEqual(GroqKeyStore.KeySource.None,
                 GroqKeyStore.ResolveSource("", "", "", "build"));
             Assert.AreEqual(GroqKeyStore.KeySource.None,
                 GroqKeyStore.ResolveSource("", "", "", ""));
-            Assert.AreEqual("المفتاح مضبوط (من البناء)", GroqKeyStore.StatusText(GroqKeyStore.KeySource.Build));
             Assert.AreEqual("المفتاح مضبوط (من الإدخال)", GroqKeyStore.StatusText(GroqKeyStore.KeySource.Input));
             Assert.AreEqual("غير مضبوط", GroqKeyStore.StatusText(GroqKeyStore.KeySource.None));
         }
@@ -38,7 +37,7 @@ namespace CardboardXR.Stereo.Tests
         public void PublishBuildsNeverInjectTheKey()
         {
             Assert.IsFalse(GroqKeyStore.ShouldInjectBuildKey(publishBuild: true, "gsk_example"));
-            Assert.IsTrue(GroqKeyStore.ShouldInjectBuildKey(publishBuild: false, "gsk_example"));
+            Assert.IsFalse(GroqKeyStore.ShouldInjectBuildKey(publishBuild: false, "gsk_example"));
             Assert.IsFalse(GroqKeyStore.ShouldInjectBuildKey(publishBuild: false, ""));
             Assert.IsFalse(GroqKeyStore.ShouldInjectBuildKey(publishBuild: false, null));
             Assert.IsTrue(GroqKeyStore.IsPublishValue("true"));
