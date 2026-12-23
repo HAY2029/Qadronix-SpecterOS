@@ -20,6 +20,7 @@ from streamer import (
     MIN_FPS,
     MIN_QUALITY,
     DesktopStreamer,
+    build_client_launch_args,
     list_monitors,
 )
 
@@ -452,12 +453,17 @@ class StreamerApp:
         if control_port is None or control_port == port:
             messagebox.showwarning("Invalid control port", "Use a valid port different from the video port.")
             return
-        args = "--es host %s --ei port %d --ei controlPort %d" % (
-            self.local_ip, port, control_port
-        )
-        args += " --ei trustedLan %d" % (1 if trusted else 0)
-        if not trusted:
-            args += " --es pairingCode %s" % self.streamer.pairing_code
+        try:
+            args = build_client_launch_args(
+                self.local_ip,
+                port,
+                control_port,
+                trusted_lan=trusted,
+                pairing_code=self.streamer.pairing_code if not trusted else None,
+            )
+        except ValueError as error:
+            messagebox.showwarning("Invalid connection settings", str(error))
+            return
         self.root.clipboard_clear()
         self.root.clipboard_append(args)
         self.root.update_idletasks()
