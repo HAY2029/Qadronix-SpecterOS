@@ -35,7 +35,7 @@ namespace CardboardXR.Hands
             return ResolveSource(SafeEnvironmentValue(), s_SessionKey, string.Empty, string.Empty);
         }
 
-        /// <summary>Pure source resolution. The buildKey parameter is ignored for compatibility.</summary>
+        /// <summary>Pure source resolution. Serialized and build-resource keys are ignored for compatibility.</summary>
         public static KeySource ResolveSource(string environmentKey, string savedKey, string serializedKey, string buildKey)
         {
             if (!string.IsNullOrWhiteSpace(environmentKey) || !string.IsNullOrWhiteSpace(savedKey))
@@ -59,11 +59,11 @@ namespace CardboardXR.Hands
             return ResolveKey(SafeEnvironmentValue(), s_SessionKey, string.Empty, string.Empty);
         }
 
-        /// <summary>Pure resolution order, kept separate so EditMode tests need no PlayerPrefs or environment.</summary>
+        /// <summary>Pure environment/session resolution, kept separate so EditMode tests need no PlayerPrefs.</summary>
         public static string ResolveKey(string environmentKey, string savedKey, string serializedKey) =>
             ResolveKey(environmentKey, savedKey, serializedKey, string.Empty);
 
-        /// <summary>Pure resolution order; the legacy buildKey argument is ignored.</summary>
+        /// <summary>Pure environment/session resolution; serialized and build-resource arguments are ignored.</summary>
         public static string ResolveKey(string environmentKey, string savedKey, string serializedKey, string buildKey)
         {
             if (!string.IsNullOrWhiteSpace(environmentKey))
@@ -94,7 +94,7 @@ namespace CardboardXR.Hands
         /// <summary>No build may embed an API key. Users enter their own key at runtime.</summary>
         public static bool ShouldInjectBuildKey(bool publishBuild, string key) => false;
 
-        /// <summary>True when the environment, the saved key or the serialized field gives a key.</summary>
+        /// <summary>True when an environment or current-session key is available; serialized fields are ignored.</summary>
         public static bool HasKey(string serializedKey) => !string.IsNullOrWhiteSpace(ResolveKey(serializedKey));
 
         /// <summary>True when a key is available in this app session. Keys are never persisted in PlayerPrefs.</summary>
