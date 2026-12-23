@@ -249,8 +249,10 @@ namespace CardboardXR.Hands
             if (text == null)
                 return;
             var shown = value ?? string.Empty;
-            text.isRightToLeftText = ArabicText.ContainsArabic(shown);
-            text.text = ArabicText.Shape(shown);
+            var rtl = ArabicText.ContainsArabic(shown);
+            text.isRightToLeftText = rtl;
+            text.alignment = rtl ? TextAlignmentOptions.Right : TextAlignmentOptions.Center;
+            text.text = rtl ? ArabicText.Shape(shown) : shown;
         }
 
         static void SetButtonText(M3Button button, string value)
@@ -258,8 +260,7 @@ namespace CardboardXR.Hands
             if (button == null || button.Label == null)
                 return;
             var shown = value ?? string.Empty;
-            button.Label.isRightToLeftText = ArabicText.ContainsArabic(shown);
-            button.Label.text = ArabicText.Shape(shown);
+            button.Text = shown;
         }
     }
 }
