@@ -37,11 +37,10 @@ only, not the whole virtual desktop. The capture and network threads are
 separate with a latest-frame slot, JPEG quality and resolution adapt between
 50% and 100% from the measured frame time, and `TCP_NODELAY` stays on.
 
-The window has the option "اتصال مباشر دون رمز على الشبكة المحلية", on by default. The QR code shows the host and ports. Turn the option off to require a fresh six-digit pairing code on both TCP channels. A system tray icon
+The window has the option "اتصال مباشر دون رمز على الشبكة المحلية", on by default. In this mode the panel shows the host and ports directly and no pairing code is generated. Turn the option off to require a fresh six-digit pairing code on both TCP channels; the panel then displays a QR code for pairing. A system tray icon
 shows the connection state and IP, toggles the window and server, and copies
-the pairing details to the clipboard. While the server runs, a UDP discovery
-broadcast is sent every 2 seconds to port `7892/UDP` (without the pairing
-code).
+the connection details to the clipboard. While the server runs, a UDP discovery
+broadcast is sent every 2 seconds to port `7892/UDP` (without a pairing code).
 
 In Remote Desktop, turn on **Enable control**, then use **Drag lock** to hold
 the Windows left button while gaze moves over the streamed screen. Turn Drag
