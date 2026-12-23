@@ -50,7 +50,7 @@ namespace CardboardXR.Hands
 
         public static string StatusText(KeySource source) => source switch
         {
-            KeySource.Input => "المفتاح مضبوط (من الإدخال)",
+            KeySource.Input => "المفتاح مضبوط لهذه الجلسة",
             _ => "غير مضبوط",
         };
 
