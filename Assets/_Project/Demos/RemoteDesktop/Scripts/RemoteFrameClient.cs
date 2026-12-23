@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Net.Sockets;
+using System.Text;
 using System.Threading;
 
 namespace CardboardXR.Demos.RemoteDesktop
@@ -25,16 +26,27 @@ namespace CardboardXR.Demos.RemoteDesktop
             }
         }
 
-        public void Connect(string host, int port)
+        public void Connect(string host, int port, string pairingCode, bool trustedLan)
         {
             Stop();
+            if (string.IsNullOrWhiteSpace(host) || port < 1 || port > 65535)
+            {
+                lock (m_Lock) m_Status = "Invalid PC address";
+                return;
+            }
+            if (!trustedLan && !IsValidPairingCode(pairingCode))
+            {
+                lock (m_Lock) m_Status = "Pairing code required — copy the launch arguments from DesktopStreamer";
+                return;
+            }
             lock (m_Lock)
             {
                 m_LatestFrame = null;
                 m_Status = $"Connecting to {host}:{port}";
                 m_Running = true;
                 var generation = ++m_Generation;
-                m_Thread = new Thread(() => ReadFrames(host, port, generation)) { IsBackground = true, Name = "RemoteDesktop" };
+                m_Thread = new Thread(() => ReadFrames(host, port, pairingCode, trustedLan, generation))
+                { IsBackground = true, Name = "RemoteDesktop" };
                 m_Thread.Start();
             }
         }
@@ -68,12 +80,12 @@ namespace CardboardXR.Demos.RemoteDesktop
 
         public void Dispose() => Stop();
 
-        void ReadFrames(string host, int port, int generation)
+        void ReadFrames(string host, int port, string pairingCode, bool trustedLan, int generation)
         {
             TcpClient client = null;
             try
             {
-                client = new TcpClient();
+                client = new TcpClient { ReceiveTimeout = 5000, SendTimeout = 5000 };
                 lock (m_Lock)
                 {
                     if (!IsRunning(generation))
@@ -81,8 +93,19 @@ namespace CardboardXR.Demos.RemoteDesktop
                     m_Client = client;
                 }
                 client.Connect(host, port);
-                SetStatus($"Connected to {host}:{port}", generation);
                 using var stream = client.GetStream();
+                stream.ReadTimeout = 5000;
+                stream.WriteTimeout = 5000;
+                if (!trustedLan)
+                {
+                    var request = Encoding.ASCII.GetBytes("PAIR " + pairingCode + "\\n");
+                    stream.Write(request, 0, request.Length);
+                    stream.Flush();
+                    var response = ReadLine(stream);
+                    if (!string.Equals(response, "OK PAIRED", StringComparison.Ordinal))
+                        throw new InvalidDataException("Video pairing rejected — check the six-digit code");
+                }
+                SetStatus($"Connected to {host}:{port}", generation);
                 while (IsRunning(generation))
                 {
                     var frame = RemoteFrameProtocol.ReadFrame(stream);
@@ -109,6 +132,31 @@ namespace CardboardXR.Demos.RemoteDesktop
                         m_Client = null;
                 }
             }
+        }
+
+        static bool IsValidPairingCode(string code)
+        {
+            if (code == null || code.Length != 6)
+                return false;
+            foreach (var character in code)
+                if (character < '0' || character > '9')
+                    return false;
+            return true;
+        }
+
+        static string ReadLine(Stream stream)
+        {
+            var line = new StringBuilder(64);
+            while (line.Length < 128)
+            {
+                var value = stream.ReadByte();
+                if (value < 0)
+                    throw new EndOfStreamException("Pairing response ended unexpectedly");
+                if (value == '\\n')
+                    return line.ToString().TrimEnd('\\r');
+                line.Append((char)value);
+            }
+            throw new InvalidDataException("Pairing response is too long");
         }
 
         bool IsRunning(int generation)
