@@ -144,15 +144,8 @@ namespace CardboardXR.Hands
             if (m_IdleMotionPaused || !m_IdleBaseValid)
                 ResumeIdleMotion();
 
-            var t = Time.unscaledTime * k_IdleMotionSpeed + m_IdlePhase;
-            var offset = new Vector3(
-                Mathf.Sin(t * 0.73f + m_IdlePhase * 0.7f) * k_IdleSideAmplitude,
-                Mathf.Sin(t * 1.11f + m_IdlePhase) * k_IdleVerticalAmplitude,
-                Mathf.Sin(t * 0.57f + m_IdlePhase * 1.3f) * k_IdleSideAmplitude * 0.5f);
-            var rotation = Quaternion.Euler(
-                Mathf.Sin(t * 0.61f + m_IdlePhase) * k_IdleRotationAmplitude * 0.55f,
-                Mathf.Sin(t * 0.83f + m_IdlePhase * 0.4f) * k_IdleRotationAmplitude,
-                Mathf.Sin(t * 0.49f + m_IdlePhase * 1.2f) * k_IdleRotationAmplitude * 0.7f);
+            var offset = CalculateIdleOffset(Time.unscaledTime, m_IdlePhase);
+            var rotation = CalculateIdleRotation(Time.unscaledTime, m_IdlePhase);
             var worldOffset = m_IdleBaseRotation * offset;
             var worldRotation = m_IdleBaseRotation * rotation;
             m_Surface.SetPositionAndRotation(m_IdleBasePosition + worldOffset, worldRotation);
@@ -229,6 +222,15 @@ namespace CardboardXR.Hands
                 Mathf.Sin(t * 0.73f + phase * 0.7f) * k_IdleSideAmplitude,
                 Mathf.Sin(t * 1.11f + phase) * k_IdleVerticalAmplitude,
                 Mathf.Sin(t * 0.57f + phase * 1.3f) * k_IdleSideAmplitude * 0.5f);
+        }
+
+        public static Quaternion CalculateIdleRotation(float time, float phase)
+        {
+            var t = time * k_IdleMotionSpeed + phase;
+            return Quaternion.Euler(
+                Mathf.Sin(t * 0.61f + phase) * k_IdleRotationAmplitude * 0.55f,
+                Mathf.Sin(t * 0.83f + phase * 0.4f) * k_IdleRotationAmplitude,
+                Mathf.Sin(t * 0.49f + phase * 1.2f) * k_IdleRotationAmplitude * 0.7f);
         }
 
         void Update()
