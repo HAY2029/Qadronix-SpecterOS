@@ -136,6 +136,8 @@ namespace CardboardXR.Stereo.Tests
             Assert.AreEqual("\uFE8D", ArabicText.Shape("ا"));
             Assert.AreEqual("\uFEFB", ArabicText.Shape("لا"));
             Assert.AreEqual("\uFE90\uFEFC", ArabicText.Shape("بلا"));
+            Assert.AreEqual("\uFEFB\u064E", ArabicText.Shape("لَأ"),
+                "harakat between lam and alef must survive ligature formation");
             Assert.AreEqual("Qadronix", ArabicText.Shape("Qadronix"));
             // Mixed text is pre-ordered for TMP's RTL pass: the number and Latin word stay readable.
             Assert.IsTrue(ArabicText.Shape("مرحبا 123").EndsWith(" 321"));
