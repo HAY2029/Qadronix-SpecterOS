@@ -1,4 +1,4 @@
-"""CardboardXR Desktop Streamer - dark-themed tkinter GUI."""
+"""Qadronix SpecterOS Desktop Streamer - dark-themed tkinter GUI."""
 
 import argparse
 import queue
@@ -740,7 +740,7 @@ class StreamerApp:
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="CardboardXR Desktop Streamer")
+    parser = argparse.ArgumentParser(description="Qadronix SpecterOS Desktop Streamer")
     parser.add_argument(
         "--trusted-lan", dest="trusted_lan", action="store_true",
         help="Disable video and control pairing (only on an isolated, trusted LAN)",
