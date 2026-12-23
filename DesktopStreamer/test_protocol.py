@@ -190,7 +190,7 @@ class LoopbackStreamTests(unittest.TestCase):
 
 class ControlPairingTests(unittest.TestCase):
     def test_pairing_is_enabled_by_default(self):
-        streamer = DesktopStreamer(port=free_port(), control_port=free_port())
+        streamer = DesktopStreamer()
         self.assertFalse(streamer.get_status()["trusted_lan"])
 
     def setUp(self):
