@@ -548,7 +548,7 @@ class StreamerApp:
             self._discovery = None
 
     def _update_pairing_qr(self):
-        if self.streamer is None or not self.streamer.is_running or not self.streamer.pairing_code:
+        if self.streamer is None or not self.streamer.is_running:
             self._qr_image = None
             self.qr_label.configure(image="", text="Start Server to show the connection details")
             return
@@ -558,6 +558,10 @@ class StreamerApp:
                 image="",
                 text="LAN Trusted Mode: direct connection without a pairing code",
             )
+            return
+        if not self.streamer.pairing_code:
+            self._qr_image = None
+            self.qr_label.configure(image="", text="Start Server to generate the pairing code")
             return
         port = self._current_port() or DEFAULT_PORT
         control_port = self._current_control_port() or DEFAULT_CONTROL_PORT
