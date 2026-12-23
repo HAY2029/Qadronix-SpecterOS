@@ -220,8 +220,8 @@ jobs:
             JAVA_BIN=$(readlink -f "$(command -v java)")
             export JAVA_HOME="$(dirname "$(dirname "$JAVA_BIN")")"
           else
-            echo "Java not found; skipping APK signature verification."
-            exit 0
+            echo "::error::Java not found; cannot verify APK signature."
+            exit 1
           fi
           APKSIGNER=$(find /opt /usr/local -path '*build-tools*/apksigner' -type f 2>/dev/null | sort | tail -1 || true)
           if [ -n "$APKSIGNER" ]; then
