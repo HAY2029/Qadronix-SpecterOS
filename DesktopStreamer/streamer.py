@@ -679,6 +679,8 @@ class DesktopStreamer:
                         continue
                     conn.settimeout(SEND_TIMEOUT)
                     client = conn
+                    with self._lock:
+                        self._client_sock = client
                     client_ip = addr[0]
                     window_start = time.perf_counter()
                     window_frames = 0
@@ -713,6 +715,8 @@ class DesktopStreamer:
                         if new_conn is not None:
                             self._close_client(client)
                             client = new_conn
+                            with self._lock:
+                                self._client_sock = client
                             client_ip = addr[0]
                             window_start = time.perf_counter()
                             window_frames = 0
@@ -743,6 +747,8 @@ class DesktopStreamer:
                         ConnectionAbortedError, socket.timeout, OSError):
                     self._close_client(client)
                     client = None
+                    with self._lock:
+                        self._client_sock = None
                     client_ip = None
                     self._set_state("waiting", None)
                     window_start = time.perf_counter()
