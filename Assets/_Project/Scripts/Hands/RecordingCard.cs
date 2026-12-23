@@ -13,8 +13,10 @@ namespace CardboardXR.Hands
     /// (ScreenRecorder; the status line turns red and counts 0:00 / 2:00 while recording, no
     /// microphone) and send the saved MP4 plus session.log to the Desktop Streamer over the
     /// control port (RecordingUploadClient). The log is attached only when its strict secret check
-    /// passes. The PC is found on UDP 7892 when no host launch option is set, and LAN Trusted Mode
-    /// needs no pairing code; optional launch options: host, controlPort, pairingCode. Logs [Record].
+    /// passes. The PC is found on UDP 7892 when no host launch option is set; the current six-digit
+    /// LAN Trusted Mode is the default and needs no pairing code; trustedLan 0 opts into pairing.
+    /// Optional launch options: host, controlPort,
+    /// pairingCode. Logs [Record].
     /// </summary>
     public class RecordingCard : MonoBehaviour
     {
@@ -128,6 +130,12 @@ namespace CardboardXR.Hands
             var host = LaunchOptions.GetString("host", string.Empty);
             var port = LaunchOptions.GetInt("controlPort", RecordingUploadClient.DefaultControlPort);
             var pairingCode = LaunchOptions.GetString("pairingCode", string.Empty);
+            var trustedLan = LaunchOptions.GetInt("trustedLan", 1) == 1;
+            if (!trustedLan && !RecordingUpload.IsValidPairingCode(pairingCode))
+            {
+                ShowMessage("أدخل رمز الاقتران المكوّن من 6 أرقام في خيارات تشغيل التطبيق أولاً");
+                return;
+            }
             var path = m_Recorder.LastPath;
             var fileName = m_Recorder.LastFileName;
             var logPath = Path.Combine(Application.persistentDataPath, "session.log");
@@ -149,7 +157,8 @@ namespace CardboardXR.Hands
                         targetPort = foundPort;
                         Debug.Log("[Record] Found PC on the LAN: " + targetHost);
                     }
-                    result = RecordingUploadClient.SendRecording(targetHost, targetPort, pairingCode, path, fileName, logPath);
+                    result = RecordingUploadClient.SendRecording(targetHost, targetPort, pairingCode, trustedLan,
+                        path, fileName, logPath);
                 }
                 catch (Exception e)
                 {
@@ -240,10 +249,8 @@ namespace CardboardXR.Hands
             if (text == null)
                 return;
             var shown = value ?? string.Empty;
-            var rtl = ArabicText.ContainsArabic(shown);
-            text.isRightToLeftText = rtl;
-            text.alignment = rtl ? TextAlignmentOptions.Right : TextAlignmentOptions.Center;
-            text.text = rtl ? ArabicText.Shape(shown) : shown;
+            text.isRightToLeftText = ArabicText.ContainsArabic(shown);
+            text.text = ArabicText.Shape(shown);
         }
 
         static void SetButtonText(M3Button button, string value)
@@ -251,7 +258,8 @@ namespace CardboardXR.Hands
             if (button == null || button.Label == null)
                 return;
             var shown = value ?? string.Empty;
-            button.Text = shown;
+            button.Label.isRightToLeftText = ArabicText.ContainsArabic(shown);
+            button.Label.text = ArabicText.Shape(shown);
         }
     }
 }
