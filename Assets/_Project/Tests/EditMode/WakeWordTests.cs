@@ -131,7 +131,7 @@ namespace CardboardXR.Stereo.Tests
             var go = new GameObject("Settings Extras Test");
             try
             {
-                WakeWordSettings.SetEnabled(false);
+                SetEnabledWithExpectedLog(false);
                 var extras = go.AddComponent<SettingsExtras>();
                 ExpectWakeWordToggle(true);
                 extras.ToggleWakeWord();
@@ -142,7 +142,7 @@ namespace CardboardXR.Stereo.Tests
             }
             finally
             {
-                WakeWordSettings.SetEnabled(previous);
+                SetEnabledWithExpectedLog(previous);
                 Object.DestroyImmediate(go);
             }
         }
