@@ -93,6 +93,7 @@ namespace ProjectBootstrap
                 EditorApplication.Exit(1);
                 return;
             }
+            s_ResourcesFolderExistedBeforeBuild = System.IO.Directory.Exists(BuildKeyFolder);
             var keyInjected = InjectBuildKey();
             var buildInfoInjected = InjectBuildInfo();
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
@@ -118,6 +119,7 @@ namespace ProjectBootstrap
         }
 
         const string BuildKeyFolder = "Assets/Resources";
+        static bool s_ResourcesFolderExistedBeforeBuild;
 
         // Application packages are public artifacts: never embed a Groq API key in Resources.
         // A user supplies a personal key at runtime in the app's AI settings instead.
@@ -160,8 +162,7 @@ namespace ProjectBootstrap
                 System.IO.File.Delete(path);
             if (System.IO.File.Exists(path + ".meta"))
                 System.IO.File.Delete(path + ".meta");
-            if (System.IO.File.Exists(BuildKeyFolder + ".meta"))
-                System.IO.File.Delete(BuildKeyFolder + ".meta");
+            RemoveTemporaryResourcesFolder();
         }
 
         static void RemoveInjectedKey(bool injected)
@@ -178,8 +179,19 @@ namespace ProjectBootstrap
                 System.IO.File.Delete(path);
             if (System.IO.File.Exists(path + ".meta"))
                 System.IO.File.Delete(path + ".meta");
-            if (System.IO.File.Exists(BuildKeyFolder + ".meta"))
-                System.IO.File.Delete(BuildKeyFolder + ".meta");
+        }
+
+        static void RemoveTemporaryResourcesFolder()
+        {
+            // Never delete a pre-existing Unity folder meta: it may identify other Resources assets.
+            if (s_ResourcesFolderExistedBeforeBuild || !System.IO.Directory.Exists(BuildKeyFolder))
+                return;
+            if (System.IO.Directory.GetFileSystemEntries(BuildKeyFolder).Length != 0)
+                return;
+            System.IO.Directory.Delete(BuildKeyFolder);
+            var folderMeta = BuildKeyFolder + ".meta";
+            if (System.IO.File.Exists(folderMeta))
+                System.IO.File.Delete(folderMeta);
         }
 
         // For published builds (Tools/release_android.sh). CARDBOARDXR_VERSION (1.2.3) sets the version
