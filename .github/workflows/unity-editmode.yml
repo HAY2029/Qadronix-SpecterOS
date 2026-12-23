@@ -88,3 +88,14 @@ jobs:
           if result != "Passed" or total <= 0 or failed:
               raise SystemExit(1)
           PY
+
+      - name: Upload Unity EditMode diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Unity-EditMode-diagnostics
+          path: |
+            ${{ runner.temp }}/unity-editmode-results.xml
+            ${{ runner.temp }}/unity-editmode-tests.log
+          if-no-files-found: warn
+          retention-days: 7
