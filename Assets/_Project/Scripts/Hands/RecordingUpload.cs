@@ -150,7 +150,7 @@ namespace CardboardXR.Hands
 
         /// <summary>
         /// Listens for the DesktopStreamer's UDP discovery packet on port 7892 and returns the PC's
-        /// host and control port, so an upload needs no host or pairingCode launch option.
+        /// host and control port, so an upload needs no host launch option; secure mode still needs pairingCode.
         /// </summary>
         public static bool TryDiscover(int timeoutMs, out string host, out int controlPort)
         {
