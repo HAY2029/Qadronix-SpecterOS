@@ -51,6 +51,18 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void UserKeyIsKeptInMemoryAndNeverWrittenToPlayerPrefs()
+        {
+            GroqKeyStore.Clear();
+            GroqKeyStore.Save("gsk_session_test");
+            Assert.AreEqual("gsk_session_test", GroqKeyStore.ResolveKey(string.Empty));
+            Assert.IsTrue(GroqKeyStore.HasStoredKey);
+            Assert.IsFalse(PlayerPrefs.HasKey(GroqKeyStore.PrefsKey));
+            GroqKeyStore.Clear();
+            Assert.AreEqual(string.Empty, GroqKeyStore.ResolveKey(string.Empty));
+        }
+
+        [Test]
         public void ConnectionFailureExplainsTheReasonWithoutTheKey()
         {
             Assert.AreEqual("المفتاح غير مضبوط", AICommandController.ConnectionNoKey);
