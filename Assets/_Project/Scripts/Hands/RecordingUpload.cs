@@ -134,12 +134,15 @@ namespace CardboardXR.Hands
     {
         public const int DefaultControlPort = 7891;
         public const int DiscoveryPort = 7892;
+        public const string TrustedPairLine = "PAIR TRUSTED";
         const int ConnectTimeoutMs = 5000;
         const int IoTimeoutMs = 15000;
 
         /// <summary>First control line. Throws rather than silently disabling authentication.</summary>
-        public static string BuildPairLine(string pairingCode)
+        public static string BuildPairLine(string pairingCode, bool trustedLan = false)
         {
+            if (trustedLan)
+                return TrustedPairLine;
             if (!RecordingUpload.IsValidPairingCode(pairingCode))
                 throw new ArgumentException("A six-digit pairing code is required", nameof(pairingCode));
             return "PAIR " + pairingCode;
@@ -222,10 +225,10 @@ namespace CardboardXR.Hands
                 CultureInfo.InvariantCulture, out var value) ? value : 0;
         }
 
-        public static RecordingUploadResult SendRecording(string host, int port, string pairingCode, string filePath,
-            string fileName, string logPath)
+        public static RecordingUploadResult SendRecording(string host, int port, string pairingCode, bool trustedLan,
+            string filePath, string fileName, string logPath)
         {
-            if (!RecordingUpload.IsValidPairingCode(pairingCode))
+            if (!trustedLan && !RecordingUpload.IsValidPairingCode(pairingCode))
                 return Fail("أدخل رمز الاقتران المكوّن من 6 أرقام من DesktopStreamer أولاً.");
             if (string.IsNullOrWhiteSpace(host) || port < 1 || port > 65535)
                 return Fail("لم يُعثر على حاسوب على الشبكة. شغّل DesktopStreamer على نفس شبكة الواي فاي.");
@@ -259,7 +262,7 @@ namespace CardboardXR.Hands
                 stream.ReadTimeout = IoTimeoutMs;
                 stream.WriteTimeout = IoTimeoutMs;
 
-                WriteLine(stream, BuildPairLine(pairingCode));
+                WriteLine(stream, BuildPairLine(pairingCode, trustedLan));
                 var pairing = ReadLine(stream);
                 if (pairing.StartsWith("ERR", StringComparison.Ordinal))
                 {
