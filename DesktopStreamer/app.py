@@ -455,9 +455,8 @@ class StreamerApp:
         args = "--es host %s --ei port %d --ei controlPort %d" % (
             self.local_ip, port, control_port
         )
-        if trusted:
-            args += " --ei trustedLan 1"
-        else:
+        args += " --ei trustedLan %d" % (1 if trusted else 0)
+        if not trusted:
             args += " --es pairingCode %s" % self.streamer.pairing_code
         self.root.clipboard_clear()
         self.root.clipboard_append(args)
