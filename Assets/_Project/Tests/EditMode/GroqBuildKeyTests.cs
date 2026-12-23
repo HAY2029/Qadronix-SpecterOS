@@ -1,5 +1,6 @@
 using CardboardXR.Hands;
 using NUnit.Framework;
+using UnityEngine;
 
 namespace CardboardXR.Stereo.Tests
 {
