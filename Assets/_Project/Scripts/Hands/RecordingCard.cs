@@ -13,8 +13,9 @@ namespace CardboardXR.Hands
     /// (ScreenRecorder; the status line turns red and counts 0:00 / 2:00 while recording, no
     /// microphone) and send the saved MP4 plus session.log to the Desktop Streamer over the
     /// control port (RecordingUploadClient). The log is attached only when its strict secret check
-    /// passes. The PC is found on UDP 7892 when no host launch option is set, and LAN Trusted Mode
-    /// needs no pairing code; optional launch options: host, controlPort, pairingCode. Logs [Record].
+    /// passes. The PC is found on UDP 7892 when no host launch option is set; the current six-digit
+    /// pairingCode launch option is required for uploads. Optional launch options: host, controlPort,
+    /// pairingCode. Logs [Record].
     /// </summary>
     public class RecordingCard : MonoBehaviour
     {
@@ -128,6 +129,11 @@ namespace CardboardXR.Hands
             var host = LaunchOptions.GetString("host", string.Empty);
             var port = LaunchOptions.GetInt("controlPort", RecordingUploadClient.DefaultControlPort);
             var pairingCode = LaunchOptions.GetString("pairingCode", string.Empty);
+            if (!RecordingUpload.IsValidPairingCode(pairingCode))
+            {
+                ShowMessage("أدخل رمز الاقتران المكوّن من 6 أرقام في خيارات تشغيل التطبيق أولاً");
+                return;
+            }
             var path = m_Recorder.LastPath;
             var fileName = m_Recorder.LastFileName;
             var logPath = Path.Combine(Application.persistentDataPath, "session.log");
