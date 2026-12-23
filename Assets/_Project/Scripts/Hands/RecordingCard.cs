@@ -129,7 +129,8 @@ namespace CardboardXR.Hands
             var host = LaunchOptions.GetString("host", string.Empty);
             var port = LaunchOptions.GetInt("controlPort", RecordingUploadClient.DefaultControlPort);
             var pairingCode = LaunchOptions.GetString("pairingCode", string.Empty);
-            if (!RecordingUpload.IsValidPairingCode(pairingCode))
+            var trustedLan = LaunchOptions.GetInt("trustedLan", 0) == 1;
+            if (!trustedLan && !RecordingUpload.IsValidPairingCode(pairingCode))
             {
                 ShowMessage("أدخل رمز الاقتران المكوّن من 6 أرقام في خيارات تشغيل التطبيق أولاً");
                 return;
@@ -155,7 +156,8 @@ namespace CardboardXR.Hands
                         targetPort = foundPort;
                         Debug.Log("[Record] Found PC on the LAN: " + targetHost);
                     }
-                    result = RecordingUploadClient.SendRecording(targetHost, targetPort, pairingCode, path, fileName, logPath);
+                    result = RecordingUploadClient.SendRecording(targetHost, targetPort, pairingCode, trustedLan,
+                        path, fileName, logPath);
                 }
                 catch (Exception e)
                 {
