@@ -65,7 +65,7 @@ namespace CardboardXR.Demos.RemoteDesktop
             var port = LaunchOptions.GetInt("port", k_DefaultPort);
             var controlPort = LaunchOptions.GetInt("controlPort", k_DefaultControlPort);
             var pairingCode = LaunchOptions.GetString("pairingCode", "");
-            m_TrustedLan = LaunchOptions.GetInt("trustedLan", 0) == 1;
+            m_TrustedLan = LaunchOptions.GetInt("trustedLan", 1) == 1;
             if (port < 1 || port > 65535)
             {
                 m_StatusOverride = $"Invalid port {port}";
@@ -78,7 +78,7 @@ namespace CardboardXR.Demos.RemoteDesktop
             else
                 m_ControlClient.Connect(host, controlPort, pairingCode, m_TrustedLan);
             InputHub.RegisterRemoteControl(this, SendControl, SetControlEnabled, ToggleDragLock);
-            Debug.Log($"[RemoteDesktop] Connecting to {host}:{port}, control {controlPort}");
+            Debug.Log($"[RemoteDesktop] Connecting to {host}:{port}, control {controlPort}, trusted LAN {m_TrustedLan}");
         }
 
         public override void OnDemoExit(CoreServices core)
@@ -208,7 +208,8 @@ namespace CardboardXR.Demos.RemoteDesktop
             M3.Text("Guide Steps", m_Guide,
                 "شغّل DesktopStreamer على الحاسوب على نفس شبكة الواي فاي.\n" +
                 "الفيديو على المنفذ 7890 والتحكم بالماوس على 7891، ويُكتشف الحاسوب تلقائيًا على المنفذ 7892.\n" +
-                "عرض الشاشة والتحكم يتطلبان رمز اقتران من 6 أرقام. انسخ خيارات الاتصال من DesktopStreamer وشغّل التطبيق بها.",
+                "وضع الشبكة المحلية الموثوقة مفعّل افتراضياً: يتصل عرض الشاشة والتحكم مباشرة دون رمز اقتران.\n" +
+                "انسخ خيارات الاتصال من DesktopStreamer إذا أردت تحديد الحاسوب يدوياً.",
                 M3Theme.Type.BodyMedium, new Vector2(0f, 66f), new Vector2(480f, 100f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Top);
             m_GuideFound = M3.Text("Guide Found", m_Guide, "جارٍ البحث عن حاسوب على الشبكة...", M3Theme.Type.BodyMedium,
                 new Vector2(0f, -22f), new Vector2(480f, 40f), M3Theme.OnSurface, TextAlignmentOptions.Center);
