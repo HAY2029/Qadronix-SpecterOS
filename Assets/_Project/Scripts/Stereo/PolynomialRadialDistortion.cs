@@ -37,7 +37,7 @@ namespace CardboardXR.Stereo
         public Vector2 DistortInverse(Vector2 point)
         {
             var radius = point.magnitude;
-            if (radius < float.Epsilon)
+            if (radius <= 0f)
                 return Vector2.zero;
 
             var r0 = radius / 2f;

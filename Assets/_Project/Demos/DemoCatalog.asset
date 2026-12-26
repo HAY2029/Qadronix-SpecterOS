@@ -16,7 +16,7 @@ MonoBehaviour:
   m_Demos:
   - Id: remote-desktop
     Title: الحاسوب / ويندوز
-    Description: View and control a Windows PC over the local network: video on port 7890, mouse and keyboard control on 7891, found automatically on the LAN.
+    Description: 'View and control a Windows PC over the local network: video on port 7890, mouse and keyboard control on 7891, found automatically on the LAN.'
     Tagline: شاشة الحاسوب مع الماوس والاختصارات عبر الشبكة
     Icon: desktop_windows
     Tint: {r: 0.2, g: 0.35, b: 0.55, a: 1}
@@ -42,8 +42,8 @@ MonoBehaviour:
       KeepPlacedObjects: 0
   - Id: cyber-rush
     Title: Qadronix Cyber Rush XR
-    Description: Fast neon space action around you: look at a target to lock on and fire, blast drones, armored shells, exploding chain-reaction cores and bosses, build a combo and trigger Overdrive slow-mo.
-    Tagline: أكشن نيون: صوّب بنظرك وفجّر الرؤوس المتسلسلة
+    Description: 'Fast neon space action around you: look at a target to lock on and fire, blast drones, armored shells, exploding chain-reaction cores and bosses, build a combo and trigger Overdrive slow-mo.'
+    Tagline: 'أكشن نيون: صوّب بنظرك وفجّر الرؤوس المتسلسلة'
     Icon: bolt
     Tint: {r: 0.42, g: 0.16, b: 0.62, a: 1}
     ScenePath: Assets/_Project/Demos/CyberRush/CyberRush.unity

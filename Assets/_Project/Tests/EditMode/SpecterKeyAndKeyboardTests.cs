@@ -40,11 +40,12 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
-        public void StoredKeyResolutionPrefersEnvironmentThenSavedThenSerialized()
+        public void StoredKeyResolutionUsesOnlyEnvironmentAndSavedKey()
         {
             Assert.AreEqual("env_key", GroqKeyStore.ResolveKey("env_key", "saved_key", "serialized_key"));
             Assert.AreEqual("saved_key", GroqKeyStore.ResolveKey("  ", "saved_key", "serialized_key"));
-            Assert.AreEqual("serialized_key", GroqKeyStore.ResolveKey(null, "", "serialized_key"));
+            Assert.AreEqual(string.Empty, GroqKeyStore.ResolveKey(null, "", "serialized_key"),
+                "a serialized key must never be used as a key source");
             Assert.AreEqual(string.Empty, GroqKeyStore.ResolveKey(null, "  ", null));
         }
 
@@ -53,7 +54,7 @@ namespace CardboardXR.Stereo.Tests
         {
             Assert.AreEqual("trimmed_key", GroqKeyStore.ResolveKey("  trimmed_key  ", null, null));
             Assert.AreEqual("saved_key", GroqKeyStore.ResolveKey("", " saved_key ", ""));
-            Assert.AreEqual("serialized_key", GroqKeyStore.ResolveKey(" ", " ", " serialized_key "));
+            Assert.AreEqual(string.Empty, GroqKeyStore.ResolveKey(" ", " ", " serialized_key "));
         }
     }
 }
