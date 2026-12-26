@@ -11,12 +11,12 @@ namespace CardboardXR.Stereo.Tests
         {
             if (WakeWordSettings.Enabled == enabled)
                 return;
-            LogAssert.Expect(LogType.Log, "[Wake] Wake word " + (enabled ? "on" : "off"));
+            ExpectWakeWordToggle(enabled);
             WakeWordSettings.SetEnabled(enabled);
         }
 
         static void ExpectWakeWordToggle(bool enabled) =>
-            LogAssert.Expect(LogType.Log, "[Wake] Wake word " + (enabled ? "on" : "off"));
+            LogAssert.Expect(LogType.Log, @"\[Wake\] Wake word " + (enabled ? "on" : "off"));
 
         [Test]
         public void MatchesTheEnglishSpellingsAsWholeWords()
