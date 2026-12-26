@@ -11,6 +11,13 @@
 name: iOS IPA
 
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "Assets/**"
+      - "Packages/**"
+      - "ProjectSettings/**"
+      - ".github/workflows/ios-ipa.yml"
   push:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
@@ -55,10 +62,41 @@ jobs:
           sed -i -E "s/^( *)bundleVersion: .*/\1bundleVersion: $VERSION/" ProjectSettings/ProjectSettings.asset
           grep -q "^ *bundleVersion: $VERSION\$" ProjectSettings/ProjectSettings.asset || { echo "::error::bundleVersion not set"; exit 1; }
 
+
+
+      - name: Run Unity EditMode tests
+        run: |
+          set -eu
+          results="$RUNNER_TEMP/unity-editmode-results.xml"
+          log="$RUNNER_TEMP/unity-editmode-tests.log"
+          if ! /opt/unity/Editor/Unity \
+            -batchmode -nographics \
+            -projectPath "$GITHUB_WORKSPACE" \
+            -runTests -testPlatform EditMode \
+            -testResults "$results" \
+            -logFile "$log"; then
+            echo "::error::Unity EditMode tests failed."
+            tail -n 160 "$log" || true
+            exit 1
+          fi
+          test -s "$results" || { echo "::error::Unity did not write test results."; tail -n 160 "$log" || true; exit 1; }
+          python3 - "$results" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          result = root.attrib.get("result", "")
+          total = int(root.attrib.get("total", "0"))
+          passed = int(root.attrib.get("passed", "0"))
+          failed = int(root.attrib.get("failed", "0"))
+          print(f"Unity EditMode: result={result}, total={total}, passed={passed}, failed={failed}")
+          # Unity reports Skipped:Ignored when a test calls Assert.Ignore; it is a success when
+          # every other test passed and nothing failed.
+          if total <= 0 or passed <= 0 or failed or result not in ("Passed", "Skipped:Ignored"):
+              raise SystemExit(1)
+          PY
+
       - name: Build iOS Xcode project
         env:
-          # The key from Actions secrets reaches the build; never print it or put it in code.
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
           QADRONIX_RELEASES_REPO: ${{ secrets.RELEASES_REPO }}
         run: |
           mkdir -p Builds

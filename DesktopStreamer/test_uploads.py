@@ -111,7 +111,7 @@ class ControlUploadTests(unittest.TestCase):
         self.streamer = DesktopStreamer(
             port=self.port, control_port=self.control_port, monitor_index=1,
             target_fps=10, quality=30, scale=0.5, pairing_code="482731",
-            recordings_dir=self.folder.name,
+            recordings_dir=self.folder.name, trusted_lan=False,
         )
 
     def tearDown(self):
@@ -156,6 +156,7 @@ class ControlUploadTests(unittest.TestCase):
                                  b"OK UPLOAD_RECORDING qadronix-test-1.mp4 " + str(len(payload)).encode("ascii"))
 
     def test_trusted_mode_accepts_upload_without_pairing(self):
+        self.streamer.trusted_lan = True  # Explicit opt-in for this compatibility test.
         self.assertTrue(self.streamer.get_status()["trusted_lan"])
         with patch("streamer.WindowsMouseController", return_value=self.fake):
             self._start_control()
@@ -170,6 +171,7 @@ class ControlUploadTests(unittest.TestCase):
             self.assertEqual(self.folder_contents(), ["session.log"])
 
     def test_trusted_mode_accepts_commands_open_url_and_pair_line(self):
+        self.streamer.trusted_lan = True  # Explicit opt-in for this compatibility test.
         opened = []
         with patch("streamer.WindowsMouseController", return_value=self.fake), \
                 patch("control._open_url", opened.append):

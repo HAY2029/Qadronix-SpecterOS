@@ -22,43 +22,43 @@ namespace CardboardXR.UI
                 ['\u0623'] = ('\uFE83', '\0', '\0', '\uFE84'), // alef hamza above
                 ['\u0624'] = ('\uFE85', '\0', '\0', '\uFE86'), // waw hamza
                 ['\u0625'] = ('\uFE87', '\0', '\0', '\uFE88'), // alef hamza below
-                ['\u0626'] = ('\uFE89', '\uFE8A', '\uFE8B', '\uFE8C'), // yeh hamza
+                ['\u0626'] = ('\uFE89', '\uFE8B', '\uFE8C', '\uFE8A'), // yeh hamza
                 ['\u0627'] = ('\uFE8D', '\0', '\0', '\uFE8E'), // alef
-                ['\u0628'] = ('\uFE8F', '\uFE90', '\uFE91', '\uFE92'), // beh
+                ['\u0628'] = ('\uFE8F', '\uFE91', '\uFE92', '\uFE90'), // beh
                 ['\u0629'] = ('\uFE93', '\0', '\0', '\uFE94'), // teh marbuta
-                ['\u062A'] = ('\uFE95', '\uFE96', '\uFE97', '\uFE98'), // teh
-                ['\u062B'] = ('\uFE99', '\uFE9A', '\uFE9B', '\uFE9C'), // theh
-                ['\u062C'] = ('\uFE9D', '\uFE9E', '\uFE9F', '\uFEA0'), // jeem
-                ['\u062D'] = ('\uFEA1', '\uFEA2', '\uFEA3', '\uFEA4'), // hah
-                ['\u062E'] = ('\uFEA5', '\uFEA6', '\uFEA7', '\uFEA8'), // khah
+                ['\u062A'] = ('\uFE95', '\uFE97', '\uFE98', '\uFE96'), // teh
+                ['\u062B'] = ('\uFE99', '\uFE9B', '\uFE9C', '\uFE9A'), // theh
+                ['\u062C'] = ('\uFE9D', '\uFE9F', '\uFEA0', '\uFE9E'), // jeem
+                ['\u062D'] = ('\uFEA1', '\uFEA3', '\uFEA4', '\uFEA2'), // hah
+                ['\u062E'] = ('\uFEA5', '\uFEA7', '\uFEA8', '\uFEA6'), // khah
                 ['\u062F'] = ('\uFEA9', '\0', '\0', '\uFEAA'), // dal
                 ['\u0630'] = ('\uFEAB', '\0', '\0', '\uFEAC'), // thal
                 ['\u0631'] = ('\uFEAD', '\0', '\0', '\uFEAE'), // reh
                 ['\u0632'] = ('\uFEAF', '\0', '\0', '\uFEB0'), // zain
-                ['\u0633'] = ('\uFEB1', '\uFEB2', '\uFEB3', '\uFEB4'), // seen
-                ['\u0634'] = ('\uFEB5', '\uFEB6', '\uFEB7', '\uFEB8'), // sheen
-                ['\u0635'] = ('\uFEB9', '\uFEBA', '\uFEBB', '\uFEBC'), // sad
-                ['\u0636'] = ('\uFEBD', '\uFEBE', '\uFEBF', '\uFEC0'), // dad
-                ['\u0637'] = ('\uFEC1', '\uFEC2', '\uFEC3', '\uFEC4'), // tah
-                ['\u0638'] = ('\uFEC5', '\uFEC6', '\uFEC7', '\uFEC8'), // zah
-                ['\u0639'] = ('\uFEC9', '\uFECA', '\uFECB', '\uFECC'), // ain
-                ['\u063A'] = ('\uFECD', '\uFECE', '\uFECF', '\uFED0'), // ghain
-                ['\u0641'] = ('\uFED1', '\uFED2', '\uFED3', '\uFED4'), // feh
-                ['\u0642'] = ('\uFED5', '\uFED6', '\uFED7', '\uFED8'), // qaf
-                ['\u0643'] = ('\uFED9', '\uFEDA', '\uFEDB', '\uFEDC'), // kaf
-                ['\u0644'] = ('\uFEDD', '\uFEDE', '\uFEDF', '\uFEE0'), // lam
-                ['\u0645'] = ('\uFEE1', '\uFEE2', '\uFEE3', '\uFEE4'), // meem
-                ['\u0646'] = ('\uFEE5', '\uFEE6', '\uFEE7', '\uFEE8'), // noon
-                ['\u0647'] = ('\uFEE9', '\uFEEA', '\uFEEB', '\uFEEC'), // heh
+                ['\u0633'] = ('\uFEB1', '\uFEB3', '\uFEB4', '\uFEB2'), // seen
+                ['\u0634'] = ('\uFEB5', '\uFEB7', '\uFEB8', '\uFEB6'), // sheen
+                ['\u0635'] = ('\uFEB9', '\uFEBB', '\uFEBC', '\uFEBA'), // sad
+                ['\u0636'] = ('\uFEBD', '\uFEBF', '\uFEC0', '\uFEBE'), // dad
+                ['\u0637'] = ('\uFEC1', '\uFEC3', '\uFEC4', '\uFEC2'), // tah
+                ['\u0638'] = ('\uFEC5', '\uFEC7', '\uFEC8', '\uFEC6'), // zah
+                ['\u0639'] = ('\uFEC9', '\uFECB', '\uFECC', '\uFECA'), // ain
+                ['\u063A'] = ('\uFECD', '\uFECF', '\uFED0', '\uFECE'), // ghain
+                ['\u0641'] = ('\uFED1', '\uFED3', '\uFED4', '\uFED2'), // feh
+                ['\u0642'] = ('\uFED5', '\uFED7', '\uFED8', '\uFED6'), // qaf
+                ['\u0643'] = ('\uFED9', '\uFEDB', '\uFEDC', '\uFEDA'), // kaf
+                ['\u0644'] = ('\uFEDD', '\uFEDF', '\uFEE0', '\uFEDE'), // lam
+                ['\u0645'] = ('\uFEE1', '\uFEE3', '\uFEE4', '\uFEE2'), // meem
+                ['\u0646'] = ('\uFEE5', '\uFEE7', '\uFEE8', '\uFEE6'), // noon
+                ['\u0647'] = ('\uFEE9', '\uFEEB', '\uFEEC', '\uFEEA'), // heh
                 ['\u0648'] = ('\uFEED', '\0', '\0', '\uFEEE'), // waw
                 ['\u0649'] = ('\uFEEF', '\0', '\0', '\uFEF0'), // alef maksura
-                ['\u064A'] = ('\uFEF1', '\uFEF2', '\uFEF3', '\uFEF4'), // yeh
-                ['\u067E'] = ('\uFB56', '\uFB57', '\uFB58', '\uFB59'), // peh
-                ['\u0686'] = ('\uFB7A', '\uFB7B', '\uFB7C', '\uFB7D'), // tcheh
+                ['\u064A'] = ('\uFEF1', '\uFEF3', '\uFEF4', '\uFEF2'), // yeh
+                ['\u067E'] = ('\uFB56', '\uFB58', '\uFB59', '\uFB57'), // peh
+                ['\u0686'] = ('\uFB7A', '\uFB7C', '\uFB7D', '\uFB7B'), // tcheh
                 ['\u0698'] = ('\uFB8A', '\0', '\0', '\uFB8B'), // jeh
-                ['\u06A9'] = ('\uFB8E', '\uFB8F', '\uFB90', '\uFB91'), // keheh
-                ['\u06AF'] = ('\uFB92', '\uFB93', '\uFB94', '\uFB95'), // gaf
-                ['\u06CC'] = ('\uFBFC', '\uFBFD', '\uFBFE', '\uFBFF'), // farsi yeh
+                ['\u06A9'] = ('\uFB8E', '\uFB90', '\uFB91', '\uFB8F'), // keheh
+                ['\u06AF'] = ('\uFB92', '\uFB94', '\uFB95', '\uFB93'), // gaf
+                ['\u06CC'] = ('\uFBFC', '\uFBFE', '\uFBFF', '\uFBFD'), // farsi yeh
             };
 
         /// <summary>True when the text has any Arabic character (base or presentation form).</summary>
@@ -84,6 +84,17 @@ namespace CardboardXR.UI
         static bool JoinsForward(char c) => s_Forms.TryGetValue(c, out var f) && f.ini != '\0';
 
         static bool JoinsBackward(char c) => s_Forms.TryGetValue(c, out var f) && f.fin != '\0';
+
+        static (char isolated, char final) LamAlefLigatures(char alef)
+        {
+            switch (alef)
+            {
+                case '\u0622': return ('\uFEF5', '\uFEF6'); // alef madda
+                case '\u0623': return ('\uFEF7', '\uFEF8'); // alef hamza above
+                case '\u0625': return ('\uFEF9', '\uFEFA'); // alef hamza below
+                default: return ('\uFEFB', '\uFEFC');      // plain alef
+            }
+        }
 
         static bool IsLamAlefPartner(char c) => c is '\u0627' or '\u0622' or '\u0623' or '\u0625';
 
@@ -144,7 +155,11 @@ namespace CardboardXR.UI
                 if (c == '\u0644' && next >= 0 && IsLamAlefPartner(chars[next]))
                 {
                     var prevJoinsLam = prev >= 0 && JoinsForward(chars[prev]);
-                    builder.Append(prevJoinsLam ? '\uFEFC' : '\uFEFB');
+                    var (isolatedLigature, finalLigature) = LamAlefLigatures(chars[next]);
+                    builder.Append(prevJoinsLam ? finalLigature : isolatedLigature);
+                    // Keep any harakat between lam and alef; NextBase skips them only for joining.
+                    for (var mark = i + 1; mark < next; mark++)
+                        builder.Append(chars[mark]);
                     i = next;
                     continue;
                 }
@@ -204,7 +219,7 @@ namespace CardboardXR.UI
         {
             if ((c >= '\uFB50' && c <= '\uFDFF') || (c >= '\uFE70' && c <= '\uFEFF'))
                 return true;
-            return s_Forms.ContainsKey(c) || (c >= '\u0750' && c <= '\u077F');
+            return IsMark(c) || s_Forms.ContainsKey(c) || (c >= '\u0750' && c <= '\u077F');
         }
     }
 }

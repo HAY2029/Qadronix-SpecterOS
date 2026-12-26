@@ -102,12 +102,59 @@ class LoopbackStreamTests(unittest.TestCase):
             self.control_port = free_port()
         self.streamer = DesktopStreamer(
             port=self.port, control_port=self.control_port, monitor_index=1,
-            target_fps=30, quality=60, scale=0.5,
+            target_fps=30, quality=60, scale=0.5, trusted_lan=False,
         )
 
     def tearDown(self):
         self.streamer.stop()
         self.assertFalse(self.streamer.is_running)
+
+    def test_video_stream_rejects_wrong_pairing_code(self):
+        self.streamer.start()
+        deadline = time.time() + 10
+        client = None
+        while time.time() < deadline:
+            try:
+                client = socket.create_connection(("127.0.0.1", self.port), timeout=2)
+                break
+            except OSError:
+                time.sleep(0.1)
+        self.assertIsNotNone(client, "could not connect to video server")
+        client.settimeout(5)
+        wrong = "000000" if self.streamer.pairing_code != "000000" else "000001"
+        with client:
+            client.sendall(("PAIR " + wrong + "\n").encode("ascii"))
+            self.assertEqual(recv_control_line(client), b"ERR pairing rejected")
+        self.assertNotEqual(self.streamer.state, "connected")
+
+    def test_trusted_lan_video_stream_skips_pairing(self):
+        port = free_port()
+        control_port = free_port()
+        while control_port == port:
+            control_port = free_port()
+        trusted = DesktopStreamer(
+            port=port, control_port=control_port, monitor_index=1,
+            target_fps=10, quality=30, scale=0.5, trusted_lan=True,
+        )
+        client = None
+        try:
+            trusted.start()
+            self.assertIsNone(trusted.pairing_code, "trusted LAN must not generate a pairing code")
+            deadline = time.time() + 10
+            while time.time() < deadline:
+                try:
+                    client = socket.create_connection(("127.0.0.1", port), timeout=5)
+                    break
+                except OSError:
+                    time.sleep(0.1)
+            self.assertIsNotNone(client, "could not connect to trusted video server")
+            client.settimeout(10)
+            _, payload = recv_frame(client)
+            self.assertEqual(payload[:2], b"\xff\xd8")
+        finally:
+            if client is not None:
+                client.close()
+            trusted.stop()
 
     def test_two_real_frames_and_reconnect(self):
         self.streamer.start()
@@ -128,6 +175,8 @@ class LoopbackStreamTests(unittest.TestCase):
         self.assertIsNotNone(client, "could not connect to streamer")
         client.settimeout(10)
         try:
+            client.sendall(("PAIR " + self.streamer.pairing_code + "\n").encode("ascii"))
+            self.assertEqual(recv_control_line(client), b"OK PAIRED")
             for number in range(2):
                 header, payload = recv_frame(client)
                 self.assertEqual(header, struct.pack(">I", len(payload)))
@@ -154,6 +203,8 @@ class LoopbackStreamTests(unittest.TestCase):
         self.assertIsNotNone(second, "server did not accept a new client")
         second.settimeout(10)
         try:
+            second.sendall(("PAIR " + self.streamer.pairing_code + "\n").encode("ascii"))
+            self.assertEqual(recv_control_line(second), b"OK PAIRED")
             header, payload = recv_frame(second)
             self.assertEqual(header, struct.pack(">I", len(payload)))
             self.assertEqual(payload[:2], b"\xff\xd8")
@@ -167,6 +218,12 @@ class LoopbackStreamTests(unittest.TestCase):
 
 
 class ControlPairingTests(unittest.TestCase):
+    def test_trusted_lan_is_enabled_by_default(self):
+        # Pairing remains available when trusted_lan=False; the strict-mode tests below cover it.
+        streamer = DesktopStreamer()
+        self.assertTrue(streamer.get_status()["trusted_lan"])
+        self.assertIsNone(streamer.pairing_code)
+
     def setUp(self):
         self.port = free_port()
         self.control_port = free_port()

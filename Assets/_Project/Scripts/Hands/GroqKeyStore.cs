@@ -4,82 +4,81 @@ using UnityEngine;
 namespace CardboardXR.Hands
 {
     /// <summary>
-    /// Finds and stores the Groq API key. The order is: the GROQ_API_KEY environment variable, then the
-    /// key saved on the device, then the serialized field on AICommandController, then the key a build
-    /// wrote into Resources/GroqBuildKey.txt (when GROQ_API_KEY was set during the build).
-    /// SECURITY: PlayerPrefs is NOT secure storage on Android. It is a plain-text SharedPreferences XML
-    /// file inside the app's private data (and the registry on Windows desktop). Anyone with device or
-    /// backup access can read it. Use it only for a personal or development key, clear it on shared
-    /// devices, and never put a real key in the repository, the logs or the session log.
+    /// Resolves a user-supplied Groq API key from the environment or the current app session.
+    /// Application build resources are deliberately never used as a key source.
+    /// SECURITY: user keys stay in process memory only. A legacy plain-text PlayerPrefs value is
+    /// migrated to memory once and deleted; it is never written back. Users re-enter the key after restart.
+    /// Never put a real key in the repository, logs or session log.
     /// </summary>
     public static class GroqKeyStore
     {
+        static string s_SessionKey;
         public const string PrefsKey = "CardboardXR.GroqApiKey";
         public const string VerifiedPrefsKey = "CardboardXR.GroqVerified";
         public const string EnvironmentVariable = "GROQ_API_KEY";
         /// <summary>Build-time flag: true/1/yes means a public publish build, which must never embed the key.</summary>
         public const string PublishEnvironmentVariable = "CARDBOARDXR_PUBLISH";
-        /// <summary>Resources asset name the build writes the key into; see StereoBuilder.InjectBuildKey.</summary>
+        /// <summary>Legacy resource filename removed from build workspaces; no key is loaded from it.</summary>
         public const string BuildKeyResource = "GroqBuildKey";
 
         /// <summary>Where the active key comes from, for the settings status line only.</summary>
         public enum KeySource
         {
             None,
-            Build,
             Input,
         }
 
         /// <summary>Resolves where the active key comes from. The key itself is never returned.</summary>
-        public static KeySource ResolveSource(string serializedKey) =>
-            ResolveSource(SafeEnvironmentValue(), PlayerPrefs.GetString(PrefsKey, string.Empty), serializedKey, LoadBuildKey());
-
-        /// <summary>Pure source resolution in the same order as ResolveKey.</summary>
-        public static KeySource ResolveSource(string environmentKey, string savedKey, string serializedKey, string buildKey)
+        public static KeySource ResolveSource(string ignoredSerializedKey)
         {
-            if (!string.IsNullOrWhiteSpace(environmentKey) || !string.IsNullOrWhiteSpace(savedKey) ||
-                !string.IsNullOrWhiteSpace(serializedKey))
-                return KeySource.Input;
-            return !string.IsNullOrWhiteSpace(buildKey) ? KeySource.Build : KeySource.None;
+            MigrateLegacyKeyToMemory();
+            return ResolveSource(SafeEnvironmentValue(), s_SessionKey, string.Empty, string.Empty);
         }
 
-        /// <summary>The status shown in settings: set from the build, set from input, or not set.</summary>
+        /// <summary>Pure source resolution. Serialized and build-resource keys are ignored for compatibility.</summary>
+        public static KeySource ResolveSource(string environmentKey, string savedKey, string serializedKey, string buildKey)
+        {
+            if (!string.IsNullOrWhiteSpace(environmentKey) || !string.IsNullOrWhiteSpace(savedKey))
+                return KeySource.Input;
+            return KeySource.None;
+        }
+
+        /// <summary>The status shown in settings: set from user input, or not set.</summary>
         public static string StatusText(string serializedKey) => StatusText(ResolveSource(serializedKey));
 
         public static string StatusText(KeySource source) => source switch
         {
-            KeySource.Build => "المفتاح مضبوط (من البناء)",
-            KeySource.Input => "المفتاح مضبوط (من الإدخال)",
+            KeySource.Input => "مفتاح Groq مضبوط",
             _ => "غير مضبوط",
         };
 
-        /// <summary>Resolves the key to use. Returns an empty string when no key is available.</summary>
-        public static string ResolveKey(string serializedKey) =>
-            ResolveKey(SafeEnvironmentValue(), PlayerPrefs.GetString(PrefsKey, string.Empty), serializedKey, LoadBuildKey());
+        /// <summary>Resolves the environment or session key. Returns empty when none is available.</summary>
+        public static string ResolveKey(string ignoredSerializedKey)
+        {
+            MigrateLegacyKeyToMemory();
+            return ResolveKey(SafeEnvironmentValue(), s_SessionKey, string.Empty, string.Empty);
+        }
 
-        /// <summary>Pure resolution order, kept separate so EditMode tests need no PlayerPrefs or environment.</summary>
+        /// <summary>Pure environment/session resolution, kept separate so EditMode tests need no PlayerPrefs.</summary>
         public static string ResolveKey(string environmentKey, string savedKey, string serializedKey) =>
             ResolveKey(environmentKey, savedKey, serializedKey, string.Empty);
 
-        /// <summary>Pure resolution order with the build-time key as the last fallback.</summary>
+        /// <summary>Pure environment/session resolution; serialized and build-resource arguments are ignored.</summary>
         public static string ResolveKey(string environmentKey, string savedKey, string serializedKey, string buildKey)
         {
             if (!string.IsNullOrWhiteSpace(environmentKey))
                 return environmentKey.Trim();
             if (!string.IsNullOrWhiteSpace(savedKey))
                 return savedKey.Trim();
-            if (!string.IsNullOrWhiteSpace(serializedKey))
-                return serializedKey.Trim();
-            if (!string.IsNullOrWhiteSpace(buildKey))
-                return buildKey.Trim();
+            // Serialized scene/Inspector keys are deliberately ignored: secrets must be entered at runtime.
             return string.Empty;
         }
 
-        // The key written into Resources at build time is readable by anyone who unpacks the APK.
+        // Retained as an empty compatibility method for older callers; never loads build resources.
         static string LoadBuildKey()
         {
-            var asset = Resources.Load<TextAsset>(BuildKeyResource);
-            return asset != null ? asset.text : string.Empty;
+            // Never read a secret from Resources: assets in APK/IPA packages are extractable.
+            return string.Empty;
         }
 
         /// <summary>Pure parse of the build publish flag. Anything except 1/true/yes is a demo build.</summary>
@@ -92,19 +91,25 @@ namespace CardboardXR.Hands
                    string.Equals(trimmed, "yes", StringComparison.OrdinalIgnoreCase);
         }
 
-        /// <summary>Demo builds may embed the key when one is supplied; public publish builds never do.</summary>
-        public static bool ShouldInjectBuildKey(bool publishBuild, string key) =>
-            !publishBuild && !string.IsNullOrWhiteSpace(key);
+        /// <summary>No build may embed an API key. Users enter their own key at runtime.</summary>
+        public static bool ShouldInjectBuildKey(bool publishBuild, string key) => false;
 
-        /// <summary>True when the environment, the saved key or the serialized field gives a key.</summary>
+        /// <summary>True when an environment or current-session key is available; serialized fields are ignored.</summary>
         public static bool HasKey(string serializedKey) => !string.IsNullOrWhiteSpace(ResolveKey(serializedKey));
 
-        /// <summary>True when a key is saved on the device in PlayerPrefs.</summary>
-        public static bool HasStoredKey => !string.IsNullOrWhiteSpace(PlayerPrefs.GetString(PrefsKey, string.Empty));
+        /// <summary>True when a key is available in this app session. Keys are never persisted in PlayerPrefs.</summary>
+        public static bool HasStoredKey
+        {
+            get
+            {
+                MigrateLegacyKeyToMemory();
+                return !string.IsNullOrWhiteSpace(s_SessionKey);
+            }
+        }
 
-        /// <summary>True after the Test Connection button succeeded with the current key; the welcome
-        /// greeting shows on every launch while it is true. Never stores the key itself here.</summary>
-        public static bool IsVerified => PlayerPrefs.GetInt(VerifiedPrefsKey, 0) == 1;
+        /// <summary>True after the Test Connection button succeeded with the current session key.
+        /// The key itself is never stored in PlayerPrefs.</summary>
+        public static bool IsVerified => HasStoredKey && PlayerPrefs.GetInt(VerifiedPrefsKey, 0) == 1;
 
         public static void MarkVerified()
         {
@@ -123,16 +128,17 @@ namespace CardboardXR.Hands
             PlayerPrefs.Save();
         }
 
-        /// <summary>Saves a trimmed key in PlayerPrefs. An empty or blank key clears the saved key.</summary>
+        /// <summary>Keeps a trimmed key in memory only. It is cleared when the app process ends.</summary>
         public static void Save(string key)
         {
+            MigrateLegacyKeyToMemory();
             var value = key != null ? key.Trim() : string.Empty;
             if (string.IsNullOrEmpty(value))
             {
                 Clear();
                 return;
             }
-            PlayerPrefs.SetString(PrefsKey, value);
+            s_SessionKey = value;
             // A new key has not passed Test Connection yet.
             PlayerPrefs.DeleteKey(VerifiedPrefsKey);
             PlayerPrefs.Save();
@@ -140,9 +146,23 @@ namespace CardboardXR.Hands
 
         public static void Clear()
         {
+            s_SessionKey = string.Empty;
             PlayerPrefs.DeleteKey(PrefsKey);
             PlayerPrefs.DeleteKey(VerifiedPrefsKey);
             PlayerPrefs.Save();
+        }
+
+        // Migrate a legacy plain-text key into memory once, then remove the insecure persisted copy.
+        // The key is intentionally not written back: after the next app restart, enter it again.
+        static void MigrateLegacyKeyToMemory()
+        {
+            if (!PlayerPrefs.HasKey(PrefsKey))
+                return;
+            var legacy = PlayerPrefs.GetString(PrefsKey, string.Empty);
+            PlayerPrefs.DeleteKey(PrefsKey);
+            PlayerPrefs.Save();
+            if (!string.IsNullOrWhiteSpace(legacy))
+                s_SessionKey = legacy.Trim();
         }
 
         static string SafeEnvironmentValue()

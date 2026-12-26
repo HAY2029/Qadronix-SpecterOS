@@ -44,6 +44,7 @@ namespace CardboardXR.Demos.RemoteDesktop
         string m_ShownStatus;
         string m_StatusOverride;
         bool m_ControlEnabled;
+        bool m_TrustedLan;
         bool m_MouseHeld;
         bool m_DragLocked;
         bool m_InputPanelsVisible;
@@ -64,19 +65,20 @@ namespace CardboardXR.Demos.RemoteDesktop
             var port = LaunchOptions.GetInt("port", k_DefaultPort);
             var controlPort = LaunchOptions.GetInt("controlPort", k_DefaultControlPort);
             var pairingCode = LaunchOptions.GetString("pairingCode", "");
+            m_TrustedLan = LaunchOptions.GetInt("trustedLan", string.IsNullOrEmpty(pairingCode) ? 1 : 0) == 1;
             if (port < 1 || port > 65535)
             {
                 m_StatusOverride = $"Invalid port {port}";
                 SetStatus(m_StatusOverride);
             }
             else
-                m_Client.Connect(host, port);
+                m_Client.Connect(host, port, pairingCode, m_TrustedLan);
             if (controlPort < 1 || controlPort > 65535 || controlPort == port)
                 m_ControlStatus.text = $"Invalid control port {controlPort}";
             else
-                m_ControlClient.Connect(host, controlPort, pairingCode);
+                m_ControlClient.Connect(host, controlPort, pairingCode, m_TrustedLan);
             InputHub.RegisterRemoteControl(this, SendControl, SetControlEnabled, ToggleDragLock);
-            Debug.Log($"[RemoteDesktop] Connecting to {host}:{port}, control {controlPort}");
+            Debug.Log($"[RemoteDesktop] Connecting to {host}:{port}, control {controlPort}, trusted LAN {m_TrustedLan}");
         }
 
         public override void OnDemoExit(CoreServices core)
@@ -206,7 +208,8 @@ namespace CardboardXR.Demos.RemoteDesktop
             M3.Text("Guide Steps", m_Guide,
                 "شغّل DesktopStreamer على الحاسوب على نفس شبكة الواي فاي.\n" +
                 "الفيديو على المنفذ 7890 والتحكم بالماوس على 7891، ويُكتشف الحاسوب تلقائيًا على المنفذ 7892.\n" +
-                "LAN Trusted Mode مفعّل افتراضيًا: يتصل التحكم فورًا بدون رمز اقتران.",
+                "وضع الشبكة المحلية الموثوقة مفعّل افتراضياً: يتصل عرض الشاشة والتحكم مباشرة دون رمز اقتران.\n" +
+                "انسخ خيارات الاتصال من DesktopStreamer إذا أردت تحديد الحاسوب يدوياً.",
                 M3Theme.Type.BodyMedium, new Vector2(0f, 66f), new Vector2(480f, 100f), M3Theme.OnSurfaceVariant, TextAlignmentOptions.Top);
             m_GuideFound = M3.Text("Guide Found", m_Guide, "جارٍ البحث عن حاسوب على الشبكة...", M3Theme.Type.BodyMedium,
                 new Vector2(0f, -22f), new Vector2(480f, 40f), M3Theme.OnSurface, TextAlignmentOptions.Center);
@@ -221,8 +224,10 @@ namespace CardboardXR.Demos.RemoteDesktop
         {
             if (text == null)
                 return;
-            text.isRightToLeftText = ArabicText.ContainsArabic(value);
-            text.text = ArabicText.Shape(value);
+            var rtl = ArabicText.ContainsArabic(value);
+            text.isRightToLeftText = rtl;
+            text.alignment = rtl ? TextAlignmentOptions.Right : TextAlignmentOptions.Center;
+            text.text = rtl ? ArabicText.Shape(value) : value;
         }
 
         void UpdateGuide()
@@ -236,7 +241,7 @@ namespace CardboardXR.Demos.RemoteDesktop
                 m_GuideConnect.Interactable = true;
                 SetArabic(m_GuideFound, "تم العثور على: " + found.Name + " (" + found.Host + ")");
                 Debug.Log($"[RemoteDesktop] Found PC {found.Host}:{found.Port}, control {found.ControlPort}");
-                // Connect the video and the control channel at once; LAN Trusted Mode needs no code.
+                // Video discovery is independent; control stays locked until a valid pairing code is supplied.
                 var key = found.Host + ":" + found.ControlPort;
                 if (key != m_AutoConnectKey)
                 {
@@ -266,8 +271,9 @@ namespace CardboardXR.Demos.RemoteDesktop
                 return;
             m_StatusOverride = null;
             var pairingCode = LaunchOptions.GetString("pairingCode", "");
-            m_Client.Connect(m_Found.Host, m_Found.Port);
-            m_ControlClient.Connect(m_Found.Host, m_Found.ControlPort, pairingCode);
+            m_TrustedLan = LaunchOptions.GetInt("trustedLan", string.IsNullOrEmpty(pairingCode) ? 1 : 0) == 1;
+            m_Client.Connect(m_Found.Host, m_Found.Port, pairingCode, m_TrustedLan);
+            m_ControlClient.Connect(m_Found.Host, m_Found.ControlPort, pairingCode, m_TrustedLan);
             SetStatus(m_Client.Status);
             Debug.Log($"[RemoteDesktop] Connecting to found PC {m_Found.Host}:{m_Found.Port}, control {m_Found.ControlPort}");
         }
@@ -295,9 +301,10 @@ namespace CardboardXR.Demos.RemoteDesktop
                 return;
             }
             m_StatusOverride = null;
-            m_Client.Connect(host, port);
+            m_TrustedLan = LaunchOptions.GetInt("trustedLan", string.IsNullOrEmpty(pairingCode) ? 1 : 0) == 1;
+            m_Client.Connect(host, port, pairingCode, m_TrustedLan);
             if (controlPort >= 1 && controlPort <= 65535 && controlPort != port)
-                m_ControlClient.Connect(host, controlPort, pairingCode);
+                m_ControlClient.Connect(host, controlPort, pairingCode, m_TrustedLan);
             SetStatus(m_Client.Status);
             Debug.Log($"[RemoteDesktop] Reconnecting to {host}:{port}, control {controlPort}");
         }
@@ -315,9 +322,7 @@ namespace CardboardXR.Demos.RemoteDesktop
             m_ControlModeButton.Text = m_ControlEnabled ? "Full control: On" : "Enable control";
             if (m_ScreenManipulator != null)
                 m_ScreenManipulator.enabled = !m_ControlEnabled;
-            // Keep InputHub's remote state in sync with this panel: AirKeyboard keys and the
-            // AirTouchpad cursor/click only forward to the PC while InputHub.RemoteControlEnabled
-            // is true, and SetPanelsVisible picks the touchpad (not the keyboard) in that mode.
+            // Keep the shared AirKeyboard/AirTouchpad routing in sync with this panel.
             InputHub.RequestRemoteControl(m_ControlEnabled);
             if (m_InputPanelsVisible)
                 InputHub.Instance?.SetPanelsVisible(true);

@@ -437,8 +437,10 @@ namespace CardboardXR.Hands
             if (m_Card == null)
                 return;
             var shown = string.IsNullOrEmpty(text) ? string.Empty : text;
-            m_CardBody.isRightToLeftText = ArabicText.ContainsArabic(shown);
-            m_CardBody.text = ArabicText.Shape(shown);
+            var rtl = ArabicText.ContainsArabic(shown);
+            m_CardBody.isRightToLeftText = rtl;
+            m_CardBody.alignment = rtl ? TextAlignmentOptions.TopRight : TextAlignmentOptions.TopLeft;
+            m_CardBody.text = rtl ? ArabicText.Shape(shown) : shown;
             m_CardYaw = HeadYaw();
             m_Following = false;
             m_YawSpeed = 0f;

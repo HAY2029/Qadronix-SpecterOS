@@ -119,6 +119,31 @@ namespace CardboardXR.Stereo.Tests
         }
 
         [Test]
+        public void IdleWindowMotionIsSmoothDeterministicAndBounded()
+        {
+            const float time = 12.5f;
+            const float phase = 1.7f;
+            var first = SpatialWindow.CalculateIdleOffset(time, phase);
+            var repeated = SpatialWindow.CalculateIdleOffset(time, phase);
+            Assert.AreEqual(first, repeated, "the same window phase and time must produce the same pose offset");
+            Assert.LessOrEqual(Mathf.Abs(first.x), 0.00201f);
+            Assert.LessOrEqual(Mathf.Abs(first.y), 0.00451f);
+            Assert.LessOrEqual(Mathf.Abs(first.z), 0.00101f);
+            var rotation = SpatialWindow.CalculateIdleRotation(time, phase);
+            Assert.LessOrEqual(Quaternion.Angle(Quaternion.identity, rotation), 0.5f,
+                "ambient rotation must remain subtle");
+        }
+
+        [Test]
+        public void IdleWindowMotionCanUseIndependentPhases()
+        {
+            var first = SpatialWindow.CalculateIdleOffset(4f, 0.25f);
+            var second = SpatialWindow.CalculateIdleOffset(4f, 2.1f);
+            Assert.Greater(Vector3.Distance(first, second), 0.0001f,
+                "different floating windows should not move in lockstep");
+        }
+
+        [Test]
         public void RegistryFindsWindowsByIdAndOnlyRecentersRegisteredOnes()
         {
             var go = new GameObject("HUD Window", typeof(RectTransform));
