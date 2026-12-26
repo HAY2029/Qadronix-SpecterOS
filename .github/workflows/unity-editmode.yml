@@ -83,9 +83,12 @@ jobs:
           root = ET.parse(sys.argv[1]).getroot()
           result = root.attrib.get("result", "")
           total = int(root.attrib.get("total", "0"))
+          passed = int(root.attrib.get("passed", "0"))
           failed = int(root.attrib.get("failed", "0"))
-          print(f"Unity EditMode: result={result}, total={total}, failed={failed}")
-          if result != "Passed" or total <= 0 or failed:
+          print(f"Unity EditMode: result={result}, total={total}, passed={passed}, failed={failed}")
+          # Unity reports Skipped:Ignored when a test calls Assert.Ignore; it is a success when
+          # every other test passed and nothing failed.
+          if total <= 0 or passed <= 0 or failed or result not in ("Passed", "Skipped:Ignored"):
               raise SystemExit(1)
           PY
 
