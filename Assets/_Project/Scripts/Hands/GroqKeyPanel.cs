@@ -13,8 +13,8 @@ using UnityEngine.UI;
 namespace CardboardXR.Hands
 {
     /// <summary>
-    /// Small M3 "AI / Voice" settings panel: saves the Groq API key on the device (PlayerPrefs) while
-    /// the user types it with AirKeyboard. The field is masked (ContentType.Password). It also picks
+    /// Small M3 "AI / Voice" settings panel: keeps the Groq API key in memory for the current session
+    /// while the user types it with AirKeyboard. The field is masked (ContentType.Password). It also picks
     /// the model and tests the connection without ever showing or logging the key.
     /// </summary>
     public class GroqKeyPanel : MonoBehaviour
@@ -368,7 +368,7 @@ namespace CardboardXR.Hands
 
         public void Close() => SetVisible(false);
 
-        /// <summary>Saves the typed key in PlayerPrefs (not encrypted; see GroqKeyStore) and clears the field.</summary>
+        /// <summary>Keeps the typed key in memory for this session and clears the field.</summary>
         public void SaveCurrentKey()
         {
             if (m_Input == null)
@@ -385,7 +385,7 @@ namespace CardboardXR.Hands
             GroqKeyStore.Save(key);
             m_Input.text = string.Empty;
             // Never log the key value, not even a part of it.
-            Debug.Log("[Key] Groq API key saved");
+            Debug.Log("[Key] Groq API key set for this session");
             RefreshStatus();
         }
 
@@ -454,7 +454,7 @@ namespace CardboardXR.Hands
             if (m_HintText != null)
                 m_HintText.text = string.IsNullOrEmpty(current)
                     ? "Type the key with AirKeyboard. Enter saves, Esc closes."
-                    : "Model: " + current + "  |  Key stored in PlayerPrefs (not encrypted)";
+                    : "Model: " + current + "  |  Key stays in memory for this session; re-enter after restart.";
         }
 
         void SetStatusMessage(string message, bool isError, bool isSet = false)
@@ -462,8 +462,10 @@ namespace CardboardXR.Hands
             if (m_StatusText == null)
                 return;
             var shown = message ?? string.Empty;
-            m_StatusText.isRightToLeftText = ArabicText.ContainsArabic(shown);
-            m_StatusText.text = ArabicText.Shape(shown);
+            var rtl = ArabicText.ContainsArabic(shown);
+            m_StatusText.isRightToLeftText = rtl;
+            m_StatusText.alignment = rtl ? TextAlignmentOptions.Right : TextAlignmentOptions.Center;
+            m_StatusText.text = rtl ? ArabicText.Shape(shown) : shown;
             m_StatusText.color = isError ? M3Theme.Error : (isSet ? k_OkColor : M3Theme.OnSurfaceVariant);
         }
 

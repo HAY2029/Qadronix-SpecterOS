@@ -12,11 +12,13 @@ namespace CardboardXR.Interaction
     // events (enter, exit, down, up and click), so Buttons on world-space canvases with a GazeCanvas
     // work, and so do colliders with handlers such as GazeHighlight. A tap that lands on screen-space
     // UI goes to that UI instead. Holding the tap invokes OnHold instead of clicking; the calibration
-    // scene recenters with it. Real surfaces, such as detected planes, don't hide world-space UI or
-    // clickable objects behind them: in VR those are seen and the surfaces aren't, and in passthrough
-    // they draw over the surfaces. Other virtual things behind a real surface, like a virtual room's
-    // walls, stay hidden, so the surface can still be pointed at. Another ray, such as a tracked
-    // hand's, can point instead of the head (RayOverride).
+    // scene recenters with it. Steady gaze on a clickable target also clicks it after a short dwell,
+    // so a phone inside a viewer with no button and no hand in view can still use every control.
+    // Real surfaces, such as detected planes, don't hide world-space UI or clickable objects behind
+    // them: in VR those are seen and the surfaces aren't, and in passthrough they draw over the
+    // surfaces. Other virtual things behind a real surface, like a virtual room's walls, stay
+    // hidden, so the surface can still be pointed at. Another ray, such as a tracked hand's, can
+    // point instead of the head (RayOverride).
     public class GazePointer : MonoBehaviour
     {
         [SerializeField] GazeReticle m_Reticle;
@@ -27,6 +29,11 @@ namespace CardboardXR.Interaction
         [Tooltip("Layers of real surfaces, which don't hide world-space UI or clickable objects behind them.")]
         [SerializeField] LayerMask m_RealSurfaceMask;
         [SerializeField] float m_HoldSeconds = 1f;
+        [Tooltip("Seconds of steady gaze on a clickable target that click it, for viewers without a button.")]
+        [SerializeField] float m_DwellSeconds = 1.4f;
+        [Tooltip("Seconds after a dwell click before gaze can click again.")]
+        [SerializeField] float m_DwellResetDelay = 0.5f;
+        [SerializeField] bool m_DwellClick = true;
 
         static readonly List<RaycastResult> s_ScreenHits = new();
         static readonly RaycastHit[] s_Hits = new RaycastHit[16];
@@ -39,8 +46,20 @@ namespace CardboardXR.Interaction
         bool m_ClickCancelled;
         bool m_TapOnScreenUi;
         float m_PressTime;
+        GameObject m_DwellTarget;
+        float m_DwellTime;
+        float m_DwellCooldown;
 
         public UnityEvent OnHold => m_OnHold;
+
+        public bool DwellClickEnabled
+        {
+            get => m_DwellClick;
+            set => m_DwellClick = value;
+        }
+
+        // 0 to 1 while the gaze rests on a clickable target, for the reticle's dwell color.
+        public float DwellProgress => m_DwellSeconds > 0f ? Mathf.Clamp01(m_DwellTime / m_DwellSeconds) : 0f;
 
         public LayerMask RealSurfaceMask
         {
@@ -67,6 +86,10 @@ namespace CardboardXR.Interaction
         {
             Release(click: false);
             SetTarget(null, default);
+            m_DwellTarget = null;
+            m_DwellTime = 0f;
+            m_DwellCooldown = 0f;
+            UpdateReticleDwell();
         }
 
         void Update()
@@ -150,26 +173,61 @@ namespace CardboardXR.Interaction
         void UpdateTrigger()
         {
             var pointer = Pointer.current;
-            if (pointer == null)
+            if (pointer != null)
+            {
+                if (pointer.press.wasPressedThisFrame)
+                {
+                    m_TapOnScreenUi = IsOverScreenUi(pointer.position.ReadValue());
+                    if (!m_TapOnScreenUi)
+                        TriggerDown();
+                }
+
+                if (m_Held && !m_ClickCancelled && Time.unscaledTime - m_PressTime >= m_HoldSeconds)
+                {
+                    // A hold replaces the click.
+                    m_ClickCancelled = true;
+                    m_OnHold.Invoke();
+                    Debug.Log("[Gaze] Held");
+                }
+
+                if (pointer.press.wasReleasedThisFrame && !m_TapOnScreenUi)
+                    TriggerUp();
+            }
+
+            UpdateDwell();
+        }
+
+        void UpdateDwell()
+        {
+            if (m_DwellCooldown > 0f)
+                m_DwellCooldown = Mathf.Max(0f, m_DwellCooldown - Time.unscaledDeltaTime);
+
+            var canDwell = m_DwellClick && !RayOverride.HasValue && !m_Held && m_DwellCooldown <= 0f &&
+                m_Target != null && IsInteractive(m_Target);
+            if (!canDwell || m_Target != m_DwellTarget)
+            {
+                m_DwellTarget = canDwell ? m_Target : null;
+                m_DwellTime = 0f;
+                UpdateReticleDwell();
                 return;
-
-            if (pointer.press.wasPressedThisFrame)
-            {
-                m_TapOnScreenUi = IsOverScreenUi(pointer.position.ReadValue());
-                if (!m_TapOnScreenUi)
-                    TriggerDown();
             }
 
-            if (m_Held && !m_ClickCancelled && Time.unscaledTime - m_PressTime >= m_HoldSeconds)
+            m_DwellTime += Time.unscaledDeltaTime;
+            if (m_DwellTime >= m_DwellSeconds)
             {
-                // A hold replaces the click.
-                m_ClickCancelled = true;
-                m_OnHold.Invoke();
-                Debug.Log("[Gaze] Held");
-            }
-
-            if (pointer.press.wasReleasedThisFrame && !m_TapOnScreenUi)
+                m_DwellTime = 0f;
+                m_DwellCooldown = m_DwellResetDelay;
+                TriggerDown();
                 TriggerUp();
+                Debug.Log($"[Gaze] Dwell clicked {(m_Target != null ? m_Target.name : "nothing")}");
+            }
+            UpdateReticleDwell();
+        }
+
+        void UpdateReticleDwell()
+        {
+            if (m_Reticle != null)
+                m_Reticle.SetDwellProgress(DwellProgress);
         }
 
         // The nearest collider or GazeCanvas graphic along the ray, except that a real surface doesn't

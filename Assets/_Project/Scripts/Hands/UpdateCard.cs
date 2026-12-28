@@ -47,8 +47,7 @@ namespace CardboardXR.Hands
             var label = IsIos ? "صفحة التنزيل" : "تحميل";
             if (m_DownloadButton != null && m_DownloadButton.Label != null)
             {
-                m_DownloadButton.Label.isRightToLeftText = ArabicText.ContainsArabic(label);
-                m_DownloadButton.Label.text = ArabicText.Shape(label);
+                m_DownloadButton.Text = label;
             }
         }
 
@@ -96,8 +95,10 @@ namespace CardboardXR.Hands
             if (m_StatusText == null)
                 return;
             var shown = text ?? string.Empty;
-            m_StatusText.isRightToLeftText = ArabicText.ContainsArabic(shown);
-            m_StatusText.text = ArabicText.Shape(shown);
+            var rtl = ArabicText.ContainsArabic(shown);
+            m_StatusText.isRightToLeftText = rtl;
+            m_StatusText.alignment = rtl ? TextAlignmentOptions.Right : TextAlignmentOptions.Center;
+            m_StatusText.text = rtl ? ArabicText.Shape(shown) : shown;
         }
     }
 }

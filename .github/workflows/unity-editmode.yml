@@ -1,0 +1,104 @@
+name: Unity EditMode Tests
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "Assets/**"
+      - "Packages/**"
+      - "ProjectSettings/**"
+      - ".github/workflows/unity-editmode.yml"
+  push:
+    branches: [main, "feat/**"]
+    paths:
+      - "Assets/**"
+      - "Packages/**"
+      - "ProjectSettings/**"
+      - ".github/workflows/unity-editmode.yml"
+  workflow_dispatch:
+
+jobs:
+  editmode:
+    name: Unity EditMode
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    container:
+      image: unityci/editor:ubuntu-6000.6.8f1-android-3
+      options: --user root --shm-size=1025m
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          lfs: true
+
+      - name: Check Unity credentials
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          set -eu
+          test -n "$UNITY_EMAIL" || { echo "::error::Set the UNITY_EMAIL Actions secret."; exit 1; }
+          test -n "$UNITY_PASSWORD" || { echo "::error::Set the UNITY_PASSWORD Actions secret."; exit 1; }
+
+      - name: Activate Unity Personal seat
+        env:
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          set -eu
+          license_file="$HOME/.config/unity3d/Unity/licenses/UnityEntitlementLicense.xml"
+          if activation_output=$(/opt/unity/Editor/Data/Resources/Licensing/Client/Unity.Licensing.Client \
+            --activate-all --include-personal \
+            --username "$UNITY_EMAIL" --password "$UNITY_PASSWORD" 2>&1); then
+            activation_status=0
+          else
+            activation_status=$?
+          fi
+          printf '%s\\n' "$activation_output" |
+            grep -E 'Activation processed successfully|Successfully updated UnityEntitlementLicense.xml|Status:|Details:' || true
+          if [ "$activation_status" -ne 0 ] || [ ! -s "$license_file" ]; then
+            echo "::error::Unity Personal activation failed or did not create a valid entitlement file."
+            exit 1
+          fi
+
+      - name: Run Unity EditMode tests
+        run: |
+          set -eu
+          results="$RUNNER_TEMP/unity-editmode-results.xml"
+          log="$RUNNER_TEMP/unity-editmode-tests.log"
+          if ! /opt/unity/Editor/Unity \
+            -batchmode -nographics \
+            -projectPath "$GITHUB_WORKSPACE" \
+            -runTests -testPlatform EditMode \
+            -testResults "$results" \
+            -logFile "$log"; then
+            echo "::error::Unity EditMode tests failed."
+            tail -n 160 "$log" || true
+            exit 1
+          fi
+          test -s "$results" || { echo "::error::Unity did not write test results."; tail -n 160 "$log" || true; exit 1; }
+          python3 - "$results" <<'PY'
+          import sys
+          import xml.etree.ElementTree as ET
+          root = ET.parse(sys.argv[1]).getroot()
+          result = root.attrib.get("result", "")
+          total = int(root.attrib.get("total", "0"))
+          passed = int(root.attrib.get("passed", "0"))
+          failed = int(root.attrib.get("failed", "0"))
+          print(f"Unity EditMode: result={result}, total={total}, passed={passed}, failed={failed}")
+          # Unity reports Skipped:Ignored when a test calls Assert.Ignore; it is a success when
+          # every other test passed and nothing failed.
+          if total <= 0 or passed <= 0 or failed or result not in ("Passed", "Skipped:Ignored"):
+              raise SystemExit(1)
+          PY
+
+      - name: Upload Unity EditMode diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Unity-EditMode-diagnostics
+          path: |
+            ${{ runner.temp }}/unity-editmode-results.xml
+            ${{ runner.temp }}/unity-editmode-tests.log
+          if-no-files-found: warn
+          retention-days: 7

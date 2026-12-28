@@ -16,7 +16,7 @@ namespace CardboardXR.Stereo.Tests
         }
 
         static void ExpectWakeWordToggle(bool enabled) =>
-            LogAssert.Expect(LogType.Log, @"\[Wake\] Wake word " + (enabled ? "on" : "off"));
+            LogAssert.Expect(LogType.Log, "[Wake] Wake word " + (enabled ? "on" : "off"));
 
         [Test]
         public void MatchesTheEnglishSpellingsAsWholeWords()

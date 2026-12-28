@@ -107,8 +107,7 @@ namespace CardboardXR.Hands
             var label = on ? "المساعد البصري (Vision AI): مفعّل" : "المساعد البصري (Vision AI): متوقف";
             if (m_VisionButton.Label != null)
             {
-                m_VisionButton.Label.isRightToLeftText = ArabicText.ContainsArabic(label);
-                m_VisionButton.Label.text = ArabicText.Shape(label);
+                m_VisionButton.Text = label;
             }
         }
 

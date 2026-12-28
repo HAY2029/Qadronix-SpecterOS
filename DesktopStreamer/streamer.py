@@ -44,6 +44,29 @@ PAIRING_LOCKOUT_SECONDS = 60
 UPLOAD_TIMEOUT_SECONDS = 30.0  # seconds allowed for one upload's bytes to arrive
 
 
+def build_client_launch_args(host, port, control_port, trusted_lan=True, pairing_code=None):
+    """Build explicit Android launch options for direct or paired LAN connections."""
+    host = str(host or "").strip()
+    if not host or any(character.isspace() for character in host):
+        raise ValueError("host must be a non-empty address without whitespace")
+    try:
+        port = int(port)
+        control_port = int(control_port)
+    except (TypeError, ValueError):
+        raise ValueError("ports must be integers")
+    if not (1 <= port <= 65535) or not (1 <= control_port <= 65535) or port == control_port:
+        raise ValueError("video and control ports must be valid and different")
+    args = "--es host %s --ei port %d --ei controlPort %d --ei trustedLan %d" % (
+        host, port, control_port, 1 if trusted_lan else 0
+    )
+    if not trusted_lan:
+        code = str(pairing_code or "")
+        if len(code) != 6 or not code.isascii() or not code.isdigit():
+            raise ValueError("secure mode requires a six-digit pairing code")
+        args += " --es pairingCode %s" % code
+    return args
+
+
 def list_monitors():
     """Return a list of connected monitors: [{index, label, width, height}].
 
@@ -181,14 +204,15 @@ class DesktopStreamer:
         self.target_fps = int(target_fps)
         self.quality = int(quality)
         self.scale = float(scale)
-        if pairing_code is not None and (
-            len(pairing_code) != 6 or not pairing_code.isascii() or not pairing_code.isdigit()
+        if not trusted_lan and pairing_code is not None and (
+            not isinstance(pairing_code, str) or len(pairing_code) != 6 or
+            not pairing_code.isascii() or not pairing_code.isdigit()
         ):
             raise ValueError("pairing_code must contain exactly six digits")
         self._pairing_code_override = pairing_code
         self.pairing_code = None
-        # LAN Trusted Mode (default on): the control port accepts LAN clients without a
-        # pairing code. Set trusted_lan=False to require the six-digit code again.
+        # LAN Trusted Mode is enabled by default for the user's private network.
+        # Set trusted_lan=False to require the six-digit code on video and control channels.
         self.trusted_lan = bool(trusted_lan)
         # Where phone uploads (screen recordings, session.log) are saved: recordings/ beside
         # this file by default; tests pass a temporary folder.
@@ -295,8 +319,11 @@ class DesktopStreamer:
         """Start the server threads. Returns immediately. No-op if running."""
         if self.is_running:
             return
-        self.pairing_code = self._pairing_code_override or generate_pairing_code()
-        print("Remote control pairing code generated", flush=True)
+        self.pairing_code = None if self.trusted_lan else (
+            self._pairing_code_override or generate_pairing_code()
+        )
+        if self.pairing_code:
+            print("Remote control pairing code generated", flush=True)
         self._stop_event.clear()
         self._frame_slot = LatestFrameSlot()
         self._set_adaptive_factor(AdaptiveQuality.MAX_FACTOR)
@@ -596,12 +623,43 @@ class DesktopStreamer:
 
     def _close_client(self, client):
         with self._lock:
-            self._client_sock = None
+            if self._client_sock is client:
+                self._client_sock = None
         if client is not None:
             try:
                 client.close()
             except OSError:
                 pass
+
+    def _authenticate_video_client(self, client, remote_ip):
+        """Authenticate a video client before exposing captured screen frames."""
+        if self.trusted_lan:
+            return True
+        if self._pairing_is_locked(remote_ip):
+            try:
+                client.sendall(b"ERR pairing temporarily locked\n")
+            except OSError:
+                pass
+            return False
+        try:
+            client.settimeout(3.0)
+            pairing_line = self._receive_control_line(client, 64).decode("ascii")
+        except (UnicodeDecodeError, ValueError, socket.timeout, OSError):
+            pairing_line = ""
+        if not validate_pairing_line(pairing_line, self.pairing_code):
+            self._record_pairing_failure(remote_ip)
+            try:
+                client.sendall(b"ERR pairing rejected\n")
+            except OSError:
+                pass
+            return False
+        with self._lock:
+            self._pairing_attempts.pop(remote_ip, None)
+        try:
+            client.sendall(b"OK PAIRED\n")
+            return True
+        except OSError:
+            return False
 
     def _run(self):
         server = None
@@ -638,13 +696,19 @@ class DesktopStreamer:
                         except OSError:
                             self._close_client(conn)
                             conn = None
+                    if conn is not None and not self._authenticate_video_client(conn, addr[0]):
+                        self._close_client(conn)
+                        conn = None
                     if conn is None:
                         self._frame_slot.clear()
                         self._stop_event.wait(0.005)
                         window_start = time.perf_counter()
                         window_frames = 0
                         continue
+                    conn.settimeout(SEND_TIMEOUT)
                     client = conn
+                    with self._lock:
+                        self._client_sock = client
                     client_ip = addr[0]
                     window_start = time.perf_counter()
                     window_frames = 0
@@ -664,15 +728,23 @@ class DesktopStreamer:
                             new_conn.setsockopt(
                                 socket.IPPROTO_TCP, socket.TCP_NODELAY, 1
                             )
-                            new_conn.settimeout(SEND_TIMEOUT)
                         except OSError:
+                            self._close_client(new_conn)
+                            new_conn = None
+                        if new_conn is not None and not self._authenticate_video_client(new_conn, addr[0]):
+                            self._close_client(new_conn)
+                            new_conn = None
+                        if new_conn is not None:
                             try:
-                                new_conn.close()
+                                new_conn.settimeout(SEND_TIMEOUT)
                             except OSError:
-                                pass
-                        else:
+                                self._close_client(new_conn)
+                                new_conn = None
+                        if new_conn is not None:
                             self._close_client(client)
                             client = new_conn
+                            with self._lock:
+                                self._client_sock = client
                             client_ip = addr[0]
                             window_start = time.perf_counter()
                             window_frames = 0
@@ -703,6 +775,8 @@ class DesktopStreamer:
                         ConnectionAbortedError, socket.timeout, OSError):
                     self._close_client(client)
                     client = None
+                    with self._lock:
+                        self._client_sock = None
                     client_ip = None
                     self._set_state("waiting", None)
                     window_start = time.perf_counter()

@@ -172,6 +172,38 @@ namespace CardboardXR.Hands
             Consider(preferredYaw);
             if (bestScore <= 0f)
                 return bestYaw;
+
+            // A clear slot starts at an occupied rectangle's edge plus the window's half width
+            // and the gap. Try those exact edges outward so the window sits as close as possible.
+            var edgeCandidates = new List<(float yaw, float distance, int side)>();
+            for (var i = 0; i < occupied.Count; i++)
+            {
+                var rect = occupied[i];
+                var right = rect.xMax + halfWidthDegrees + GapDegrees;
+                var rightDistance = right - preferredYaw;
+                if (rightDistance > 0f && rightDistance <= maxSearchDegrees)
+                    edgeCandidates.Add((right, rightDistance, 0));
+                var left = rect.xMin - halfWidthDegrees - GapDegrees;
+                var leftDistance = preferredYaw - left;
+                if (leftDistance > 0f && leftDistance <= maxSearchDegrees)
+                    edgeCandidates.Add((left, leftDistance, 1));
+            }
+            edgeCandidates.Sort((a, b) =>
+            {
+                var byDistance = a.distance.CompareTo(b.distance);
+                return byDistance != 0 ? byDistance : a.side.CompareTo(b.side);
+            });
+            for (var i = 0; i < edgeCandidates.Count; i++)
+            {
+                var yaw = edgeCandidates[i].yaw;
+                var candidate = Candidate(yaw);
+                var clear = true;
+                for (var j = 0; j < occupied.Count && clear; j++)
+                    clear = !Overlaps(candidate, occupied[j]);
+                if (clear)
+                    return yaw;
+            }
+
             for (var step = 1; step <= maxSteps; step++)
             {
                 var right = preferredYaw + step * stepDegrees;

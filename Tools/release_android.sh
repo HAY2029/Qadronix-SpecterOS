@@ -32,6 +32,28 @@ git clone --quiet --depth 1 https://github.com/$REPO.git $WORK/src
 COMMIT=$(git -C $WORK/src rev-parse HEAD)
 
 echo "== building $VERSION from ${COMMIT:0:7}"
+echo "== running Unity EditMode tests"
+TEST_RESULTS=$WORK/editmode-results.xml
+TEST_LOG=$WORK/editmode-tests.log
+if ! "$U" -batchmode -nographics -projectPath "$WORK/src" \
+    -runTests -testPlatform EditMode -testResults "$TEST_RESULTS" \
+    -logFile "$TEST_LOG"; then
+    tail -n 160 "$TEST_LOG" || true
+    echo "Unity EditMode tests failed"
+    exit 1
+fi
+python3 - "$TEST_RESULTS" <<'PY'
+import sys
+import xml.etree.ElementTree as ET
+root = ET.parse(sys.argv[1]).getroot()
+result = root.attrib.get("result", "")
+total = int(root.attrib.get("total", "0"))
+failed = int(root.attrib.get("failed", "0"))
+print(f"Unity EditMode: result={result}, total={total}, failed={failed}")
+if result != "Passed" or total <= 0 or failed:
+    raise SystemExit(1)
+PY
+
 # A folder that doesn't exist, so make_videos.sh copies nothing in.
 CARDBOARDXR_VIDEOS=$WORK/none zsh $WORK/src/Tools/make_videos.sh
 # Public release: never embed a Groq key, even if GROQ_API_KEY is set in the caller's environment.

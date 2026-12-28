@@ -1,4 +1,4 @@
-"""CardboardXR Desktop Streamer - dark-themed tkinter GUI."""
+"""Qadronix SpecterOS Desktop Streamer - dark-themed tkinter GUI."""
 
 import argparse
 import queue
@@ -20,6 +20,7 @@ from streamer import (
     MIN_FPS,
     MIN_QUALITY,
     DesktopStreamer,
+    build_client_launch_args,
     list_monitors,
 )
 
@@ -211,7 +212,7 @@ class StreamerApp:
         self.root.option_add("*TCombobox*Listbox.font", ("Segoe UI", 10))
 
     def _build_ui(self):
-        self.root.title("CardboardXR Desktop Streamer")
+        self.root.title("Qadronix SpecterOS — Desktop Streamer")
         self.root.geometry("640x900")
         self.root.minsize(600, 800)
 
@@ -220,11 +221,11 @@ class StreamerApp:
 
         # Header
         ttk.Label(
-            outer, text="CardboardXR Desktop Streamer", style="Title.TLabel"
+            outer, text="Qadronix SpecterOS — Desktop Streamer", style="Title.TLabel"
         ).pack(anchor="w")
         ttk.Label(
             outer,
-            text="Streams this PC's screen to the CardboardXR VR client over TCP",
+            text="Streams this PC's screen to the Qadronix SpecterOS client over TCP",
             style="TLabel", foreground=MUTED,
         ).pack(anchor="w", pady=(2, 12))
 
@@ -338,7 +339,7 @@ class StreamerApp:
         ).grid(row=5, column=2, sticky="w", padx=(8, 0), pady=6)
         self.trusted_check = ttk.Checkbutton(
             settings,
-            text="السماح بالاتصال المباشر بدون رمز (LAN Trusted Mode)",
+            text="اتصال مباشر دون رمز على الشبكة المحلية (مفعّل افتراضياً)",
             variable=self.trusted_var,
         )
         self.trusted_check.grid(row=6, column=0, columnspan=3, sticky="w", pady=(8, 0))
@@ -439,7 +440,7 @@ class StreamerApp:
         if not trusted and (not running or not self.streamer.pairing_code):
             messagebox.showwarning(
                 "Start the streamer first",
-                "Start Server first to generate the six-digit control pairing code.",
+                "Start Server first to generate the six-digit connection pairing code.",
             )
             return
         port = self._current_port()
@@ -452,11 +453,17 @@ class StreamerApp:
         if control_port is None or control_port == port:
             messagebox.showwarning("Invalid control port", "Use a valid port different from the video port.")
             return
-        args = "--es host %s --ei port %d --ei controlPort %d" % (
-            self.local_ip, port, control_port
-        )
-        if not trusted:
-            args += " --es pairingCode %s" % self.streamer.pairing_code
+        try:
+            args = build_client_launch_args(
+                self.local_ip,
+                port,
+                control_port,
+                trusted_lan=trusted,
+                pairing_code=self.streamer.pairing_code if not trusted else None,
+            )
+        except ValueError as error:
+            messagebox.showwarning("Invalid connection settings", str(error))
+            return
         self.root.clipboard_clear()
         self.root.clipboard_append(args)
         self.root.update_idletasks()
@@ -541,7 +548,7 @@ class StreamerApp:
             self._discovery = None
 
     def _update_pairing_qr(self):
-        if self.streamer is None or not self.streamer.is_running or not self.streamer.pairing_code:
+        if self.streamer is None or not self.streamer.is_running:
             self._qr_image = None
             self.qr_label.configure(image="", text="Start Server to show the connection details")
             return
@@ -551,6 +558,10 @@ class StreamerApp:
                 image="",
                 text="LAN Trusted Mode: direct connection without a pairing code",
             )
+            return
+        if not self.streamer.pairing_code:
+            self._qr_image = None
+            self.qr_label.configure(image="", text="Start Server to generate the pairing code")
             return
         port = self._current_port() or DEFAULT_PORT
         control_port = self._current_control_port() or DEFAULT_CONTROL_PORT
@@ -599,7 +610,7 @@ class StreamerApp:
             pystray.MenuItem(lambda item: self._tray_server_label, on_toggle),
             pystray.MenuItem(lambda item: self._tray_status, None, enabled=False),
             pystray.MenuItem(lambda item: self._tray_ip, None, enabled=False),
-            pystray.MenuItem("Copy pairing details", on_copy),
+            pystray.MenuItem("Copy connection details", on_copy),
             pystray.MenuItem("Quit", on_quit),
         )
         self._tray_icon = pystray.Icon(
@@ -629,7 +640,9 @@ class StreamerApp:
         code = (self.streamer.pairing_code
                 if streaming and self.streamer.pairing_code and not self._trusted_lan() else "")
         parts = ["host %s" % self.local_ip, "port %d" % port, "controlPort %d" % control_port]
-        if code:
+        if self._trusted_lan():
+            parts.append("trustedLan 1")
+        elif code:
             parts.append("pairingCode %s" % code)
         self.root.clipboard_clear()
         self.root.clipboard_append(" ".join(parts))
@@ -737,10 +750,14 @@ class StreamerApp:
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="CardboardXR Desktop Streamer")
+    parser = argparse.ArgumentParser(description="Qadronix SpecterOS Desktop Streamer")
+    parser.add_argument(
+        "--trusted-lan", dest="trusted_lan", action="store_true",
+        help="Disable video and control pairing (only on an isolated, trusted LAN)",
+    )
     parser.add_argument(
         "--no-trusted-lan", dest="trusted_lan", action="store_false",
-        help="Require the six-digit pairing code on the control port (LAN Trusted Mode off)",
+        help="Require the six-digit code for video and control",
     )
     parser.set_defaults(trusted_lan=True)
     args = parser.parse_args(argv)

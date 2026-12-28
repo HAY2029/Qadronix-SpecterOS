@@ -49,7 +49,28 @@ namespace CardboardXR.Hands
             if (distance < MinHeadDistance)
                 offset *= MinHeadDistance / distance;
             else if (distance > MaxHeadDistance)
+            {
                 offset *= MaxHeadDistance / distance;
+                // Scaling down to the maximum distance can push the offset behind the face plane.
+                // Keep it in front and fit the rest of the offset inside the maximum distance.
+                if (offset.z < MinForward)
+                {
+                    offset.z = MinForward;
+                    var lateral = new Vector2(offset.x, offset.y);
+                    var maxLateral = Mathf.Sqrt(Mathf.Max(0f, MaxHeadDistance * MaxHeadDistance - MinForward * MinForward));
+                    if (lateral.magnitude > maxLateral)
+                    {
+                        lateral = lateral.normalized * maxLateral;
+                        offset.x = lateral.x;
+                        offset.y = lateral.y;
+                    }
+                    horizontal = Mathf.Sqrt(offset.x * offset.x + offset.z * offset.z);
+                    if (horizontal < 1e-4f)
+                        horizontal = MinForward;
+                    offset.y = Mathf.Clamp(offset.y, horizontal * Mathf.Tan(MinElevationDegrees * Mathf.Deg2Rad),
+                        horizontal * Mathf.Tan(MaxElevationDegrees * Mathf.Deg2Rad));
+                }
+            }
             return offset;
         }
 

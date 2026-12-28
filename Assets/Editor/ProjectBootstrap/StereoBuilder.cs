@@ -93,6 +93,7 @@ namespace ProjectBootstrap
                 EditorApplication.Exit(1);
                 return;
             }
+            s_ResourcesFolderExistedBeforeBuild = System.IO.Directory.Exists(BuildKeyFolder);
             var keyInjected = InjectBuildKey();
             var buildInfoInjected = InjectBuildInfo();
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
@@ -118,35 +119,15 @@ namespace ProjectBootstrap
         }
 
         const string BuildKeyFolder = "Assets/Resources";
+        static bool s_ResourcesFolderExistedBeforeBuild;
 
-        // Writes GROQ_API_KEY into Assets/Resources/GroqBuildKey.txt for this build only (the folder is
-        // in .gitignore). Missing secret is fine: the app falls back to PlayerPrefs or the Inspector.
-        // The key in Resources is extractable from the built APK; use only a limited or personal key.
-        // The written file is imported synchronously so BuildPlayer packs it into Resources.
+        // Application packages are public artifacts: never embed a Groq API key in Resources.
+        // A user supplies a personal key at runtime in the app's AI settings instead.
         static bool InjectBuildKey()
         {
-            var publish = CardboardXR.Hands.GroqKeyStore.IsPublishValue(
-                System.Environment.GetEnvironmentVariable(CardboardXR.Hands.GroqKeyStore.PublishEnvironmentVariable));
-            var key = System.Environment.GetEnvironmentVariable(CardboardXR.Hands.GroqKeyStore.EnvironmentVariable);
-            if (publish)
-            {
-                // A public publish build must never carry the key, even if the variable leaked into its env.
-                DeleteBuildKeyFile();
-                Debug.Log("[Build] Public publish build: Groq API key is never injected");
-                return false;
-            }
-            if (!CardboardXR.Hands.GroqKeyStore.ShouldInjectBuildKey(publish, key))
-            {
-                Debug.Log("[Build] GROQ_API_KEY not set; no key injected");
-                return false;
-            }
             DeleteBuildKeyFile();
-            System.IO.Directory.CreateDirectory(BuildKeyFolder);
-            var assetPath = BuildKeyFolder + "/" + CardboardXR.Hands.GroqKeyStore.BuildKeyResource + ".txt";
-            System.IO.File.WriteAllText(assetPath, key.Trim());
-            AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
-            Debug.Log("[Build] Groq API key injected into the build resources");
-            return true;
+            Debug.Log("[Build] Groq API keys are never embedded in application packages");
+            return false;
         }
 
         // Writes this build's branch, commit and public releases repo into Resources for the update
@@ -181,8 +162,7 @@ namespace ProjectBootstrap
                 System.IO.File.Delete(path);
             if (System.IO.File.Exists(path + ".meta"))
                 System.IO.File.Delete(path + ".meta");
-            if (System.IO.File.Exists(BuildKeyFolder + ".meta"))
-                System.IO.File.Delete(BuildKeyFolder + ".meta");
+            RemoveTemporaryResourcesFolder();
         }
 
         static void RemoveInjectedKey(bool injected)
@@ -195,12 +175,32 @@ namespace ProjectBootstrap
         static void DeleteBuildKeyFile()
         {
             var path = System.IO.Path.Combine(BuildKeyFolder, CardboardXR.Hands.GroqKeyStore.BuildKeyResource + ".txt");
+            var deleted = false;
             if (System.IO.File.Exists(path))
+            {
                 System.IO.File.Delete(path);
+                deleted = true;
+            }
             if (System.IO.File.Exists(path + ".meta"))
+            {
                 System.IO.File.Delete(path + ".meta");
-            if (System.IO.File.Exists(BuildKeyFolder + ".meta"))
-                System.IO.File.Delete(BuildKeyFolder + ".meta");
+                deleted = true;
+            }
+            if (deleted)
+                AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+        }
+
+        static void RemoveTemporaryResourcesFolder()
+        {
+            // Never delete a pre-existing Unity folder meta: it may identify other Resources assets.
+            if (s_ResourcesFolderExistedBeforeBuild || !System.IO.Directory.Exists(BuildKeyFolder))
+                return;
+            if (System.IO.Directory.GetFileSystemEntries(BuildKeyFolder).Length != 0)
+                return;
+            System.IO.Directory.Delete(BuildKeyFolder);
+            var folderMeta = BuildKeyFolder + ".meta";
+            if (System.IO.File.Exists(folderMeta))
+                System.IO.File.Delete(folderMeta);
         }
 
         // For published builds (Tools/release_android.sh). CARDBOARDXR_VERSION (1.2.3) sets the version

@@ -44,8 +44,17 @@ namespace CardboardXR.Hands
         Vector3 m_SettleTarget;
         Quaternion m_SettleRotation;
         M3Fade m_Fade;
+        SpatialWindow m_SpatialWindow;
+
+        SpatialWindow GetSpatialWindow()
+        {
+            if (m_SpatialWindow == null)
+                m_SpatialWindow = GetComponent<SpatialWindow>();
+            return m_SpatialWindow;
+        }
 
         public bool IsDragging => m_Dragging;
+        public bool IsSettling => m_Settling || m_SnapTransition != null;
         public event System.Action DragStarted;
 
         /// <summary>Which registered window this belongs to (see WindowRegistry). Empty for demo objects.</summary>
@@ -66,12 +75,20 @@ namespace CardboardXR.Hands
             if (m_Window != null)
                 m_ReferenceScale = m_Window.localScale;
             m_Fade = GetComponent<M3Fade>();
+            m_SpatialWindow = GetComponent<SpatialWindow>();
             SessionLog.KeepTag("[Window]");
         }
 
         void OnEnable() => PinchRouter.Register(this);
 
-        void OnDisable() => PinchRouter.Unregister(this);
+        void OnDisable()
+        {
+            StopSnapTransition();
+            m_Dragging = false;
+            m_Settling = false;
+            GetSpatialWindow()?.PauseIdleMotion();
+            PinchRouter.Unregister(this);
+        }
 
         void Update()
         {
@@ -109,6 +126,7 @@ namespace CardboardXR.Hands
             {
                 m_Window.SetPositionAndRotation(m_SettleTarget, m_SettleRotation);
                 m_Settling = false;
+                GetSpatialWindow()?.ResumeIdleMotion();
             }
         }
 
@@ -119,6 +137,7 @@ namespace CardboardXR.Hands
                 return false;
 
             StopSnapTransition();
+            GetSpatialWindow()?.PauseIdleMotion();
             m_Settling = false;
             m_StartPinchPoint = m_Tracker.PinchPoint;
             m_StartPosition = m_Window.position;
@@ -141,6 +160,7 @@ namespace CardboardXR.Hands
             if (m_Window == null)
                 return;
             var scale = m_StartScale.x != 0f ? m_Window.localScale.x / m_StartScale.x : 1f;
+            GetSpatialWindow()?.ResumeIdleMotion();
             Debug.Log($"[Window] Pinch drag ended at {m_Window.position}, scale {scale:F2}x");
         }
 
@@ -182,6 +202,7 @@ namespace CardboardXR.Hands
             StopSnapTransition();
             m_Dragging = false;
             m_Settling = false;
+            GetSpatialWindow()?.ResumeIdleMotion();
         }
 
         /// <summary>Starts a smooth move of the window to a pose (used by Recenter), without a jump.</summary>
@@ -190,6 +211,7 @@ namespace CardboardXR.Hands
             if (m_Window == null || !IsFinite(position))
                 return;
             StopSnapTransition();
+            GetSpatialWindow()?.PauseIdleMotion();
             m_Dragging = false;
             m_SettleTarget = position;
             m_SettleRotation = rotation;
@@ -202,8 +224,10 @@ namespace CardboardXR.Hands
             if (m_Window == null || float.IsNaN(factor) || float.IsInfinity(factor))
                 return;
             StopSnapTransition();
+            GetSpatialWindow()?.PauseIdleMotion();
             m_Settling = false;
             ApplyScale(factor);
+            GetSpatialWindow()?.ResumeIdleMotion();
             Debug.Log($"[Window] Scale set to {Mathf.Clamp(factor, m_MinScale, Mathf.Max(m_MinScale, m_MaxScale)):F2}x");
         }
 
@@ -221,8 +245,10 @@ namespace CardboardXR.Hands
             if (m_Window == null || !IsFinite(worldOffsetMeters))
                 return;
             StopSnapTransition();
+            GetSpatialWindow()?.PauseIdleMotion();
             m_Settling = false;
             m_Window.position = ClampToHead(m_Window.position + worldOffsetMeters);
+            GetSpatialWindow()?.ResumeIdleMotion();
             Debug.Log($"[Window] Moved to {m_Window.position}");
         }
 
@@ -232,9 +258,11 @@ namespace CardboardXR.Hands
             if (!TryGetSnapTarget(WindowSnapPosition.Center, out var position, out var rotation))
                 return;
             StopSnapTransition();
+            GetSpatialWindow()?.PauseIdleMotion();
             m_Dragging = false;
             m_Settling = false;
             m_Window.SetPositionAndRotation(position, rotation);
+            GetSpatialWindow()?.ResumeIdleMotion();
             Debug.Log("[Window] Recentered in front of the user");
         }
 
@@ -244,8 +272,9 @@ namespace CardboardXR.Hands
             if (!TryGetSnapTarget(snapPosition, out var position, out var rotation))
                 return;
             StopSnapTransition();
+            GetSpatialWindow()?.PauseIdleMotion();
             m_Dragging = false;
-            m_Settling = false;
+            m_Settling = true;
             m_SnapTransition = StartCoroutine(SmoothSnap(position, rotation));
             Debug.Log($"[Window] Snapping to {snapPosition}");
         }
@@ -307,6 +336,8 @@ namespace CardboardXR.Hands
             if (m_Window != null)
                 m_Window.SetPositionAndRotation(targetPosition, targetRotation);
             m_SnapTransition = null;
+            m_Settling = false;
+            GetSpatialWindow()?.ResumeIdleMotion();
         }
 
         void StopSnapTransition()

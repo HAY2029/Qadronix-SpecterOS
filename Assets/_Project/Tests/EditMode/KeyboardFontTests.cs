@@ -131,11 +131,26 @@ namespace CardboardXR.Stereo.Tests
             Assert.IsFalse(ArabicText.ContainsArabic("Qadronix 123"));
             Assert.IsTrue(ArabicText.ContainsArabic("قادرونكس"));
             Assert.AreEqual("\uFE8F", ArabicText.Shape("ب"));
-            Assert.AreEqual("\uFE90\uFE92", ArabicText.Shape("بب"));
-            Assert.AreEqual("\uFE90\uFE91\uFE92", ArabicText.Shape("ببب"));
+            Assert.AreEqual("\uFE91\uFE90", ArabicText.Shape("بب"));
+            Assert.AreEqual("\uFE91\uFE92\uFE90", ArabicText.Shape("ببب"));
+            Assert.AreEqual("\uFB56", ArabicText.Shape("پ"));
+            Assert.AreEqual("\uFB58\uFB57", ArabicText.Shape("پپ"),
+                "Persian peh must use its initial, then final presentation form");
             Assert.AreEqual("\uFE8D", ArabicText.Shape("ا"));
+            Assert.AreEqual("\uFEA9", ArabicText.Shape("د"));
+            Assert.AreEqual("\uFE8D\uFE8F", ArabicText.Shape("اب"),
+                "right-joining alef must not connect forward to beh");
             Assert.AreEqual("\uFEFB", ArabicText.Shape("لا"));
-            Assert.AreEqual("\uFE90\uFEFC", ArabicText.Shape("بلا"));
+            Assert.AreEqual("\uFE91\uFEFC", ArabicText.Shape("بلا"));
+            Assert.AreEqual("\uFEF7", ArabicText.Shape("لأ"), "hamza-above alef needs its own ligature");
+            Assert.AreEqual("\uFEF9", ArabicText.Shape("لإ"), "hamza-below alef needs its own ligature");
+            Assert.AreEqual("\uFEF5", ArabicText.Shape("لآ"), "madda alef needs its own ligature");
+            Assert.AreEqual("\uFEF7\u064E", ArabicText.Shape("لَأ"),
+                "harakat between lam and alef must survive ligature formation");
+            Assert.AreEqual("\uFEF7\u0651\u064E", ArabicText.Shape("لَّأ"),
+                "multiple harakat must keep their original order");
+            Assert.AreEqual("\uFE91\uFEF8", ArabicText.Shape("بلأ"),
+                "a preceding joining letter must select the final hamza-above ligature");
             Assert.AreEqual("Qadronix", ArabicText.Shape("Qadronix"));
             // Mixed text is pre-ordered for TMP's RTL pass: the number and Latin word stay readable.
             Assert.IsTrue(ArabicText.Shape("مرحبا 123").EndsWith(" 321"));

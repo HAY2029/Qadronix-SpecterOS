@@ -47,6 +47,7 @@ namespace CardboardXR.UI
 
         bool m_Applied;
         bool m_WasInteractable;
+        TextAlignmentOptions m_DefaultLabelAlignment = TextAlignmentOptions.Center;
         float m_FlashStartedAt = -1f;
         Color m_PreFlashColor = Color.clear;
         bool m_HasPreFlashColor;
@@ -97,8 +98,10 @@ namespace CardboardXR.UI
                 var shown = value ?? string.Empty;
                 // Button labels can change at runtime (keyboard, language, settings): shape Arabic
                 // here too so a renamed button never shows disconnected letters.
-                m_Label.isRightToLeftText = ArabicText.ContainsArabic(shown);
-                m_Label.text = ArabicText.Shape(shown);
+                var rtl = ArabicText.ContainsArabic(shown);
+                m_Label.isRightToLeftText = rtl;
+                m_Label.alignment = rtl ? TextAlignmentOptions.Right : m_DefaultLabelAlignment;
+                m_Label.text = rtl ? ArabicText.Shape(shown) : shown;
             }
         }
 
@@ -120,6 +123,8 @@ namespace CardboardXR.UI
             m_Container = container;
             m_Outline = outline;
             m_Label = label;
+            if (m_Label != null)
+                m_DefaultLabelAlignment = m_Label.alignment;
             m_Icon = icon;
             m_StateLayer = stateLayer;
             m_SwatchColor = swatchColor;
