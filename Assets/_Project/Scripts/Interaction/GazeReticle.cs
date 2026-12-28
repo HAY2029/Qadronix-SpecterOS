@@ -27,6 +27,8 @@ namespace CardboardXR.Interaction
         [SerializeField] Color m_Color = new(1f, 1f, 1f, 0.9f);
         [Tooltip("While the camera sees a hand, so a pinch will click.")]
         [SerializeField] Color m_HandColor = new(0.45f, 0.85f, 1f, 0.95f);
+        [Tooltip("While a steady gaze is about to click, for viewers without a button.")]
+        [SerializeField] Color m_DwellColor = new(0.45f, 1f, 0.55f, 1f);
 
         MeshRenderer m_Renderer;
         MaterialPropertyBlock m_Block;
@@ -34,6 +36,7 @@ namespace CardboardXR.Interaction
         bool m_Interactive;
         // 0 is the dot, 1 the full ring.
         float m_Growth;
+        float m_DwellProgress;
 
         // Whether a hand is in the camera's view, ready to pinch: the reticle turns light blue, since
         // otherwise nothing says whether a pinch will register.
@@ -43,6 +46,12 @@ namespace CardboardXR.Interaction
         {
             m_Distance = Mathf.Max(distance, m_MinDistance);
             m_Interactive = interactive;
+        }
+
+        // 0 to 1 while gaze rests on a clickable target; the reticle turns green as a click nears.
+        public void SetDwellProgress(float progress)
+        {
+            m_DwellProgress = Mathf.Clamp01(progress);
         }
 
         void Awake()
@@ -67,7 +76,8 @@ namespace CardboardXR.Interaction
             m_Block.SetFloat(k_Inner, inner / quadRadius);
             m_Block.SetFloat(k_Outer, outer / quadRadius);
             m_Block.SetFloat(k_Outline, outline / quadRadius);
-            m_Block.SetColor(k_Color, HandSeen ? m_HandColor : m_Color);
+            var color = HandSeen ? m_HandColor : Color.Lerp(m_Color, m_DwellColor, m_DwellProgress);
+            m_Block.SetColor(k_Color, color);
             m_Renderer.SetPropertyBlock(m_Block);
         }
 
